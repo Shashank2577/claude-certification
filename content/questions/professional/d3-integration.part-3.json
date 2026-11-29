@@ -5,11 +5,11 @@
     {
       "id": "p-d3-b3-001",
       "taskStatementId": "3.3",
-      "stem": "A retail company's support chat assistant gives accurate, well-reviewed answers, but usability testing shows customers abandon the chat because the screen stays blank for 7 to 9 seconds before the full reply appears. The product owner wants the perceived wait cut sharply **without any change to answer quality** and with minimal engineering work. What should the architect do first?",
+      "stem": "A retail company's support chat assistant gives accurate, well-reviewed answers, but usability testing shows customers abandon the chat while the screen is blank. Latency breakdown for a typical reply (non-streaming):\n\n```text\ntime to first token          1.1 s\ngeneration (~420 tokens)     6.9 s\nUI renders reply at          8.0 s   <- customers abandon at ~4 s\n```\n\nThe product owner wants the perceived wait cut sharply **without any change to answer quality** and with minimal engineering work. What should the architect do first?",
       "options": [
         {
           "id": "A",
-          "text": "Move the assistant over to the smallest, fastest model tier so that every reply completes in roughly a third of the current time."
+          "text": "Turn on fast mode for the current model, so output is generated faster and the full reply appears in a fraction of the current time, at a premium price per request."
         },
         {
           "id": "B",
@@ -29,7 +29,7 @@
       ],
       "explanation": "The complaint is **perceived** latency (a blank screen), and the constraint is *no change to answer quality*. Streaming returns text as it is generated, so the time-to-first-token drops sharply while the model, prompt and output stay identical. Anthropic's reduce-latency guidance separates baseline latency from time-to-first-token and lists streaming as the lever for perceived responsiveness.",
       "whyWrong": {
-        "A": "A smaller model can be faster, but it is a quality trade-off that must be proven with evals; the stem forbids any change to answer quality.",
+        "A": "Fast mode does raise output speed on the same model, but at premium pricing, and customers would still see a blank screen until the whole reply arrives. Streaming fixes the perceived wait at no extra cost; fast mode is a later lever if total time matters.",
         "B": "`max_tokens` is a blunt cap that truncates output mid-answer; it changes what customers receive and can produce incomplete replies.",
         "D": "Batch processing is asynchronous (results can take up to 24 hours) and does not support streaming, so it is the opposite of what an interactive chat needs."
       },
@@ -39,17 +39,19 @@
         "latency",
         "streaming",
         "ttft",
-        "trade-offs"
+        "trade-offs",
+        "artifact"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency",
-        "https://platform.claude.com/docs/en/build-with-claude/streaming"
+        "https://platform.claude.com/docs/en/build-with-claude/streaming",
+        "https://platform.claude.com/docs/en/build-with-claude/fast-mode"
       ]
     },
     {
       "id": "p-d3-b3-002",
       "taskStatementId": "3.3",
-      "stem": "A logistics firm routes about 40,000 inbound shipment emails per hour into one of 12 queues; the model returns a single queue name per email. The current design calls the largest model tier at high effort for each email, and p95 latency now breaks the 2-second routing SLA. On a 3,000-email labeled set drawn from production, a smaller, faster model at low effort scores 97.1% routing accuracy against 97.4% for the current setup, and every misroute is caught by the receiving queue within minutes at negligible cost. Which decision is MOST defensible?",
+      "stem": "A logistics firm routes about 40,000 inbound shipment emails per hour into one of 12 queues; the model returns a single queue name per email. A misroute is caught by the receiving queue within minutes at negligible cost. The routing SLA is p95 under 2 seconds. Results on a 3,000-email labelled set drawn from production:\n\n```text\nconfiguration                 accuracy   p95 latency   cost / 1k emails\nlargest tier, effort=high        97.4%        3.6 s          $9.80\nsmaller tier, effort=low         97.1%        0.9 s          $0.70\n```\n\nWhich decision is MOST defensible?",
       "options": [
         {
           "id": "A",
@@ -61,7 +63,7 @@
         },
         {
           "id": "C",
-          "text": "Keep the largest model and add a system prompt instruction telling it to answer in a single word so that each response finishes sooner."
+          "text": "Keep the largest model but lower its effort to `low`, so each email gets a quicker answer from the same tier and the 0.3-point accuracy edge is kept."
         },
         {
           "id": "D",
@@ -74,7 +76,7 @@
       "explanation": "Configuration choices should be justified with **measured evidence and business impact**. A representative eval shows quality holds within 0.3 points, the cost of an error is low, and the SLA is being broken. Choosing the smaller, faster model at low effort is the documented trade-off: effort and model tier are the main levers on speed and cost, and Anthropic advises stepping down when your evals show quality holds. Ongoing sampled monitoring guards against drift.",
       "whyWrong": {
         "B": "\"Biggest is safest\" ignores the evidence and the business cost; adding serving capacity does not reduce per-request model latency, which is what breaks the SLA.",
-        "C": "The output is already a short label, so most of the time goes to input processing and reasoning, not output length. A prompt tweak does not change the model's speed tier.",
+        "C": "Lower effort helps, but the table gives no evidence it brings the largest tier under 2 seconds, and it keeps paying 14 times the cost for a 0.3-point edge on errors that cost almost nothing. The measured option already meets every constraint.",
         "D": "Running both models on every request adds cost, and waiting for the larger model on disagreements brings back the latency that breaks the SLA. It is over-engineered for errors that cost almost nothing."
       },
       "difficulty": 2,
@@ -83,7 +85,8 @@
         "latency",
         "model-selection",
         "effort",
-        "evals"
+        "evals",
+        "artifact"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/build-with-claude/effort",
@@ -138,7 +141,7 @@
     {
       "id": "p-d3-b3-004",
       "taskStatementId": "3.3",
-      "stem": "A legal-ops assistant answers questions about a firm's 40,000-token policy manual. Every request sends the same system prompt and the full manual first, followed by a short question. Answers are accurate, but p95 latency is 11 seconds, and logs show replies average 600 words, mostly restated background. The architect must cut latency **without lowering accuracy**. Which TWO changes should the architect make? Choose TWO.",
+      "stem": "A legal-ops assistant answers questions about a firm's 40,000-token policy manual. Every request sends the same system prompt and the full manual first, followed by a short question. Answers are accurate, but p95 latency is 11 seconds. Usage for a typical request:\n\n```text\ncache_read_input_tokens          0\ncache_creation_input_tokens      0\ninput_tokens                41,300\noutput_tokens                  880   (~600 words; mostly restated background)\n```\n\nThe architect must cut latency **without lowering accuracy**. Which TWO changes should the architect make? Choose TWO.",
       "options": [
         {
           "id": "A",
@@ -150,26 +153,26 @@
         },
         {
           "id": "C",
-          "text": "Move the manual so that it comes after the user's question, letting the model read the question first and find the relevant section faster."
+          "text": "Instruct the model to answer in at most three sentences plus a citation, cutting out the restated background material."
         },
         {
           "id": "D",
-          "text": "Switch to the smallest model tier immediately, since the manual already contains the answers and no evals are needed."
+          "text": "Turn on fast mode for every request, raising output speed on the same model, since generating the long replies is the main source of the 11-second wait."
         },
         {
           "id": "E",
-          "text": "Instruct the model to answer in at most three sentences plus a citation, cutting out the restated background material."
+          "text": "Move the manual so that it comes after the user's question, letting the model read the question first and find the relevant section faster."
         }
       ],
       "correct": [
         "B",
-        "E"
+        "C"
       ],
       "explanation": "Two independent latency sources exist. (1) The large, identical prefix is reprocessed on every request, and **prompt caching** cuts that processing time and cost. (2) The output is long. Anthropic's reduce-latency guidance recommends asking for shorter output with **sentence or paragraph limits**, which work better than word counts. Neither change alters the model or the source material, so accuracy is preserved.",
       "whyWrong": {
         "A": "Batches are asynchronous (up to 24 hours) and do not stream. Queued, offline-style processing lowers cost, not interactive latency.",
-        "C": "Placing volatile content (the question) before the static manual breaks the shared prefix, so caching can no longer help. Static content belongs first.",
-        "D": "Switching model tiers without evals — which this option claims are unnecessary — risks the accuracy the stem forbids, and it does not address the two measured causes of delay."
+        "D": "Fast mode raises output speed at premium pricing, but it leaves 41,000 uncached input tokens reprocessed on every request and the padded replies in place. The two measured causes have cheaper, quality-neutral fixes.",
+        "E": "Placing volatile content (the question) before the static manual breaks the shared prefix, so caching can no longer help. Static content belongs first."
       },
       "difficulty": 2,
       "mindset": "Measure where the time goes (prefix processing vs. output length) and fix each with a quality-neutral lever.",
@@ -177,7 +180,8 @@
         "prompt-caching",
         "latency",
         "output-length",
-        "multi-select"
+        "multi-select",
+        "artifact"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency",
@@ -235,7 +239,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Adopt the smaller model to hit the target, and add a prompt asking it to self-rate confidence on each code so coders can skip low-confidence suggestions and focus their review time."
+          "text": "Adopt the smaller model to hit the target, and route every suggestion through a second review pass by the same smaller model before coders see it."
         },
         {
           "id": "B",
@@ -255,7 +259,7 @@
       ],
       "explanation": "Anthropic's latency guidance says to get quality right first and then optimize latency. Here an 8-point accuracy drop has a measurable business cost (denials and slower coders). Quality-neutral levers (streaming, caching the static prefix, trimming output) should be used before giving up accuracy. Any remaining trade-off is then explained to the stakeholder in business terms, not settled by assumption.",
       "whyWrong": {
-        "A": "Self-reported confidence is poorly calibrated, so it does not reliably flag errors and does not win back the 8 lost points.",
+        "A": "A second pass by the same weaker model adds latency, which eats into the 4-second target, and it cannot reliably catch errors it is prone to make. The 8-point accuracy gap has a measurable denial cost.",
         "B": "Because the small model nearly always returns first, this quietly becomes the 86% option while paying for two models.",
         "D": "Human review is not free error correction. Worse suggestions slow coders down and wrong codes still get through, so accuracy still drives cost."
       },
@@ -284,7 +288,7 @@
         },
         {
           "id": "B",
-          "text": "Cache reads count fully against input-token rate limits on most models, so the added per-turn requests were throttled by the limit."
+          "text": "Changing the tool definitions invalidates the cache from the tools block down, so every request has to reprocess the entire prefix again."
         },
         {
           "id": "C",
@@ -292,7 +296,7 @@
         },
         {
           "id": "D",
-          "text": "Changing the tool definitions invalidates the cache from the tools block down, so every request has to reprocess the entire prefix again."
+          "text": "Cache reads count fully against input-token rate limits on most models, so the added per-turn requests were throttled by the limit."
         },
         {
           "id": "E",
@@ -301,12 +305,12 @@
       ],
       "correct": [
         "A",
-        "D"
+        "B"
       ],
       "explanation": "Caching needs a byte-identical prefix. Tool definitions sit at the start of the cached prefix, so changing them invalidates everything after. The effort docs also warn that changing the top-level effort between requests does not keep cached prefixes, and recommend holding it constant within a cached conversation (or using per-message effort changes where supported). Both 'optimizations' destroyed cache reuse, which cost more latency than they saved.",
       "whyWrong": {
-        "B": "For most models, cache reads do **not** count toward input-tokens-per-minute limits. Caching actually raises effective throughput.",
         "C": "Caching and thinking work together. Changing thinking or effort settings between requests can invalidate parts of the cache, but turning on adaptive thinking does not disable prompt caching.",
+        "D": "For most models, cache reads do **not** count toward input-tokens-per-minute limits. Caching actually raises effective throughput.",
         "E": "Effort affects all output tokens, including tool calls and thinking, and the docs say explicitly that changing top-level effort between requests breaks cached prefixes."
       },
       "difficulty": 3,
@@ -324,7 +328,7 @@
     },
     {
       "id": "p-d3-b3-008",
-      "taskStatementId": "3.6",
+      "taskStatementId": "3.7",
       "stem": "A software company runs an MCP server over its UI component documentation: about 400 component pages, each with a stable identifier, edited a few times a week. In the IDE host, developers almost always know which component they are working on (for example, the date picker) and want that exact page in context. Today the server exposes only a `search_docs` tool, and Claude sometimes skips the search or pulls a similarly named page such as \"date range picker\". Which design BEST fits this access pattern?",
       "options": [
         {
@@ -368,7 +372,7 @@
     },
     {
       "id": "p-d3-b3-009",
-      "taskStatementId": "3.6",
+      "taskStatementId": "3.5",
       "stem": "A paralegal team uses an assistant to review one contract at a time. In each session a user uploads a different 80-page PDF contract and asks 5 to 10 questions about it, and no contract is reused in later sessions. An engineer proposes that, on each upload, the system chunks the contract, embeds the chunks into a vector database, and retrieves the top 5 chunks for each question. What should the architect recommend?",
       "options": [
         {
@@ -414,7 +418,7 @@
     },
     {
       "id": "p-d3-b3-010",
-      "taskStatementId": "3.6",
+      "taskStatementId": "3.5",
       "stem": "A finance team asks an assistant questions like \"What was net revenue by region for Q3, excluding SKUs under $20?\" The data lives in a warehouse table of 4 million order rows. The first prototype converted rows into text chunks in a vector store. Answers sound confident, but totals are routinely wrong. What should the architect change?",
       "options": [
         {
@@ -423,7 +427,7 @@
         },
         {
           "id": "B",
-          "text": "Give Claude a read-only SQL tool over the warehouse, with the table schema described in the tool, so the database runs the exact aggregation."
+          "text": "Give Claude a read-only SQL tool over the warehouse, with the table schema in the tool description, so the database does the exact sums."
         },
         {
           "id": "C",
@@ -431,7 +435,7 @@
         },
         {
           "id": "D",
-          "text": "Switch to a model with a larger context window and load the full order table of four million rows into the prompt."
+          "text": "Keep the vector store but attach region, SKU price and quarter as chunk metadata, and filter retrieval on them before passing rows to Claude."
         }
       ],
       "correct": [
@@ -441,7 +445,7 @@
       "whyWrong": {
         "A": "No similarity search over millions of rows will reliably return every row that matches the filter, so the totals stay wrong.",
         "C": "Self-checking cannot recover rows that were never retrieved. The problem is incomplete data, not arithmetic.",
-        "D": "Four million rows will not fit in a context window, and exact aggregation is a job for a database, not token-by-token reasoning."
+        "D": "Metadata filters narrow what is retrieved, but top-k similarity search still does not return every matching row, and Claude would still be summing thousands of numbers. The aggregation belongs in the database."
       },
       "difficulty": 2,
       "mindset": "Structured data plus aggregate queries call for a deterministic query tool, not embeddings.",
@@ -458,7 +462,7 @@
     },
     {
       "id": "p-d3-b3-011",
-      "taskStatementId": "3.6",
+      "taskStatementId": "3.5",
       "stem": "A platform team is building a coding agent for a 2-million-line monorepo that merges several hundred commits a day. A prototype used a nightly embedding index of code chunks, and the agent frequently edited functions that had since been renamed or moved. Which retrieval approach BEST fits this data and query pattern?",
       "options": [
         {
@@ -500,60 +504,9 @@
       ]
     },
     {
-      "id": "p-d3-b3-012",
-      "taskStatementId": "3.6",
-      "stem": "A company's internal assistant handles several kinds of requests. Which TWO pairings of request type and retrieval strategy are BEST matched? Choose TWO.",
-      "options": [
-        {
-          "id": "A",
-          "text": "\"Total refunds issued per product line last quarter\": semantic search over refund records converted to text chunks, with top-k raised to 200 so more matching rows get summed."
-        },
-        {
-          "id": "B",
-          "text": "\"What is the current balance on account 50-1187?\": embedding search over a nightly export of account records, ranked by how similar each record is to the question."
-        },
-        {
-          "id": "C",
-          "text": "\"What did the national data-protection regulator publish this week about cookie consent?\": the web search tool, with `allowed_domains` limited to the regulator's site."
-        },
-        {
-          "id": "D",
-          "text": "\"Explain our 3-page travel policy\", which nearly every request touches: a vector database with chunking, embeddings and a reranker built over the full policy text."
-        },
-        {
-          "id": "E",
-          "text": "\"Find past support tickets similar to this new one\", where customers describe the same fault in very different words: embedding-based semantic search over resolved tickets."
-        }
-      ],
-      "correct": [
-        "C",
-        "E"
-      ],
-      "explanation": "Each request type has its own data shape and query pattern. **Recent public information** that is in neither the internal corpus nor the model's training data calls for live web search. Anthropic's web search tool supports `allowed_domains` to keep results to authoritative sources, and its answers always carry citations. **Fuzzy similarity across different wording** is the classic job for embeddings, which capture meaning even when no keywords overlap.",
-      "whyWrong": {
-        "A": "Aggregating over structured records needs a deterministic query (for example, a read-only SQL tool). Similarity search cannot guarantee it returns every matching row, so totals come out wrong.",
-        "B": "This is a live lookup by an exact key. It needs an account API or database tool queried at request time. A nightly export is stale, and similarity ranking is the wrong way to match an exact account number.",
-        "D": "A tiny, stable document that almost every request uses belongs in a cached prompt prefix. Retrieval adds moving parts and the risk of missing a chunk, for no benefit."
-      },
-      "difficulty": 3,
-      "mindset": "Choose the retrieval mechanism from the data's shape and freshness and the query's pattern, not one pipeline for everything.",
-      "tags": [
-        "retrieval",
-        "web-search",
-        "embeddings",
-        "data-shape",
-        "multi-select"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool",
-        "https://www.anthropic.com/news/contextual-retrieval",
-        "https://www.anthropic.com/engineering/building-effective-agents"
-      ]
-    },
-    {
       "id": "p-d3-b3-013",
-      "taskStatementId": "3.6",
-      "stem": "A global HR assistant answers policy questions from an index holding every version of every regional policy, including superseded ones. An employee in Germany asks, \"What is the current parental leave entitlement?\" and gets the 2022 US policy. Its wording is semantically very close, but it is the wrong region and has been superseded. Policies carry structured attributes (region, effective date, status). What is the MOST reliable fix?",
+      "taskStatementId": "3.5",
+      "stem": "A global HR assistant answers policy questions from an index that holds every version of every regional policy, including superseded ones. Retrieval log for an employee in Germany:\n\n```text\nq: \"What is the current parental leave entitlement?\"   user.region=DE\nrank  doc                         region  status       effective    score\n1     parental-leave-2022         US      superseded   2022-01-01   0.91\n2     parental-leave-2025         US      current      2025-03-01   0.90\n3     elternzeit-2024             DE      current      2024-07-01   0.86\n```\n\nRegion, effective date and status are stored as structured attributes on each policy. What is the MOST reliable fix?",
       "options": [
         {
           "id": "A",
@@ -561,7 +514,7 @@
         },
         {
           "id": "B",
-          "text": "Keep region, effective date and status as chunk metadata, and have the retrieval tool apply hard filters (user's region, status = current) before ranking by similarity."
+          "text": "Keep region, effective date and status as chunk metadata, and have the retrieval tool hard-filter on them (user's region, status = current) before ranking."
         },
         {
           "id": "C",
@@ -587,7 +540,8 @@
         "retrieval",
         "metadata-filtering",
         "deterministic-controls",
-        "rag"
+        "rag",
+        "artifact"
       ],
       "sourceRefs": [
         "https://www.anthropic.com/engineering/building-effective-agents",
@@ -598,7 +552,7 @@
     },
     {
       "id": "p-d3-b3-014",
-      "taskStatementId": "3.6",
+      "taskStatementId": "3.5",
       "stem": "An operations team wants an assistant to answer questions like \"Which supplier made the valve that failed in incident 812, and what other open incidents involve that supplier?\" The data sits in an incident tracker and a parts database, both reachable by API. The current design embeds the question once, retrieves the top 10 chunks from a combined index, and answers. It usually fails, because the second lookup depends on the first answer. What is the BEST retrieval strategy?",
       "options": [
         {

@@ -1,0 +1,409 @@
+{
+  "certId": "developer",
+  "domainId": "d8-tools-mcp",
+  "questions": [
+    {
+      "id": "v-d8-n1-001",
+      "taskStatementId": "8.1",
+      "stem": "A CRM agent's `search_contacts` tool returns the full record for every match. A typical result looks like this:\n\n```json\n{\"results\": [{\"id\": \"c_8f21a9e0-...\", \"created_at\": 1764201833,\n  \"owner_uuid\": \"u_77b1...\", \"avatar_url\": \"https://...\", \"custom_fields\": {...},\n  \"name\": \"Dana Ruiz\", \"email\": \"dana@...\", \"company\": \"Northwind\"}, ... 49 more]}\n```\n\nTraces show the agent spends most of its context on these results and often picks the wrong contact when names are similar. Which change to the tool's response BEST addresses this?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Return the full records but sort them by `created_at`, so the most recently added contacts always appear first in the list."
+        },
+        {
+          "id": "B",
+          "text": "Raise the model's context window by moving to a larger model so all fifty full records fit with plenty of room to spare."
+        },
+        {
+          "id": "C",
+          "text": "Return a concise default with only the fields the agent decides on, plus a `response_format` option for detailed records when needed."
+        },
+        {
+          "id": "D",
+          "text": "Encode each record as base64 to shrink its size, and add a note in the tool description explaining how the agent should decode it."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Tool responses should return **high-signal, meaningful information**: names, emails and companies the agent reasons about, not opaque UUIDs, avatar URLs and raw custom fields. Anthropic's guidance on writing tools suggests a concise default response, optionally with a parameter such as `response_format` (`concise` / `detailed`) so the agent can ask for more when it needs it, plus sensible limits or pagination on the number of results.",
+      "whyWrong": {
+        "A": "Sorting does not reduce the token load or the low-signal fields that confuse the agent.",
+        "B": "A larger window pays for the noise instead of removing it, and irrelevant fields still distract the model.",
+        "D": "Base64 makes the data longer, not shorter, and much harder for the model to read."
+      },
+      "difficulty": 2,
+      "mindset": "Shape tool output for the model: few fields, high signal, more on request.",
+      "tags": [
+        "tool-design",
+        "response-shaping",
+        "context"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/writing-tools-for-agents",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
+      ]
+    },
+    {
+      "id": "v-d8-n1-002",
+      "taskStatementId": "8.1",
+      "stem": "The agent answers product questions for a hardware store, combining live web results with internal stock data. A harness enables the Anthropic web search tool alongside its own `lookup_sku` tool. On some turns the harness crashes with `KeyError: 'web_search'` because its dispatcher tries to find a local function for every tool call in the response:\n\n```python\nfor block in resp.content:\n    if block.type in (\"tool_use\", \"server_tool_use\"):\n        results.append(run_local(block.name, block.input))\n```\n\nWhat is the correct handling?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Register a local `web_search` function that calls a search API, so every block in the response has something local to dispatch to."
+        },
+        {
+          "id": "B",
+          "text": "Dispatch only client `tool_use` blocks; Anthropic runs `server_tool_use` calls and returns their result blocks in the response itself."
+        },
+        {
+          "id": "C",
+          "text": "Drop the web search tool and make `lookup_sku` fetch web results itself, because mixing server and client tools in one request is not supported."
+        },
+        {
+          "id": "D",
+          "text": "Return an empty `tool_result` for every `server_tool_use` block, so that the API can see that the harness has acknowledged each search."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Server tools such as web search are **executed by Anthropic**. Their calls appear as `server_tool_use` blocks (ids prefixed `srvtoolu_`), and their results arrive as result blocks such as `web_search_tool_result`; you do not respond with a `tool_result` for them. The harness should dispatch only client `tool_use` blocks. When a turn mixes both kinds, the API returns `stop_reason: \"tool_use\"`, and the follow-up user message should contain only the client `tool_result` blocks, sent with the same tools array.",
+      "whyWrong": {
+        "A": "Running your own search duplicates work the API already does and still sends a `tool_result` the API does not expect.",
+        "C": "Server and client tools can be called in the same turn; the API documents how to continue such mixed turns.",
+        "D": "A `tool_result` must answer a client `tool_use` id; extra results for server tool calls are not part of the protocol."
+      },
+      "difficulty": 3,
+      "mindset": "Know which side executes each tool: server tools are not yours to run.",
+      "tags": [
+        "server-tools",
+        "client-tools",
+        "harness-dispatch"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/server-tools",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works"
+      ]
+    },
+    {
+      "id": "v-d8-n1-003",
+      "taskStatementId": "8.1",
+      "stem": "The agent handles about 2,000 conversations a day, and most refunds are small. A support agent has an `issue_refund` tool. Policy says refunds above $200 need a human supervisor's approval, and refunds at or below $200 can go through automatically. Last month the agent issued a $1,450 refund on its own, although the system prompt states the policy clearly. Where should the approval gate be implemented?",
+      "options": [
+        {
+          "id": "A",
+          "text": "In the tool description, adding \"IMPORTANT: never call this tool for amounts above $200 without supervisor approval\" in capital letters."
+        },
+        {
+          "id": "B",
+          "text": "In the system prompt, moving the refund policy to the top and repeating it at the end so that the agent sees it twice per request."
+        },
+        {
+          "id": "C",
+          "text": "In a separate `request_approval` tool that the agent is instructed to call before `issue_refund` for any amount above $200."
+        },
+        {
+          "id": "D",
+          "text": "In the harness: before running `issue_refund`, check the amount and hold calls above $200 for approval, returning a `tool_result` on denial."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Approval rules with real cost must be enforced **in code at the execution boundary**, not left to the model. The harness sees every `tool_use` before it executes, so it can check `amount` deterministically, run small refunds, pause larger ones for a supervisor, and return a clear `tool_result` (for example, with `is_error: true` and \"refund requires supervisor approval; ticket opened\") when one is refused. Prompt and description wording improves behaviour but cannot guarantee it.",
+      "whyWrong": {
+        "A": "Emphatic wording in a description is still advisory; the $1,450 refund already happened with a clear policy in the prompt.",
+        "B": "Repeating the policy raises the odds of compliance, not the guarantee; the harness can enforce it.",
+        "C": "A separate approval tool is only called if the model chooses to call it, which is the same weakness in another form."
+      },
+      "difficulty": 2,
+      "mindset": "Put approval gates where the tool executes, not where the model reads.",
+      "tags": [
+        "approval-pattern",
+        "human-in-the-loop",
+        "tool-execution"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "v-d8-n1-004",
+      "taskStatementId": "8.1",
+      "stem": "An agent manages calendar events with these tools:\n\n```text\nlist_users()            -> all 4,000 users\nlist_events(user_id)    -> every event for one user\ncreate_event(...)\n```\n\nTo book a meeting, traces show the agent listing all users, then listing events for each attendee page by page, and running out of context before it finds a free slot. Which TWO changes BEST improve this tool set? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a `schedule_event` tool that takes the attendees and a time window, finds a common free slot and creates the event in one call."
+        },
+        {
+          "id": "B",
+          "text": "Add a `search_users(query)` tool that returns a handful of matching users, instead of listing all 4,000 users on every request."
+        },
+        {
+          "id": "C",
+          "text": "Raise `max_tokens` on each request so the agent has more room to page through the user and event listings it needs."
+        },
+        {
+          "id": "D",
+          "text": "Split `list_events` into separate tools for each day of the week, so each call returns a smaller slice of the calendar."
+        },
+        {
+          "id": "E",
+          "text": "Add a system-prompt instruction asking the agent to stop listing users after it has seen the first thousand results."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "Good tools match how an agent works, not how the underlying API is shaped. A **consolidated** tool such as `schedule_event` handles the multi-step workflow (find free time, create the event) in one call, and a **targeted search** tool returns the few users the agent needs instead of everyone. Both save context and remove the error-prone paging that the traces show.",
+      "whyWrong": {
+        "C": "`max_tokens` limits output; the problem is that tool results fill the context with data the agent does not need.",
+        "D": "More granular tools increase the number of calls and make the agent's job harder, the opposite of consolidation.",
+        "E": "An arbitrary cutoff can miss the attendees the agent is looking for; the tool should return the right users directly."
+      },
+      "difficulty": 2,
+      "mindset": "Design tools around the task, with search instead of dumps.",
+      "tags": [
+        "tool-set-design",
+        "consolidation",
+        "context"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/writing-tools-for-agents"
+      ]
+    },
+    {
+      "id": "v-d8-n1-005",
+      "taskStatementId": "8.2",
+      "stem": "A platform team runs an internal MCP server for their deployment system. They want to offer a reusable \"incident retro\" workflow: the user picks it, supplies an incident id, and Claude receives a structured set of instructions and the incident's timeline to start the retrospective. Users, not the model, should decide when the workflow starts. Which MCP feature should the server expose?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A prompt, listed with `prompts/list` and fetched with `prompts/get` with an `incident_id` argument."
+        },
+        {
+          "id": "B",
+          "text": "A tool named `start_retro` with a description telling the model to call it whenever an incident comes up."
+        },
+        {
+          "id": "C",
+          "text": "A resource at `retro://template`, which Claude reads automatically whenever an incident id appears."
+        },
+        {
+          "id": "D",
+          "text": "A sampling request that the server sends to the client each time a new incident is closed in the system."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "MCP **prompts** are templated messages and instructions that servers expose for the **user** to select, typically as slash commands. Clients discover them with `prompts/list` and retrieve one with `prompts/get`, passing declared arguments such as `incident_id`; the server returns the messages, which can embed resource content such as the timeline. In Claude Code an MCP prompt appears as `/servername:promptname (MCP)`. Tools are model-controlled, and resources are application-controlled context.",
+      "whyWrong": {
+        "B": "Tools are model-controlled: Claude decides when to call them, which is not what the team wants.",
+        "C": "Resources are context the application chooses to attach; they are not user-invoked workflows with arguments.",
+        "D": "Sampling lets a server ask the client for a model completion; it is not a way to offer users a workflow."
+      },
+      "difficulty": 2,
+      "mindset": "User-triggered templates are prompts; model-triggered actions are tools.",
+      "tags": [
+        "mcp",
+        "mcp-prompts",
+        "server-features"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2026-07-28/server/prompts",
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "v-d8-n1-006",
+      "taskStatementId": "8.2",
+      "stem": "A team is reviewing a remote MCP server (Streamable HTTP) that fronts their billing API. The current request handling:\n\n```text\nGET /mcp?access_token=eyJhbGci...         # token read from the query string\n-> token accepted if signature is valid (any audience)\n-> same token forwarded to billing-api.internal as Authorization: Bearer\n```\n\nWhich TWO changes are required by the MCP authorization specification? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Read the token only from the `Authorization: Bearer` header, never from the query string."
+        },
+        {
+          "id": "B",
+          "text": "Accept only tokens whose audience is this MCP server, and stop forwarding the client's token to the billing API."
+        },
+        {
+          "id": "C",
+          "text": "Return HTTP 403 for an expired token, so the client knows to request a broader scope instead of signing in again."
+        },
+        {
+          "id": "D",
+          "text": "Switch the server to stdio transport, which carries the OAuth access token over standard input automatically."
+        },
+        {
+          "id": "E",
+          "text": "Keep the query-string token but require HTTPS, which the specification treats as an equivalent safeguard for tokens."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "Under the MCP authorization spec, clients send the access token in the `Authorization: Bearer` header on every request, and tokens **MUST NOT** be included in the URI query string. The server acts as an OAuth 2.1 resource server: it **MUST** validate that the token was issued for it as the intended audience, and it **MUST NOT** accept or pass through other tokens. To call the billing API, it needs its own separate credentials for that upstream service. Invalid or expired tokens get HTTP 401; 403 is for insufficient scope.",
+      "whyWrong": {
+        "C": "Invalid or expired tokens must receive 401; 403 signals insufficient scope or permissions.",
+        "D": "Authorization in the spec applies to HTTP transports; stdio servers should take credentials from the environment, and switching transport changes the deployment model.",
+        "E": "HTTPS is required anyway; it does not make query-string tokens acceptable, because URLs end up in logs and histories."
+      },
+      "difficulty": 3,
+      "mindset": "Bearer header in, audience checked, no token passthrough.",
+      "tags": [
+        "mcp",
+        "authorization",
+        "oauth",
+        "http-transport"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization"
+      ]
+    },
+    {
+      "id": "v-d8-n1-007",
+      "taskStatementId": "8.2",
+      "stem": "The server will be shared in the team repository so other developers can use it too. A developer is writing a small MCP server that runs locally over stdio, launched by Claude Code from `.mcp.json`. It needs an API key for a third-party weather service. A colleague suggests implementing the full OAuth 2.1 authorization flow from the MCP specification so the server is \"spec-compliant\". What should the developer do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Implement the OAuth flow anyway, because every MCP server must expose Protected Resource Metadata regardless of transport."
+        },
+        {
+          "id": "B",
+          "text": "Read the key from an environment variable set in the server's `env` config; stdio servers skip the OAuth flow."
+        },
+        {
+          "id": "C",
+          "text": "Hard-code the API key in the server source so that it works the same way on every machine that launches it."
+        },
+        {
+          "id": "D",
+          "text": "Ask Claude to supply the key as a tool argument on each call, so that the key never has to be stored on disk."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The MCP authorization specification applies to HTTP-based transports. Implementations using **stdio SHOULD NOT** follow it and should instead retrieve credentials from the environment. In Claude Code, the server's entry in `.mcp.json` can pass the key through `env` (for example from `${WEATHER_API_KEY}`), keeping it out of the source and out of the model's context.",
+      "whyWrong": {
+        "A": "Protected Resource Metadata is required of HTTP servers acting as OAuth resource servers, not of local stdio servers.",
+        "C": "Hard-coding secrets leaks them through the repository and makes rotation painful.",
+        "D": "Passing secrets through tool arguments puts them in the model's context and transcripts."
+      },
+      "difficulty": 1,
+      "mindset": "stdio servers take credentials from the environment.",
+      "tags": [
+        "mcp",
+        "stdio",
+        "authorization",
+        "secrets"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization",
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "v-d8-n1-008",
+      "taskStatementId": "8.3",
+      "stem": "Today each team has written its own integration script, and they behave differently. A company wants Claude to read and update tickets in its self-hosted issue tracker. The same capability must work in Claude Code for engineers, in an Agent SDK service that triages new tickets, and in Claude Desktop for support staff, with one implementation to maintain. Which approach fits BEST?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A Skill containing the tracker's API documentation and curl examples, installed separately in each environment that needs it."
+        },
+        {
+          "id": "B",
+          "text": "A custom tool defined separately in each application's code, sharing a client library so the API calls stay consistent."
+        },
+        {
+          "id": "C",
+          "text": "Ask Claude to use built-in web fetch against the tracker's web interface, since it already works the same in every client."
+        },
+        {
+          "id": "D",
+          "text": "An MCP server for the tracker, connected from each client, so tools and auth are implemented once and reused everywhere."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "MCP is the standard way to give **many different clients** the same access to an external system. One server implements the tools (and auth) once; Claude Code, the Agent SDK and Claude Desktop all connect to it. A Skill teaches procedure but still needs a way to reach the system, and per-application custom tools must be reimplemented and kept in sync in each codebase.",
+      "whyWrong": {
+        "A": "A Skill is knowledge and procedure; it does not provide an authenticated connection, and copies drift across environments.",
+        "B": "Per-application tool definitions duplicate work in every codebase, which the one-implementation requirement rules out.",
+        "C": "A self-hosted tracker is usually unreachable from Anthropic's servers, and scraping its UI is fragile and unauthenticated."
+      },
+      "difficulty": 2,
+      "mindset": "One external system, many clients: build an MCP server.",
+      "tags": [
+        "mcp",
+        "extension-choice",
+        "tool-vs-skill-vs-mcp"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp",
+        "https://code.claude.com/docs/en/agent-sdk/mcp"
+      ]
+    },
+    {
+      "id": "v-d8-n1-009",
+      "taskStatementId": "8.3",
+      "stem": "A finance team asks for help with two needs in its Agent SDK app. First, quarterly variance reports must follow a 12-step method with a spreadsheet template and two Python helper scripts, used a few times per quarter. Second, the agent must answer questions about competitors' current public pricing pages. A developer proposes building an MCP server for both. Which TWO choices fit BEST? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Package the variance-report method, template and scripts as a Skill, which loads only when a report is being written."
+        },
+        {
+          "id": "B",
+          "text": "Build an MCP server that exposes the 12 report steps as 12 separate tools, which the agent calls in the right order."
+        },
+        {
+          "id": "C",
+          "text": "Use the built-in web search and web fetch tools for public pricing pages instead of building a custom scraper."
+        },
+        {
+          "id": "D",
+          "text": "Write the 12-step method into the main system prompt so that it is always present for every request the agent handles."
+        },
+        {
+          "id": "E",
+          "text": "Build an MCP server that wraps a headless browser, so the agent can visit any pricing page through a custom tool."
+        }
+      ],
+      "correct": [
+        "A",
+        "C"
+      ],
+      "explanation": "Match each need to the lightest mechanism. A multi-step procedure with a template and helper scripts, used occasionally, is the classic **Skill**: its description is always available, but the body and files load only when needed. Reading current public web pages is what the **built-in** web search and fetch tools already do, so a custom server adds code and maintenance with no benefit.",
+      "whyWrong": {
+        "B": "Turning procedure steps into tools adds a protocol layer for what is knowledge, not an external system.",
+        "D": "An always-loaded procedure spends context on every request, though it is needed only a few times per quarter.",
+        "E": "A custom browser server duplicates built-in capability and must be secured and maintained by the team."
+      },
+      "difficulty": 3,
+      "mindset": "Procedure goes in a Skill; public web access uses built-in tools; MCP is for systems you must connect.",
+      "tags": [
+        "skills",
+        "built-in-tools",
+        "extension-choice",
+        "tool-vs-skill-vs-mcp"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/skills",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool"
+      ]
+    }
+  ]
+}

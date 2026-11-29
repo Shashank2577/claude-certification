@@ -104,7 +104,7 @@
         },
         {
           "id": "C",
-          "text": "Switch to a larger Claude model, since larger models are said to follow negative formatting instructions more consistently than smaller ones."
+          "text": "Replace the rule with a positive instruction to \"write in plain prose\", kept as a single unexplained line at the end of the prompt."
         },
         {
           "id": "D",
@@ -117,7 +117,7 @@
       "explanation": "Anthropic's prompting best practices say that giving **context or motivation** behind an instruction helps Claude generalize. The documented example is almost this exact case: explaining that output will be read by a text-to-speech engine works better than a bare \"NEVER\" rule. Once Claude knows the reason, it avoids all visual formatting, including forms the rule didn't list. It is also the smallest change.",
       "whyWrong": {
         "A": "Repetition and capitals do not help Claude understand the goal, and current models can overreact to aggressive emphasis. The rule still does not say what the output is for.",
-        "C": "A model upgrade costs more and does not address the cause: the prompt never tells the model that its audience is a speech engine.",
+        "C": "Positive framing helps, but without the reason (the reply is spoken aloud) the model cannot generalise to other markdown or symbols the speech engine mangles.",
         "D": "Stripping characters is a reasonable backstop, but it leaves broken list fragments behind and is not a prompt change. It treats the symptom while the model keeps producing visual layouts."
       },
       "difficulty": 1,
@@ -177,12 +177,12 @@
     },
     {
       "id": "p-d2-b2-005",
-      "taskStatementId": "2.2",
-      "stem": "An invoice-processing service asks Claude for a JSON object that a downstream parser consumes. About 2% of responses fail to parse because of a leading sentence or a missing brace. Some valid responses also contain an `invoice_total` that doesn't equal the sum of the line items. The team wants to eliminate the parse failures and catch the arithmetic errors. What is the MOST effective approach?",
+      "taskStatementId": "2.3",
+      "stem": "An invoice-processing service asks Claude for JSON that a downstream parser consumes. A week of monitoring shows:\n\n```text\nresponses               48,200\nparse failures             964  (2.0%)  e.g. \"Here is the JSON: {...\" / missing \"}\"\nparsed, total != sum(line_items)   311  (0.6%)\n```\n\nThe team wants to eliminate the parse failures and catch the arithmetic errors. What is the MOST effective approach?",
       "options": [
         {
           "id": "A",
-          "text": "Add \"Respond ONLY with valid JSON and no other text\" to the end of the system prompt, include two example outputs, and ask the model to verify its totals before answering."
+          "text": "Add \"Respond ONLY with valid JSON and no other text\" to the end of the system prompt, include two example outputs, and ask the model to verify its totals first."
         },
         {
           "id": "B",
@@ -190,11 +190,11 @@
         },
         {
           "id": "C",
-          "text": "Request the output with a JSON schema through structured outputs, then validate in code that the total equals the sum of the line items, retrying with the error when it does not."
+          "text": "Use structured outputs with a JSON schema, then check in code that the total equals the sum of line items and retry with the error if not."
         },
         {
           "id": "D",
-          "text": "Move the extraction to a larger model and add a second call in which Claude reviews its own JSON for syntax and arithmetic before the result is returned."
+          "text": "Use structured outputs with a JSON schema, and ask Claude in the prompt to double-check that the total matches the line items."
         }
       ],
       "correct": [
@@ -204,9 +204,9 @@
       "whyWrong": {
         "A": "Instructions and examples reduce format errors but don't eliminate them, and a model asked to \"verify its totals\" is still the same probabilistic process checking itself. Neither part gives the deterministic result the stem asks for.",
         "B": "Prefilling the last assistant turn is not supported on Claude 4.6 and later models (the API returns a 400). Even on models where it works, it only nudges the format, and a self-check is still unreliable for arithmetic.",
-        "D": "A bigger model plus self-review adds cost and latency on every invoice, yet neither step guarantees valid JSON nor checks the arithmetic deterministically. It treats both problems with more inference instead of controls."
+        "D": "This fixes the parse failures but leaves the arithmetic to the model's own self-check. The totals must be verified in code."
       },
-      "difficulty": 2,
+      "difficulty": 1,
       "mindset": "Schemas guarantee shape, code guarantees business rules; neither comes from asking nicely.",
       "tags": [
         "structured-outputs",
@@ -280,7 +280,7 @@
         },
         {
           "id": "B",
-          "text": "Upgrade to the largest available Claude model, since more capable models produce deeper and more specialized legal analysis without further prompt changes."
+          "text": "Add a sentence to the user message asking for a thorough, detailed review that covers every clause in the contract."
         },
         {
           "id": "C",
@@ -296,7 +296,7 @@
       ],
       "explanation": "Anthropic's best practices describe **role prompting** in the system prompt as a simple, high-leverage way to focus Claude's expertise, perspective and tone. A specific role, together with the concerns that role prioritizes, changes the vantage point from generic summary to vendor-side counsel. It is the minimal first change the stem asks for.",
       "whyWrong": {
-        "B": "The output is already accurate. What's missing is perspective, not capability. A bigger model costs more and still doesn't know whose side it is on.",
+        "B": "More detail from the same consumer-style perspective still misses vendor-side risks. The role sets the lens the review is written through.",
         "A": "`max_tokens` only caps length. It doesn't make the analysis more expert, and a longer generic review is still generic.",
         "D": "Fine-tuning is costly and slow, and it skips the cheap prompt-level fix the stem points to with \"minimal changes\"."
       },
@@ -318,11 +318,11 @@
       "options": [
         {
           "id": "A",
-          "text": "Return each fetched page as a `tool_result` labeled with its URL, and state in the system prompt that tool content is untrusted third-party data."
+          "text": "Move the full fetched page text into the system prompt, so the model reads it from a separate position that sits apart from the analyst's request and its tool calls."
         },
         {
           "id": "B",
-          "text": "Move the full fetched page text into the system prompt, so the model reads it from a separate position that sits apart from the analyst's request and its tool calls."
+          "text": "Return each fetched page as a `tool_result` labeled with its URL, and state in the system prompt that tool content is untrusted third-party data."
         },
         {
           "id": "C",
@@ -338,12 +338,12 @@
         }
       ],
       "correct": [
-        "A",
+        "B",
         "C"
       ],
-      "explanation": "Anthropic's guidance on indirect prompt injection includes both changes. (A) **Structure**: deliver third-party content only in `tool_result` blocks, say what it is and where it came from, and state in the system prompt that tool content is untrusted data. Claude is trained to treat instructions inside tool results with skepticism. (C) **Screening**: run each tool output through a lightweight classifier, such as Claude Haiku, with structured outputs so the verdict is a value the application can branch on. When an injection is suspected, return an error or a stripped summary instead of the raw text. Because the wiki tool must stay, these two likelihood-reducing controls are the right levers. A human approval step before posting would be a sensible extra layer.",
+      "explanation": "Anthropic's guidance on indirect prompt injection includes both changes. (B) **Structure**: deliver third-party content only in `tool_result` blocks, say what it is and where it came from, and state in the system prompt that tool content is untrusted data. Claude is trained to treat instructions inside tool results with skepticism. (C) **Screening**: run each tool output through a lightweight classifier, such as Claude Haiku, with structured outputs so the verdict is a value the application can branch on. When an injection is suspected, return an error or a stripped summary instead of the raw text. Because the wiki tool must stay, these two likelihood-reducing controls are the right levers. A human approval step before posting would be a sensible extra layer.",
       "whyWrong": {
-        "B": "This is the opposite of the guidance. The system prompt is the most authoritative position, so hostile text placed there gains authority.",
+        "A": "This is the opposite of the guidance. The system prompt is the most authoritative position, so hostile text placed there gains authority.",
         "D": "The trust score comes from the same model that is reading, and possibly being manipulated by, the page. It is not a dependable control.",
         "E": "Examples help at the margin, but new attacks will not look like the examples. As the primary defense they are weak."
       },
@@ -363,20 +363,20 @@
     },
     {
       "id": "p-d2-b2-009",
-      "taskStatementId": "2.4",
-      "stem": "A coding agent runs long tasks that involve hundreds of tool calls: reading files, running tests, grepping logs. After a while, most of the context is old file contents and test output the agent has already acted on, and its later decisions get noticeably worse. The team wants the most recent tool results kept intact and only the stale ones removed, with minimal changes to the harness. What should they do?",
+      "taskStatementId": "2.6",
+      "stem": "A coding agent runs long tasks with hundreds of tool calls. A trace from one run shows:\n\n```text\nturn  context   old tool results already acted on   decision quality (review)\n  30    90k          58k                                 good\n  80   240k         201k                                 re-reads files, wrong edits\n```\n\nThe team wants the most recent tool results kept intact and only stale ones removed, with minimal harness changes. What should they do?",
       "options": [
         {
           "id": "A",
-          "text": "Move to a model with the largest available context window, so the old tool results never need to be removed and recall stays stable over long runs."
+          "text": "Enable server-side compaction at a low threshold, so the whole conversation is summarised and older tool output disappears with it."
         },
         {
           "id": "B",
-          "text": "Enable context editing to clear older tool results past a threshold while keeping recent ones, and add the memory tool so key findings are saved first."
+          "text": "Enable context editing to clear older tool results past a threshold while keeping recent ones, and add the memory tool so key findings get saved first."
         },
         {
           "id": "C",
-          "text": "After every turn, call a second model to rewrite the whole conversation into a fresh summary, then restart the agent from that summary."
+          "text": "After every turn, call a second model to rewrite the whole conversation into a fresh summary, then restart the agent from that summary so the context stays small."
         },
         {
           "id": "D",
@@ -388,7 +388,7 @@
       ],
       "explanation": "Context editing's `clear_tool_uses` strategy is designed for this: in tool-heavy agent workflows, older tool results such as file contents and search results are no longer needed once Claude has processed them. The API clears the oldest results (leaving placeholders) and keeps a configurable number of recent ones, which matches the stem's requirement to keep recent results verbatim and drop only stale ones. Anthropic documents pairing it with the **memory tool**: Claude gets a warning before clearing so it can save important information first. It is a request-configuration change, not a rewrite. Server-side compaction is the broader default for long conversations, but it summarizes the history rather than selectively removing stale tool results, so it is a looser fit for this specific requirement.",
       "whyWrong": {
-        "A": "A bigger window delays the problem and costs more per call. It also ignores **context rot**: recall degrades as context grows, so curation matters more than capacity.",
+        "A": "Compaction summarises everything, including the recent tool results the team wants kept intact. The requirement is a targeted trim of stale results.",
         "C": "Rewriting the whole conversation on every turn is over-engineered, adds a call per turn, and risks losing detail each time. It also summarizes the recent results the team wants kept intact. Built-in context management already covers this.",
         "D": "The stale tokens are still in the window, still cost money and still compete for attention. An instruction cannot remove them."
       },
@@ -409,7 +409,7 @@
     {
       "id": "p-d2-b2-010",
       "taskStatementId": "2.4",
-      "stem": "A due-diligence tool sends Claude three supplier contracts (about 25,000 tokens each) and a question. The prompt currently starts with the question and the instructions, then pastes the three contracts back to back without any markers. Answers often mix up which contract a clause came from. What change is MOST likely to improve accuracy?",
+      "stem": "A due-diligence tool sends Claude three supplier contracts and a question. The current prompt layout is:\n\n```text\n[question + instructions]\n[contract text ~25k tokens][contract text ~25k tokens][contract text ~25k tokens]\n(no separators, no source names)\n```\n\nAnswers often mix up which contract a clause came from. What change is MOST likely to improve accuracy?",
       "options": [
         {
           "id": "A",
@@ -421,11 +421,11 @@
         },
         {
           "id": "C",
-          "text": "Restate the question at both the start and the end of the prompt, and add in bold \"pay close attention to which contract each clause comes from\"."
+          "text": "Restate the question at both the start and the end of the prompt, and add in bold \"pay close attention to which contract each clause comes from\" before the documents."
         },
         {
           "id": "D",
-          "text": "Wrap each contract in a tagged block labeled with its source name, place the documents before the question at the end, and have Claude quote the relevant clauses first."
+          "text": "Wrap each contract in a tagged block naming its source, put the documents before the question at the end, and have Claude quote relevant clauses first."
         }
       ],
       "correct": [
@@ -451,7 +451,7 @@
     },
     {
       "id": "p-d2-b2-011",
-      "taskStatementId": "2.4",
+      "taskStatementId": "2.6",
       "stem": "A support agent handles long, multi-day cases. To stay within the context window, older turns are summarized automatically. Agents notice that after summarization, details like \"refund of $1,247.50 approved on order 88123, pending carrier claim\" become \"a refund was discussed\". The next steps the assistant takes are then wrong. Which change BEST ensures these values survive summarization unchanged?",
       "options": [
         {
@@ -468,7 +468,7 @@
         },
         {
           "id": "D",
-          "text": "Switch the support agent to a larger model, which writes higher-fidelity summaries that are less likely to drop specific figures such as amounts or order IDs."
+          "text": "Raise effort on the summarisation request so that the model reasons more carefully about which details to keep in each summary."
         }
       ],
       "correct": [
@@ -478,7 +478,7 @@
       "whyWrong": {
         "B": "A later threshold only postpones the loss. Long cases still get summarized, and a bigger active context also suffers from context rot.",
         "C": "Custom summarization instructions are a documented lever and do help, but the summary is still a model-written rewrite, so exactness isn't ensured. Values that must be exact should not depend on it.",
-        "D": "A bigger model may summarize somewhat better, but it is still summarizing, so precision isn't ensured. It also adds cost without fixing the structure."
+        "D": "More reasoning does not guarantee that exact figures survive a summary. Values that must not change belong in a structured block outside the summarised history."
       },
       "difficulty": 2,
       "mindset": "Don't let critical facts pass through a lossy step; pin them in a structured block outside the summary.",
@@ -589,16 +589,16 @@
     },
     {
       "id": "p-d2-b2-014",
-      "taskStatementId": "2.4",
-      "stem": "A code-migration agent uses prompt caching and context editing with the `clear_tool_uses_20250919` strategy. Once a session passes the trigger, the API clears a small amount of old tool output on almost every turn. Usage reports now show cache writes on nearly every request and very few cache reads, so cost has gone up. The agent also sometimes loses the output of `read_migration_plan`, which it needs for the whole task. Which configuration change BEST addresses both problems?",
+      "taskStatementId": "2.6",
+      "stem": "A code-migration agent uses prompt caching and context editing. Its configuration and a usage report are:\n\n```json\n{\"context_management\": {\"edits\": [\n  {\"type\": \"clear_tool_uses_20250919\",\n   \"trigger\": {\"type\": \"input_tokens\", \"value\": 80000},\n   \"keep\": {\"type\": \"tool_uses\", \"value\": 4}}]}}\n```\n```text\nafter trigger: clearing on 47 of 50 turns, ~1.5k tokens cleared each time\ncache_creation on 47/50 requests, cache_read on 3/50\nagent re-calls read_migration_plan 9 times (its output was cleared)\n```\n\nWhich configuration change BEST addresses both problems?",
       "options": [
         {
           "id": "A",
-          "text": "Set `clear_at_least` high enough that each clearing frees enough tokens to justify rewriting the cache, and add `read_migration_plan` to `exclude_tools`."
+          "text": "Set `clear_at_least` high enough that each clearing is worth rewriting the cache, and add `read_migration_plan` to `exclude_tools`."
         },
         {
           "id": "B",
-          "text": "Turn off prompt caching for this agent, because tool result clearing and prompt caching cannot both be enabled on the same request."
+          "text": "Turn off prompt caching for this agent, because tool-result clearing and prompt caching cannot both be enabled on the same request to the API."
         },
         {
           "id": "C",
@@ -633,7 +633,7 @@
     },
     {
       "id": "p-d2-b2-015",
-      "taskStatementId": "2.4",
+      "taskStatementId": "2.6",
       "stem": "A team runs a Claude agent on a multi-day codebase migration. Each working session eventually hits context limits, and every new session starts by re-reading large parts of the repository to work out what is already done. They want each session to stay effective as it grows and to pick up where the last one left off without redoing work. Which TWO measures should they combine? Choose TWO.",
       "options": [
         {

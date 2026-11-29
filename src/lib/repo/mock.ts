@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db";
-import { mockAttempts } from "@/db/schema";
+import { mockAttempts, questionAttempts } from "@/db/schema";
 import type { MockDomainResult, MockState } from "../quiz-types";
 
 export interface MockAttempt {
@@ -118,4 +118,33 @@ export async function markMockSubmitted(
 export async function abandonMockAttempt(userId: number, id: string) {
   const db = await getDb();
   await db.delete(mockAttempts).where(and(owned(userId, id), eq(mockAttempts.status, "in_progress")));
+}
+
+/**
+ * questionId → last time it was shown to this user in a mock for `certId` (epoch ms).
+ * Reads every attempt's question list (skipped items count as seen) plus answers recorded in mock mode.
+ */
+export async function mockSeenQuestions(userId: number, certId: string): Promise<Map<string, number>> {
+  const db = await getDb();
+  const [mocks, answers] = await Promise.all([
+    db
+      .select({ state: mockAttempts.state, startedAt: mockAttempts.startedAt })
+      .from(mockAttempts)
+      .where(and(eq(mockAttempts.userId, userId), eq(mockAttempts.certId, certId))),
+    db
+      .select({ questionId: questionAttempts.questionId, createdAt: questionAttempts.createdAt })
+      .from(questionAttempts)
+      .where(and(eq(questionAttempts.userId, userId), eq(questionAttempts.certId, certId), eq(questionAttempts.mode, "mock"))),
+  ]);
+  const seen = new Map<string, number>();
+  const mark = (id: unknown, at: number) => {
+    if (typeof id !== "string" || !id) return;
+    seen.set(id, Math.max(seen.get(id) ?? 0, Number(at) || 0));
+  };
+  for (const m of mocks) {
+    const ids = (m.state as { questionIds?: unknown } | null)?.questionIds;
+    if (Array.isArray(ids)) for (const id of ids) mark(id, m.startedAt);
+  }
+  for (const a of answers) mark(a.questionId, a.createdAt);
+  return seen;
 }

@@ -3,604 +3,223 @@
   "domainId": "d5-model-optimization",
   "questions": [
     {
-      "id": "v-d5-g3-001",
+      "id": "v-d5-g2-005",
       "taskStatementId": "5.3",
-      "scenario": "A 24/7 support platform runs ticket triage (classify into 12 categories) on a top-tier Opus model. Volume is high, the feature is interactive, and the team wants the lowest cost with minimal changes. Their eval suite shows the smallest-tier model matches the current model's classification accuracy on the same test set.",
-      "stem": "Which single change best meets the goal?",
+      "scenario": "A customer-facing assistant hits bursts of 429 rate_limit_error on weekday afternoons. The team already uses SDK retries with backoff honoring retry-after. Every request begins with the same ~8,000-token system prompt plus a stable document preamble, and a separate nightly job summarizes thousands of archived documents. A usage-tier upgrade is at least a month away, and the team will not accept quality loss.",
+      "stem": "Which change best relieves the rate-limit pressure and trims spend, without changing models or output quality and without waiting on a tier upgrade?",
       "options": [
         {
           "id": "A",
-          "text": "Keep the current model and add a few-shot example for each category to make outputs more predictable."
+          "text": "Raise max_retries and widen the backoff window so that more of the afternoon burst traffic eventually gets through on a later retry."
         },
         {
           "id": "B",
-          "text": "Keep the current model and lower the temperature so classification becomes more deterministic."
+          "text": "Cache the stable prefix (cache reads mostly don't count toward ITPM) and move the nightly archival summarization to the Batches API."
         },
         {
           "id": "C",
-          "text": "Route triage requests to the smallest-tier model, which passes the same evals at lower cost and latency."
+          "text": "Create additional API keys under the same organization and round-robin requests across them so each key's limit absorbs part of the burst."
         },
         {
           "id": "D",
-          "text": "Enable fast mode on the current model so each request completes sooner and therefore costs less."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "The guiding principle is to **pick the cheapest configuration (model and effort) that passes your evals**. The eval evidence already shows the smaller tier matches accuracy for this task, so switching the route is the minimal, lowest-cost change. Model right-sizing is the structural cost lever; every other option either adds input tokens or does not reduce cost at all.",
-      "whyWrong": {
-        "A": "Few-shot examples improve format and judgment consistency but add input tokens on every request — they do not right-size an over-powered model.",
-        "B": "Temperature is a sampling control, not a cost lever; it does nothing to reduce token spend, and consistency is better addressed with structured outputs and examples.",
-        "D": "Fast mode is a premium-priced speed option — it raises the per-token price rather than lowering cost, and it leaves the over-powered model in place."
-      },
-      "difficulty": 1,
-      "mindset": "Cheapest model that passes the evals wins; don't pay for capability the task doesn't need.",
-      "tags": [
-        "model-selection",
-        "cost",
-        "evals",
-        "right-sizing"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/about-claude/pricing",
-        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
-        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency"
-      ]
-    },
-    {
-      "id": "v-d5-g3-002",
-      "taskStatementId": "5.3",
-      "scenario": "A team migrates a reasoning-heavy analysis agent from an earlier Opus model to the current top-tier Opus model. The code sends `thinking: {\"type\":\"enabled\",\"budget_tokens\": 2048}` on every request. After the migration, every request fails with HTTP 400 `invalid_request_error`, and the team needs thinking depth back with minimal rework.",
-      "stem": "What should they do?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Remove the manual thinking parameter and steer reasoning depth with the effort setting instead."
-        },
-        {
-          "id": "B",
-          "text": "Keep the parameter and raise `budget_tokens`, because the new model needs a larger minimum thinking budget."
-        },
-        {
-          "id": "C",
-          "text": "Wrap the calls in an exponential-backoff retry loop that honors `retry-after` until the errors clear."
-        },
-        {
-          "id": "D",
-          "text": "Drop the thinking parameter entirely and add a system-prompt instruction to reason step by step before answering."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "Manual extended thinking with `budget_tokens` is **rejected (HTTP 400) on the newest models**; the replacement is adaptive thinking steered by `effort`. Note that simply omitting the `thinking` parameter already falls back to adaptive thinking on these models — the deliberate control is setting effort explicitly. Retrying a deterministic client error never helps.",
-      "whyWrong": {
-        "B": "The parameter itself is rejected on this model — any `budget_tokens` value returns 400.",
-        "C": "4xx errors mean the request itself must be fixed; retries are for 429/529/5xx and connection errors only.",
-        "D": "Thinking is already on and adaptive by default on this model; a prompt instruction is a far less reliable depth control than the supported effort parameter and cannot restore a specific reasoning depth."
-      },
-      "difficulty": 2,
-      "mindset": "On current top-tier models, adaptive thinking plus effort replaces budget_tokens; 400s are request bugs, not transient faults.",
-      "tags": [
-        "migration",
-        "extended-thinking",
-        "adaptive-thinking",
-        "effort",
-        "hard-breaks"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/extended-thinking",
-        "https://platform.claude.com/docs/en/api/errors"
-      ]
-    },
-    {
-      "id": "v-d5-g3-003",
-      "taskStatementId": "5.3",
-      "scenario": "A document pipeline extracts structured metadata by defining one `extract_metadata` tool and forcing it with `tool_choice: {\"type\":\"tool\",\"name\":\"extract_metadata\"}`, reading the JSON from `tool_use.input`. After moving to the current top-tier models, every request returns HTTP 400. The team wants guaranteed schema-valid JSON with minimal changes.",
-      "stem": "Which fix is correct?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Keep the forced `tool_choice` and wrap the calls in a retry loop with exponential backoff, since 400s are usually transient."
-        },
-        {
-          "id": "B",
-          "text": "Prefill the assistant turn with `{` so the model must start its JSON immediately."
-        },
-        {
-          "id": "C",
-          "text": "Keep the forced `tool_choice` but raise `max_tokens` so the tool call has room to complete."
-        },
-        {
-          "id": "D",
-          "text": "Switch to `tool_choice: \"auto\"` with `strict: true` on the tool (or structured outputs) so the schema guarantee is preserved."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "Forced tool selection (`any`/`tool`) is a **hard break on the newest models — it returns 400**. The supported replacement is `auto` plus `strict: true`, which uses grammar-constrained sampling so the tool input conforms to the schema (structured outputs give the same guarantee at the response level). The JSON guarantee the pipeline was built on survives the migration.",
-      "whyWrong": {
-        "A": "The 400 is deterministic — a client error must be fixed in the request, not retried.",
-        "B": "Prefilling the assistant message is also rejected on current models and returns 400; it was the legacy format-forcing trick.",
-        "C": "The failure is the unsupported `tool_choice` value, not output truncation — `max_tokens` is unrelated to this error."
-      },
-      "difficulty": 2,
-      "mindset": "Forced tool_choice is a migration hard break; strict tool use under `auto` preserves the schema guarantee.",
-      "tags": [
-        "tool-choice",
-        "migration",
-        "structured-output",
-        "strict-tool-use",
-        "hard-breaks"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
-        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
-      ]
-    },
-    {
-      "id": "v-d5-g3-004",
-      "taskStatementId": "5.3",
-      "scenario": "An advisory product generated its hardest analyses on an earlier Opus model using manual extended thinking with a large `budget_tokens` value. During the migration to the current top-tier Opus model, the team dropped the thinking parameter (the new model rejects it) and changed nothing else. After the migration, the eval pass rate on the hardest cases dropped, and logs show noticeably shorter reasoning traces. Quality must be restored before the rollout continues.",
-      "stem": "What is the best first action?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Revert the hardest requests to the previous, more expensive model and leave them there permanently."
-        },
-        {
-          "id": "B",
-          "text": "Set effort explicitly to high for the hard request class to steer the new model's adaptive thinking, then re-run the evals before continuing the rollout."
-        },
-        {
-          "id": "C",
-          "text": "Add several few-shot examples of hard cases so the model imitates deeper analysis."
-        },
-        {
-          "id": "D",
-          "text": "Lower the temperature on the hard requests to make the analyses more focused and consistent."
+          "text": "Disable streaming so each request completes in a single response and releases its rate-limit capacity sooner."
         }
       ],
       "correct": [
         "B"
       ],
-      "explanation": "Manual thinking budgets are rejected on the new model, so dropping the parameter left these requests on adaptive thinking's default depth — a **silent behavior change, not an error** (a classic soft break across model releases). The supported depth control on current top-tier models is the **effort** setting: raise it explicitly for the hard class and confirm with evals before rolling out. This addresses the actual cause while keeping the new model's cost advantage.",
+      "explanation": "Rate limits apply per organization in requests and tokens per minute, and retries are not a capacity fix — more retries add load during exactly the bursts you need to relieve. The structural levers are caching (an exact-prefix hit avoids reprocessing those input tokens, and cache reads do not count toward ITPM for most models, raising effective throughput), queueing, and Batches (which move latency-tolerant bulk work into the async queue at reduced cost). None of these change the model or the output quality.",
       "whyWrong": {
-        "A": "Permanent reversion forfeits the migration's cost win before trying the one-setting fix that addresses the actual cause.",
-        "C": "Examples improve format and judgment consistency, but they cannot restore the reasoning depth that the effort setting controls.",
-        "D": "Temperature changes sampling variety, not how much the model reasons; it cannot lengthen shortened thinking traces."
-      },
-      "difficulty": 2,
-      "mindset": "Silent quality drops after a model swap are often lost thinking-depth settings — restore depth explicitly with effort, then re-eval.",
-      "tags": [
-        "effort",
-        "migration",
-        "soft-breaks",
-        "quality",
-        "evals"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/extended-thinking",
-        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
-      ]
-    },
-    {
-      "id": "v-d5-g3-005",
-      "taskStatementId": "5.3",
-      "scenario": "After a model migration, a platform team observes that the same prompts now produce roughly 30% more tokens, weekly spend rose accordingly, and several long-document requests that previously fit now fail with a `prompt is too long` error. Token budgets and per-route limits across the codebase were originally measured against the old model.",
-      "stem": "What is the most reliable next step?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Double every token limit and budget as a rule of thumb, since the new model's tokenizer is known to be larger."
-        },
-        {
-          "id": "B",
-          "text": "Disable prompt caching so token accounting returns to its previous behavior and counts are comparable again."
-        },
-        {
-          "id": "C",
-          "text": "Re-run `count_tokens` with the new model on representative requests and re-baseline budgets, limits, and input trimming against the actual counts."
-        },
-        {
-          "id": "D",
-          "text": "Raise `max_tokens` on the failing requests so the rejected prompts have room to complete."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "**Tokenizers are model-specific and changed with recent releases**, so counts, costs, and context fit do not transfer between models. The documented remedy is to re-baseline with `count_tokens` for the target model — it is free and built for pre-flight budgeting. Fixed-guess scaling hides the real distribution and leaves either waste or new overflows.",
-      "whyWrong": {
-        "A": "A blanket multiplier is a guess that ignores per-route variance; measurement replaces guessing.",
-        "B": "Caching changes how the prompt prefix is billed, not how tokens are counted — disabling it only raises cost further.",
-        "D": "`max_tokens` caps output; these requests fail because the input alone exceeds the context window, which `max_tokens` cannot fix."
+        "A": "Retries smooth transient 429s but consume quota themselves; turning them up during sustained bursts amplifies pressure and latency.",
+        "C": "Limits are enforced at the organization level, not per key — extra keys in the same org do not raise the ceiling and evading it this way is not a supported pattern.",
+        "D": "Streaming changes how output is delivered, not how many tokens are processed; disabling it does not reduce rate-limit consumption and hurts perceived latency and long-request support."
       },
       "difficulty": 3,
-      "mindset": "Token counts are tokenizer-specific; after any model change, re-measure, don't re-guess.",
+      "mindset": "Rate-limit pressure is solved structurally — cache, queue, batch — never with more retries.",
       "tags": [
-        "tokenizer",
-        "migration",
-        "cost",
-        "context-window",
-        "count-tokens"
+        "rate-limits",
+        "prompt-caching",
+        "batch-api",
+        "cost-optimization"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/token-counting",
-        "https://platform.claude.com/docs/en/build-with-claude/context-windows"
-      ]
-    },
-    {
-      "id": "v-d5-g3-006",
-      "taskStatementId": "5.3",
-      "scenario": "A financial reporting feature generates long analyses (about 8,000 output tokens) on a current Opus model. Responses are already streamed end to end, time to first token is fine, but users wait minutes while tokens are generated. Output quality must remain identical, and the team is willing to pay a premium per token to shorten the wait.",
-      "stem": "Which lever best fits?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Enable fast mode on the same model — a premium-priced option that generates output faster without switching models."
-        },
-        {
-          "id": "B",
-          "text": "Stream the report to the client instead of returning the complete message in one response."
-        },
-        {
-          "id": "C",
-          "text": "Switch report generation to the smallest-tier model, which generates tokens faster and cheaper."
-        },
-        {
-          "id": "D",
-          "text": "Queue the reports through the Message Batches API so they are processed at reduced cost overnight."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "Name the dimension first: the complaint is **generation throughput after the first token**, not perceived latency, cost, or quality. Fast mode is the matching lever — the same model generating output faster at a premium price, with no model swap and no deferred delivery, so the quality baseline is preserved. Note it cannot be combined with the Batches API, so it rules out stacking with deferred delivery.",
-      "whyWrong": {
-        "B": "They already stream end to end; streaming improves perceived latency and time to first token, not how fast tokens are generated.",
-        "C": "Switching models is the quality/cost lever — the requirement is identical output quality, which a model swap puts at risk.",
-        "D": "The Batches API suits latency-tolerant work, cannot stream, and can take up to 24 hours — it would turn an interactive wait into an overnight one."
-      },
-      "difficulty": 3,
-      "mindset": "Diagnose the latency dimension first: fast mode buys generation throughput, streaming buys perceived latency.",
-      "tags": [
-        "latency",
-        "fast-mode",
-        "throughput",
-        "streaming"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency",
-        "https://platform.claude.com/docs/en/about-claude/pricing"
-      ]
-    },
-    {
-      "id": "v-d5-g3-007",
-      "taskStatementId": "5.3",
-      "scenario": "A retailer tags 200,000 product reviews every night. The job is non-urgent — results are only needed by the next morning — and cost is the primary concern. The team's evals, graded against human labels, show the smallest-tier model matching the accuracy of every larger model they tested.",
-      "stem": "Which model choice is best?",
-      "options": [
-        {
-          "id": "A",
-          "text": "The largest, most capable model, to maximize quality margin even though the evals show no accuracy gap."
-        },
-        {
-          "id": "B",
-          "text": "The tier the documentation recommends as a default starting point for new projects, regardless of this task's evals."
-        },
-        {
-          "id": "C",
-          "text": "The most demanding tier, on the theory that more capable models are more reliable at repetitive volume."
-        },
-        {
-          "id": "D",
-          "text": "The smallest-tier model that passes the evals, at the lowest cost — with the nightly run sent through the Message Batches API for further savings."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "When evals demonstrate equal task performance, the **cheapest configuration that passes becomes the right choice**: the smallest tier is the fastest and cheapest, and for a latency-tolerant overnight job the Batches API stacks roughly half-price delivery on top without changing the model or the quality.",
-      "whyWrong": {
-        "A": "Paying for quality margin the evals cannot detect is pure waste at this volume.",
-        "B": "A recommended starting point is where you begin building, not a mandate — eval evidence overrides the default for a specific task.",
-        "C": "Capability tiers do not buy reliability on a task the smallest model already passes; this is the most expensive wrong answer."
-      },
-      "difficulty": 1,
-      "mindset": "Let the evals, not the tier list, set the floor — then take the cheapest passing option.",
-      "tags": [
-        "model-selection",
-        "cost",
-        "evals",
-        "batch"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/about-claude/pricing",
-        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://platform.claude.com/docs/en/api/rate-limits",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
         "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
       ]
     },
     {
-      "id": "v-d5-g3-008",
+      "id": "v-d5-g4-002",
       "taskStatementId": "5.3",
-      "scenario": "A legal assistant handles two very different loads: about 80% simple definitional lookups and 20% multi-document contract analysis. Today every request runs on the single most capable model, sized to the hardest task, and users complain about cost and latency on the simple lookups. Both request classes have their own eval sets.",
-      "stem": "What is the most effective design change?",
+      "scenario": "A conversational product keeps long sessions, often 60+ turns. The system prompt and tools never change, and the team placed a single cache_control breakpoint at the end of the system prompt. Early turns hit the cache, but as histories grow, most of each request is billed as fresh input and latency climbs.",
+      "stem": "Which change best makes caching effective across the full conversation?",
       "options": [
         {
           "id": "A",
-          "text": "Keep one strongest-available model for everything, so the hardest cases are never at risk."
+          "text": "Trim every request to the ten most recent messages so the uncached region after the breakpoint stays small."
         },
         {
           "id": "B",
-          "text": "Route by request type: a fast, cheap tier for lookups and a capable tier with higher effort for analysis, each gated by its own evals."
+          "text": "Keep the stable-prefix breakpoint and add a second one that advances to the latest turn as the conversation grows."
         },
         {
           "id": "C",
-          "text": "At runtime, ask the model to recommend which model tier fits the request, then forward the request accordingly."
+          "text": "Enable the model's long-context variant so the single system-prompt breakpoint covers a larger share of each request."
         },
         {
           "id": "D",
-          "text": "Keep the single capable model but tighten `max_tokens` per request so simple lookups cost less."
+          "text": "Put a separate cache_control marker on each user message in the history, staying within the per-request breakpoint limit."
         }
       ],
       "correct": [
         "B"
       ],
-      "explanation": "Because request types differ in difficulty, **route each type to the cheapest configuration that passes its own evals**. This removes the over-provisioning on the 80% without touching the quality of the 20%. Deterministic routing on request metadata is simple, testable, and auditable — unlike model self-selection.",
+      "explanation": "This is cache **check-pointing**: one breakpoint fences the static prefix (tools, system prompt), and a second marker advances with the conversation tail. Each turn then reads the previously written prefix at a fraction of base input and writes only the new tokens at a premium. Advancing the marker also matters because the system searches only a limited number of content blocks (about 20) back from each breakpoint - a checkpoint that lags far behind the tail stops matching in long conversations.",
       "whyWrong": {
-        "A": "Sizing everything to the hardest task is over-provisioning — the anti-pattern that routing exists to fix.",
-        "C": "A model guessing its own best tier is an unreliable meta-decision layered on the problem; route on observable request properties instead.",
-        "D": "`max_tokens` caps output length and risks truncation; it does not right-size per-request capability, input cost, or latency."
+        "A": "Dropping history changes what the model sees and can degrade answers; it also never caches the growing prefix.",
+        "C": "Window size and cache coverage are unrelated; a larger window does not make the messages-level prefix cacheable.",
+        "D": "The API caps explicit breakpoints (four) per request, so one marker per message cannot cover a 60+ turn history - and scattering markers is not the mechanism anyway. The goal is a single checkpoint that advances with the latest turn, so each request reads the prior prefix and writes only the new tail."
       },
-      "difficulty": 2,
-      "mindset": "Match the configuration to the request class and prove each route with its own evals.",
+      "difficulty": 3,
+      "mindset": "Checkpoint the stable prefix once, then march a second marker forward with the dialogue.",
       "tags": [
-        "routing",
-        "model-selection",
-        "cost",
-        "evals",
-        "architecture"
+        "prompt-caching",
+        "cache-checkpointing",
+        "multi-turn",
+        "cost-optimization"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
-        "https://platform.claude.com/docs/en/about-claude/pricing"
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
       ]
     },
     {
-      "id": "v-d5-g3-009",
+      "id": "v-d5-g4-003",
       "taskStatementId": "5.3",
-      "scenario": "A team piloted moving a summarization workload to the cheapest model. Per-call cost fell about 60%, but roughly 12% of outputs now fail downstream validation and are retried on a larger model, and some never succeed. Finance asks which single metric should decide whether the migration is a win.",
-      "stem": "Which metric best supports the decision?",
+      "scenario": "A high-volume classification route sends an identical 300-token system prompt plus short user snippets on every call; the team also maintains a larger set of shared few-shot examples that the route does not currently send. They added cache_control to the system prompt expecting near-total cache hits. The route returns normally with no errors, but cache_creation_input_tokens and cache_read_input_tokens are both 0 on every response. Another internal service with a 9,000-token cached prefix caches fine on the same account.",
+      "stem": "What is the most likely explanation and the appropriate response?",
       "options": [
         {
           "id": "A",
-          "text": "Average cost per API call, since each individual request is what the provider bills."
+          "text": "The cache needs a one-time warm-up request with max_tokens set to zero before production traffic on a new route can create entries."
         },
         {
           "id": "B",
-          "text": "Published per-million-token list prices of the two models, which are fixed and objective."
+          "text": "Cache entries are only written for non-streaming requests, and this route streams its responses, so its prefix is never stored."
         },
         {
           "id": "C",
-          "text": "Cost per completed, validated task, together with each configuration's eval pass rate."
+          "text": "Short system prompts are never cacheable on any model, so the team should permanently remove cache_control from this route."
         },
         {
           "id": "D",
-          "text": "The model's self-reported confidence score on each summary, averaged over the pilot."
+          "text": "The prompt is below the model's minimum cacheable length, so it succeeds uncached; grow the stable prefix or accept uncached pricing."
         }
       ],
       "correct": [
-        "C"
+        "D"
       ],
-      "explanation": "Judge configurations by **cost per completed task, not per call**. Retries, failures, and escalations are real costs of a cheaper-but-weaker configuration, and only a per-successful-outcome metric paired with the eval pass rate captures them. A configuration that wins per call can lose per task — exactly what the pilot data is hinting at.",
+      "explanation": "Each model has a **minimum cacheable prompt length** (from a few hundred to a few thousand tokens). Below it, the request succeeds silently - no error and no cache entry - and both cache usage fields stay 0. Diagnose with `cache_read_input_tokens`, not with the absence of failures. The options are to enlarge the stable prefix (moving the shared few-shot examples into the cached block can push it over the threshold and helps consistency) or to accept that this route will not benefit. On current models the minimum is 512 tokens (Opus 5.5, Sonnet 5.5, Haiku 5.5); previous-generation Haiku 4.5 needs 4,096.",
       "whyWrong": {
-        "A": "Per-call cost hides the retries and failures that dominate the true economics here.",
-        "B": "List prices ignore volume, retry loops, thinking tokens, and failure rates — token price is not task cost.",
-        "D": "Self-reported confidence is a poorly calibrated proxy; measure outcomes with evals, not the model's self-assessment."
+        "A": "A warm-up call helps when parallel requests race the first write; it does nothing for a prefix below the minimum cacheable length.",
+        "B": "Caching is independent of streaming; streamed responses create and read cache entries the same way.",
+        "C": "Too absolute: the limit is a length threshold, not a prohibition - the same model caches fine once the stable prefix crosses its threshold."
       },
       "difficulty": 3,
-      "mindset": "Cheap calls that fail twice are expensive — optimize cost per successful task.",
+      "mindset": "Silent success is not caching - confirm with cache_read_input_tokens.",
       "tags": [
-        "cost-per-task",
-        "evals",
-        "model-selection",
-        "retries"
+        "prompt-caching",
+        "minimum-cacheable-length",
+        "usage-tracking",
+        "debugging"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
-        "https://platform.claude.com/docs/en/about-claude/pricing"
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
       ]
     },
     {
-      "id": "v-d5-g3-010",
+      "id": "v-d5-g4-004",
       "taskStatementId": "5.3",
-      "scenario": "An organization has model IDs hard-coded across 40 services, each pinned to an exact model version. A rushed, ungated switch to a newly released version — made without re-running evals — caused production incidents when the new release quietly changed behavior. The team still wants the new release's benefits, safely.",
-      "stem": "What is the recommended approach?",
+      "scenario": "An internal assistant is used in bursts: users typically return every 10-30 minutes rather than typing continuously. Caching works within a burst, but the default cache TTL expires between messages, so most turns must recreate the whole conversation prefix instead of landing cheap reads.",
+      "stem": "What is the lowest-cost change that keeps caching effective for this usage pattern?",
       "options": [
         {
           "id": "A",
-          "text": "Centralize the pinned model ID in shared configuration and gate each upgrade behind the eval suite, rolling traffic over gradually."
+          "text": "Use the one-hour TTL on the stable-prefix breakpoint, paying a higher write premium for cheap reads across the gaps."
         },
         {
           "id": "B",
-          "text": "Move every service to the newest released model version immediately, so the platform adopts each release as it ships."
+          "text": "Stop caching and resend the full history uncached on every turn, so the write premium on each recreated prefix is never paid."
         },
         {
           "id": "C",
-          "text": "Let each service team choose whichever model it prefers at build time, with no central review."
+          "text": "Instruct the model to keep its answers short so each turn's input is cheaper to process."
         },
         {
           "id": "D",
-          "text": "Stay on the current pinned model indefinitely and treat upgrades as too risky to schedule."
+          "text": "Move the assistant's traffic to the Message Batches API so every message is billed at the batch discount instead of the realtime rate."
         }
       ],
       "correct": [
         "A"
       ],
-      "explanation": "Model releases can carry **breaking behavior changes**, so upgrades must be deliberate acts: keep version-pinned model IDs in configuration, run the eval suite against the candidate model, and shift traffic gradually with a rollback path. This captures the new release's benefits without inheriting its behavior changes by surprise.",
+      "explanation": "The default TTL is five minutes, refreshed at no cost on each hit - fine for continuous traffic, useless for 10-30 minute gaps. The optional one-hour TTL costs more to write but lets reads land across the gaps, and every hit refreshes the TTL for free. For users who return in bursts, the extra write premium is far cheaper than re-processing and re-billing the whole prefix as fresh input every turn.",
       "whyWrong": {
-        "B": "Adopting every release the day it ships exposes production to each release's breaking changes with no eval gate — the exact incident they just had.",
-        "C": "Per-team model choice fragments behavior, cost, and compatibility, and makes migrations uncoordinated.",
-        "D": "Refusing all upgrades forfeits improvements; the guidance is controlled adoption, not freezing."
+        "B": "Uncached resends pay base price for the entire prefix every turn - exactly the cost they already have, plus the write premium is avoided only by giving up all discounts.",
+        "C": "Shorter answers trim output tokens; the problem is input re-processing, and changing answer length risks quality.",
+        "D": "Batches serve latency-tolerant workloads with results within about a day; an interactive assistant cannot wait for them."
       },
       "difficulty": 2,
-      "mindset": "Pin in config, upgrade on eval evidence, roll out gradually — never drift with the latest release.",
+      "mindset": "Match the cache TTL to how often traffic returns.",
       "tags": [
-        "model-pinning",
-        "rollout",
-        "governance",
-        "migration",
-        "evals"
+        "prompt-caching",
+        "ttl",
+        "bursty-traffic",
+        "cost-optimization"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
-        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542875%2FClaude+Certified+Developer+%E2%80%93+Foundations+Exam+Guide.pdf"
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "https://platform.claude.com/docs/en/about-claude/pricing"
       ]
     },
     {
-      "id": "v-d5-g3-011",
+      "id": "v-d5-g4-005",
       "taskStatementId": "5.3",
-      "scenario": "A disputes agent runs on the current top-tier Opus model. Simple account-status lookups burn long thinking traces (hurting latency and cost), while complex disputes genuinely need deep reasoning. The team must keep this single model for the product and wants per-request depth control with minimal changes.",
-      "stem": "What should they do?",
+      "scenario": "A nightly job classifies 40,000 support tickets through the Message Batches API. Every request carries the same 8,000-token system prompt and few-shot examples. Leadership wants the job cheaper still, with minimal changes and no change in classification behavior.",
+      "stem": "What should the team do next?",
       "options": [
         {
           "id": "A",
-          "text": "Disable thinking entirely on the lookup route so those requests answer without reasoning."
+          "text": "Move the route to the smallest model tier, which is far cheaper per token, and re-run the accuracy evals only if complaints arrive."
         },
         {
           "id": "B",
-          "text": "Keep adaptive thinking and steer depth per route with the effort setting — low for lookups, high for disputes — verified by evals."
+          "text": "Cache the shared system prompt and examples with the one-hour TTL, since batch processing can outlast the five-minute default."
         },
         {
           "id": "C",
-          "text": "Set a small `budget_tokens` value on lookup requests and a large one on dispute requests."
+          "text": "Delete the few-shot examples from each request, cutting thousands of input tokens per ticket across all 40,000 tickets."
         },
         {
           "id": "D",
-          "text": "Move all traffic to the smallest-tier model and use its thinking mode for every request."
+          "text": "Turn on streaming for the batch requests so responses are delivered incrementally at a lower rate."
         }
       ],
       "correct": [
         "B"
       ],
-      "explanation": "On the current top-tier model, thinking **cannot be turned off** and manual budgets are rejected — the supported steering mechanism is adaptive thinking plus the **effort** setting. Effort per route gives the lookups shallow reasoning and the disputes deep reasoning on one model, and evals confirm neither route regressed.",
+      "explanation": "Batch discounts and prompt caching **stack**. Because every request reuses an identical prefix, cache reads replace most of that input at a small fraction of base price, with no change to the tokens the model sees - so classification behavior is untouched. Use the one-hour TTL for shared context in batches, since batch processing can easily exceed the five-minute default between a write and later reads.",
       "whyWrong": {
-        "A": "Thinking is always on for this model — there is no disable switch; effort is the depth control.",
-        "C": "`budget_tokens` belongs to manual extended thinking, which this model rejects with a 400.",
-        "D": "The smallest tier lacks the capability the complex disputes require, and its thinking controls differ (it supports manual extended thinking rather than adaptive thinking), so it fails the hard half of the workload."
-      },
-      "difficulty": 3,
-      "mindset": "On current top-tier models, effort is the reasoning-depth dial — not budget_tokens, not an off switch.",
-      "tags": [
-        "adaptive-thinking",
-        "effort",
-        "routing",
-        "extended-thinking"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/extended-thinking"
-      ]
-    },
-    {
-      "id": "v-d5-g3-012",
-      "taskStatementId": "5.3",
-      "scenario": "A platform team is migrating request code from Claude 4.5-era models to the current top-tier models. They are auditing every request pattern to classify which ones will fail loudly versus silently change behavior.",
-      "stem": "Which two patterns are hard breaks — the API returns HTTP 400 — rather than silent behavior changes? Choose TWO.",
-      "options": [
-        {
-          "id": "A",
-          "text": "Prefilling the last assistant message with `{` to force JSON output."
-        },
-        {
-          "id": "B",
-          "text": "Raising `max_tokens` from 4,096 to 8,192 on long-form generation requests."
-        },
-        {
-          "id": "C",
-          "text": "Reordering the sections of the system prompt so instructions come after the role definition."
-        },
-        {
-          "id": "D",
-          "text": "Sending `tool_choice: {\"type\": \"tool\", \"name\": \"extract\"}` to force a specific tool call."
-        },
-        {
-          "id": "E",
-          "text": "Adding a second tool definition to the request's tools array."
-        }
-      ],
-      "correct": [
-        "A",
-        "D"
-      ],
-      "explanation": "The canonical hard breaks on current top-tier models are **assistant prefill** (removed — the conversation must end with a user message) and **forced tool selection** (`any`/`tool`), both of which return 400 (as does a carried-over manual `budget_tokens`). The other changes are accepted by the API but alter behavior or caching silently — the soft breaks that evals, not error logs, must catch.",
-      "whyWrong": {
-        "B": "A higher output cap is a valid request change; it risks nothing at the protocol level (just watch the context window).",
-        "C": "Reordering the system prompt is accepted; it silently shifts behavior and invalidates the cached prefix rather than erroring.",
-        "E": "Adding a tool is valid; it invalidates the tools-level cache prefix and can alter tool selection silently, but produces no 400."
-      },
-      "difficulty": 1,
-      "mindset": "Migrations break loudly on prefill, forced tool_choice, and manual thinking budgets; everything else breaks quietly.",
-      "tags": [
-        "migration",
-        "hard-breaks",
-        "prefill",
-        "tool-choice",
-        "soft-breaks"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
-        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
-        "https://platform.claude.com/docs/en/api/errors"
-      ]
-    },
-    {
-      "id": "v-d5-g3-013",
-      "taskStatementId": "5.3",
-      "scenario": "A team must cut Claude spend on an eval-gated document pipeline by roughly 40% **without reducing output quality**. The pipeline has a latency-tolerant nightly bulk portion and a static tools-plus-system-prompt prefix that is identical on every call. Output quality and eval pass rates must be unchanged after the cuts.",
-      "stem": "Which two changes meet the constraint? Choose TWO.",
-      "options": [
-        {
-          "id": "A",
-          "text": "Route every request, including the hardest analysis cases, to the smallest-tier model."
-        },
-        {
-          "id": "B",
-          "text": "Cap `max_tokens` just below the current average output length so most responses cost less."
-        },
-        {
-          "id": "C",
-          "text": "Move the nightly bulk to the Message Batches API, which processes the same requests on the same models at roughly half the token cost."
-        },
-        {
-          "id": "D",
-          "text": "Set effort to the minimum on every request, including the complex analysis route."
-        },
-        {
-          "id": "E",
-          "text": "Add cache breakpoints on the static tools and system prompt so the shared prefix is read at a small fraction of base input price on subsequent calls."
-        }
-      ],
-      "correct": [
-        "C",
-        "E"
-      ],
-      "explanation": "The two **no-quality-loss cost levers** are batching and caching: Batches runs identical requests on the same models at about half price, and prompt caching re-reads the unchanged static prefix at roughly 0.1x base input price (a small first-write surcharge, then cheap reads — it pays off because the prefix is identical every call). Neither touches generation, so eval results are unaffected. Model downsizing, effort cuts, and output caps all trade quality or completeness for savings.",
-      "whyWrong": {
-        "A": "Downsizing the model for the hardest cases is a quality lever — the evals gate it, and the constraint forbids the risk.",
-        "B": "Capping output below typical length invites truncation (`stop_reason: max_tokens` means cut-off answers, not finished ones).",
-        "D": "Minimum effort reduces reasoning depth — a quality tradeoff, not a free saving."
+        "A": "Downsizing the model is a quality tradeoff that must be gated by evals run up front, not by waiting for complaints.",
+        "C": "Removing the examples changes the prompt the model receives and can shift consistency and accuracy - exactly what leadership ruled out.",
+        "D": "Batch requests do not support streaming, and streaming is a latency technique, not a discount."
       },
       "difficulty": 2,
-      "mindset": "Batch and cache are the free lunches; model, effort, and max_tokens all charge quality for savings.",
+      "mindset": "Stack the no-quality-loss levers first: batch, then a long-TTL cache.",
       "tags": [
-        "cost",
-        "batch",
-        "caching",
-        "quality",
-        "evals"
+        "batch-api",
+        "prompt-caching",
+        "cost-optimization",
+        "stacking-discounts"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
@@ -608,107 +227,427 @@
       ]
     },
     {
-      "id": "v-d5-g3-014",
+      "id": "v-d5-g4-006",
       "taskStatementId": "5.3",
-      "scenario": "A team is migrating a production service from an earlier Opus model to the current top-tier Opus model. The old code steers reasoning with a manual `budget_tokens` value on the hardest requests. They have an existing eval suite and a canary deployment process. Leadership wants the migration done safely this quarter.",
-      "stem": "Which two actions follow the migration guidance? Choose TWO.",
+      "scenario": "An engineer reports that average input_tokens on the flagship route is about 500 per call and forecasts monthly spend from that number. The invoice comes in several times higher. The route uses prompt caching, and the model reasons before answering.",
+      "stem": "Which TWO statements correctly explain the gap? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "Wrap every HTTP 400 response in an exponential-backoff retry loop until the requests succeed."
+          "text": "input_tokens already reports every input token the request is billed for, including the tokens served from the prompt cache."
         },
         {
           "id": "B",
-          "text": "Re-run the eval suite against the new model and shift traffic over gradually behind the canary."
+          "text": "Billed input = input_tokens + cache_creation_input_tokens + cache_read_input_tokens; input_tokens counts only tokens after the last breakpoint."
         },
         {
           "id": "C",
-          "text": "Keep sending `thinking` with `budget_tokens` unchanged, since the parameter is still accepted on the new model."
+          "text": "Tokens served from cache are free, so the whole gap must come from the output side of the invoice."
         },
         {
           "id": "D",
-          "text": "Set effort explicitly for the request classes that need deep reasoning, since adaptive thinking on the new model replaces the manual thinking budget."
+          "text": "The count_tokens endpoint returns the exact billed usage for each request, including cache effects, and should replace response-level usage logging."
         },
         {
           "id": "E",
-          "text": "Treat per-request cost and token counts as unchanged, since the prompts and settings are identical."
+          "text": "Thinking tokens are billed as output, so output-side charges can be much larger than the visible response text suggests."
         }
       ],
       "correct": [
         "B",
-        "D"
+        "E"
       ],
-      "explanation": "The documented migration path is **evals first, then gradual rollout**, plus re-declaring every relied-upon control: manual thinking budgets are rejected on the new model, so reasoning depth now comes from adaptive thinking steered by effort and must be set explicitly. Cost assumptions must also be re-measured — the newer tokenizer produces more tokens for the same text, so identical prompts do not mean identical spend.",
+      "explanation": "When caching is active, `input_tokens` reports only the tokens **after the last breakpoint**; cache writes (`cache_creation_input_tokens`) and reads (`cache_read_input_tokens`) are billed separately, and the three fields sum to total input. Meanwhile, reasoning tokens are billed as **output** even when they are summarized or hidden, so a thinking-heavy route's output bill exceeds its visible text. Forecast from the full usage object, never one field.",
       "whyWrong": {
-        "A": "400s are deterministic client errors — backoff cannot fix them; the request pattern must be corrected.",
-        "C": "Manual thinking budgets are rejected on this model — every such request returns 400.",
-        "E": "Same prompt text does not mean same cost: the newer tokenizer yields roughly 30% more tokens for the same text, shifting spend and context fit — re-measure with `count_tokens`."
+        "A": "This is the trap that caused the bad forecast: cached tokens appear in the other two fields, not in input_tokens.",
+        "C": "Cache reads are billed at a small fraction of base input - cheap, not free.",
+        "D": "count_tokens returns an estimate for pre-flight sizing and does not simulate caching; billed usage comes from each response's usage object."
       },
       "difficulty": 2,
-      "mindset": "Migrate deliberately: evals + gradual rollout, and re-pin every control (effort, budgets, cost baselines) you relied on.",
+      "mindset": "Read the whole usage object - input_tokens is only the tail after the last breakpoint.",
       "tags": [
-        "migration",
-        "effort",
-        "evals",
-        "rollout",
-        "hard-breaks"
+        "usage-tracking",
+        "cost-modeling",
+        "prompt-caching",
+        "thinking-tokens"
       ],
       "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
         "https://platform.claude.com/docs/en/build-with-claude/extended-thinking",
-        "https://platform.claude.com/docs/en/api/errors",
-        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542875%2FClaude+Certified+Developer+%E2%80%93+Foundations+Exam+Guide.pdf"
+        "https://platform.claude.com/docs/en/build-with-claude/token-counting"
       ]
     },
     {
-      "id": "v-d5-g3-015",
+      "id": "v-d5-g4-007",
       "taskStatementId": "5.3",
-      "scenario": "A legal-tech team is selecting a model for a service that must analyze entire case files of about 900,000 tokens in a single request. Results are not needed until the next morning, and the chosen model must pass their accuracy evals. Different candidate models differ in context-window capacity, thinking modes, and delivery options.",
-      "stem": "Which two statements are correct? Choose TWO.",
+      "scenario": "A consumer summarization product is priced out of some deals. Its cost is dominated by output: each article input is fixed in size, but summaries average about 1,200 tokens, and output tokens are billed at roughly five times the input rate. The UI only ever displays the first three or four sentences of each summary.",
+      "stem": "What is the best way to cut cost per summary without hurting usefulness?",
       "options": [
         {
           "id": "A",
-          "text": "Context-window capacity differs across the lineup — the smallest tier's 200K window cannot hold the file in one request, while several current mid- and top-tier models offer 1M-token windows."
+          "text": "Add a cheaper pre-pass model call that compresses each article first, so the main summarization call reads and writes fewer tokens."
         },
         {
           "id": "B",
-          "text": "Choose the model with the largest context window regardless of eval results, since capacity implies quality."
+          "text": "Set temperature near zero so the model writes tighter, more deterministic summaries."
         },
         {
           "id": "C",
-          "text": "Realtime-versus-batch delivery is independent of model choice — they can keep the eval-passing model and roughly halve cost with the Message Batches API, since results are due the next morning."
+          "text": "Constrain the length: require a three-to-four sentence summary in the prompt and set a max_tokens ceiling sized to it."
         },
         {
           "id": "D",
-          "text": "Enable fast mode on the batched requests so the overnight window finishes sooner."
+          "text": "Cache each article's input tokens so that summaries of repeated or popular articles are generated at the discounted cache-read rate."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Where output dominates cost, the durable lever is **controlling output length**. Concrete structural constraints (sentence or paragraph limits - more reliable than word counts, since models count tokens) plus a max_tokens ceiling sized to the constraint cut typical output dramatically without changing what the summaries contain. The product only shows a few sentences anyway, so usefulness is preserved.",
+      "whyWrong": {
+        "A": "An extra pre-pass adds a whole new call's input and output cost and risks losing source detail - over-engineering for a length problem.",
+        "B": "Temperature shapes the sampling distribution, not response length, and on API version `2026-10-21` any temperature value returns a 400 on every model, so it is not an available lever.",
+        "D": "Prompt caching discounts input tokens only - it never reduces the output tokens billed, which is where this product's cost lives."
+      },
+      "difficulty": 2,
+      "mindset": "When output dominates cost, shrink output deliberately - caching never touches it.",
+      "tags": [
+        "output-tokens",
+        "cost-optimization",
+        "prompt-constraints",
+        "max-tokens"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/about-claude/pricing",
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "v-d5-g4-008",
+      "taskStatementId": "5.3",
+      "scenario": "A data-extraction pipeline caps cost by setting max_tokens low. About 15% of responses return with stop_reason 'max_tokens' and truncated JSON. Validation rejects them, and the pipeline retries the whole request - sometimes twice. The team notes the low per-call token counts, but spend per successful extraction keeps rising.",
+      "stem": "What should they change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the low cap and retry until outputs happen to fit, since retries are cheaper than longer successful outputs."
+        },
+        {
+          "id": "B",
+          "text": "Add a system-prompt instruction telling the model to verify that its JSON is complete and well-formed before it finishes generating."
+        },
+        {
+          "id": "C",
+          "text": "Route truncated requests to a larger model, on the assumption that a larger model has a higher effective output limit per request."
+        },
+        {
+          "id": "D",
+          "text": "Raise max_tokens to cover complete outputs, constrain typical length in the prompt, and track cost per successful extraction."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "`stop_reason: max_tokens` means the output was **truncated, not finished** - the tokens were generated and billed yet produced no usable result. Retrying re-sends the input and regenerates the output, so the 'cheap' cap actually multiplies cost per completed task. Size max_tokens from the observed distribution of complete outputs, constrain verbosity in the prompt, and measure cost per **successful** extraction to see the true economics.",
+      "whyWrong": {
+        "A": "Retries re-bill input and output for work already paid for once; cost per completed task rises exactly as observed.",
+        "B": "The model cannot see its remaining token budget mid-generation; a self-check instruction does not prevent truncation and adds prompt tokens.",
+        "C": "max_tokens is a request parameter the caller sets - a larger model does not raise it - and the switch costs more per token while changing extraction behavior without eval gating."
+      },
+      "difficulty": 3,
+      "mindset": "A cap that truncates does not save money - retries pay for the output twice.",
+      "tags": [
+        "max-tokens",
+        "truncation",
+        "cost-per-task",
+        "stop-reason"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+        "https://platform.claude.com/docs/en/about-claude/pricing"
+      ]
+    },
+    {
+      "id": "v-d5-g4-010",
+      "taskStatementId": "5.3",
+      "scenario": "A developer wants to load a large reference corpus into every request and argues that once the prefix is cached, those tokens 'don't really count' against the context window - so caching effectively expands how much material the model can work with.",
+      "stem": "Which response is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Agree: cached tokens are served from a separate store and removed from the context window, so caching expands usable capacity."
+        },
+        {
+          "id": "B",
+          "text": "Cached tokens still occupy the window; caching cuts input cost and processing time only, so window space must still be budgeted."
+        },
+        {
+          "id": "C",
+          "text": "Cached tokens count double against the window, so caching halves effective capacity."
+        },
+        {
+          "id": "D",
+          "text": "The context window applies only to the tokens generated in the response, so input size is unconstrained whether cached or not."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Everything in the request counts toward the context window - system, messages, tool definitions and results, images, thinking, and output - **including tokens served from cache**. Caching discounts the bill (reads at a fraction of base input) and cuts processing time; it does not create capacity. Budget the window as if nothing were cached, and curate content rather than relying on the cache to 'fit more'.",
+      "whyWrong": {
+        "A": "This is the misconception itself; the cache changes pricing, not the window arithmetic.",
+        "C": "An invented penalty; cached tokens count once, the same as uncached ones.",
+        "D": "The window covers input and output together; oversized inputs overflow it just as outputs do."
+      },
+      "difficulty": 1,
+      "mindset": "Caching discounts the bill, not the context window.",
+      "tags": [
+        "context-window",
+        "prompt-caching",
+        "cost-vs-capacity"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/context-windows",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "v-d5-g4-011",
+      "taskStatementId": "5.3",
+      "scenario": "Leadership wants a double-digit cut in Claude spend on a customer Q&A service. Any change that could alter answer quality must go through re-evaluation first, and the team wants to avoid that overhead this quarter. The service has a stable system prompt and tool set; it also runs latency-tolerant nightly re-indexing and report jobs.",
+      "stem": "Which TWO changes cut spend without changing the text the model processes or the answers it gives? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Mark the stable system prompt and tool definitions with cache breakpoints so repeated prefixes are read at a discount."
+        },
+        {
+          "id": "B",
+          "text": "Move the nightly re-indexing and report jobs to the Message Batches API, which discounts tokens for latency-tolerant work."
+        },
+        {
+          "id": "C",
+          "text": "Route half of the live Q&A traffic to the smallest model tier and spot-check a handful of answers before fully switching over."
+        },
+        {
+          "id": "D",
+          "text": "Set temperature to zero across the service so the model generates fewer tokens per answer and spends less on output."
         },
         {
           "id": "E",
-          "text": "Require adaptive thinking from every candidate model, since all current models, including the smallest tier, support it."
+          "text": "Instruct the model to answer more briefly on every route, which cuts output tokens without touching the cached prefix."
         }
       ],
       "correct": [
         "A",
-        "C"
+        "B"
       ],
-      "explanation": "Two independent checks apply: **capacity** (window sizes differ by model — 200K on the smallest tier versus 1M on several current larger models, so the file fits only on the latter) and **delivery economics** (batching is orthogonal to model choice and halves token cost for latency-tolerant work, with quality unchanged). Evals still decide which fitting model to use.",
+      "explanation": "Caching and batching are the two **no-quality-loss** cost levers, and they stack. Caching sends the identical prefix and simply re-prices repeated reads; batching moves latency-tolerant work into a half-price lane without touching the requests' content. Both avoid the re-evaluation overhead the team wants to skip this quarter.",
       "whyWrong": {
-        "B": "Window size is capacity, not capability — a big window doesn't make a model more accurate; evals pick the model.",
-        "D": "Fast mode cannot be combined with the Batches API — it is an API-only, premium realtime option, so it is unavailable for this job.",
-        "E": "The smallest tier supports manual extended thinking rather than adaptive thinking — thinking modes differ across the lineup, so this requirement would wrongly exclude viable candidates."
+        "C": "Changing the model is a quality tradeoff requiring eval-gated rollout; spot-checking a few answers is not a substitute.",
+        "D": "Temperature affects sampling, not how many tokens are generated, and on API version `2026-10-21` any temperature value returns a 400 on every model, so the change would break the service rather than save money.",
+        "E": "Asking for brevity changes the answers themselves - precisely the quality risk to avoid this quarter."
       },
       "difficulty": 2,
-      "mindset": "Check capacity, thinking-mode support, and delivery independently — never conflate window size with quality.",
+      "mindset": "Cut the price per token before cutting tokens or capability.",
       "tags": [
-        "context-window",
-        "model-selection",
-        "batch",
-        "adaptive-thinking",
-        "capacity"
+        "cost-optimization",
+        "prompt-caching",
+        "batch-api",
+        "no-quality-loss"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/context-windows",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
         "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
-        "https://platform.claude.com/docs/en/build-with-claude/extended-thinking"
+        "https://platform.claude.com/docs/en/about-claude/pricing"
+      ]
+    },
+    {
+      "id": "v-d5-g4-012",
+      "taskStatementId": "5.3",
+      "scenario": "Shortly after shipping an agentic research feature, cost per user session tripled. The feature runs a tool-use loop, sometimes retries failed steps, and shares a long system prompt across steps. The team needs to find the cause quickly rather than guess.",
+      "stem": "Which TWO actions are the highest-value diagnostic steps? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Temporarily move all interactive Q&A traffic to the Message Batches API to halve the burn rate while the investigation proceeds."
+        },
+        {
+          "id": "B",
+          "text": "Ask the model to append a short self-reported token estimate to each reply and audit those numbers against the invoice for a week."
+        },
+        {
+          "id": "C",
+          "text": "Log stop_reason and every usage field per call, and look for retry loops, max_tokens truncation, and failed steps that resend history."
+        },
+        {
+          "id": "D",
+          "text": "Check whether tool definitions or their order differ between calls, since a tools-level change invalidates the whole cache."
+        },
+        {
+          "id": "E",
+          "text": "Rebuild the quarterly forecast with a higher per-request token assumption and wait for usage to stabilize before changing anything."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "Cost diagnosis starts with **per-call observability**: stop_reason and all usage fields reveal the retry loops, truncation-driven re-asks, and history re-sends that inflate cost per completed task. Second, the cache prefix begins at the tools array; if tool definitions or their order differ between calls, everything from tools down is re-billed - a common silent regression in dynamically built tool lists.",
+      "whyWrong": {
+        "A": "Batching interactive traffic breaks the product's realtime behavior and does not locate the cause.",
+        "B": "Models cannot reliably report their own token usage; billed truth lives in the response's usage object.",
+        "E": "Adjusting the forecast documents the problem; it does not diagnose it."
+      },
+      "difficulty": 2,
+      "mindset": "Find spend in per-call logs, not in the model's self-assessment.",
+      "tags": [
+        "usage-tracking",
+        "observability",
+        "cache-invalidation",
+        "debugging"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "v-d5-g4-013",
+      "taskStatementId": "5.3",
+      "scenario": "A map-reduce analyzer fans out 12 simultaneous requests that each carry the same 30,000-token shared-analysis prefix, marked with a cache breakpoint. The team expected one full-price write and 11 cheap reads, but usage shows cache_creation_input_tokens on nearly every request and almost no reads.",
+      "stem": "What explains this, and what is the minimal fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Cache entries are only created for non-streaming requests, so the fan-out has to stop streaming before the workers can share one entry."
+        },
+        {
+          "id": "B",
+          "text": "The per-request breakpoint limit is far below 12, so the twelve workers cannot share a single entry; reduce the fan-out to four workers."
+        },
+        {
+          "id": "C",
+          "text": "Place each worker's breakpoint on a different slice of the shared prefix so the writes spread out instead of colliding."
+        },
+        {
+          "id": "D",
+          "text": "An entry exists only once the first response starts, so simultaneous workers all miss and pay a write; send one first, then the other 11."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "A cache entry is created only once the first response starts - requests fired in the same instant all arrive before any entry exists, so each pays the full write. The fix is sequencing: issue one request (or a deliberate warm-up call with max_tokens set to zero), then launch the rest once it completes; each subsequent worker reads the shared prefix at a small fraction of base input.",
+      "whyWrong": {
+        "A": "Streaming and caching are independent; streamed requests create and read entries normally.",
+        "B": "The breakpoint limit is per request, not per entry shared across requests; twelve workers can read one entry.",
+        "C": "Different breakpoints on different slices break the exact-prefix match, guaranteeing misses rather than fixing them."
+      },
+      "difficulty": 3,
+      "mindset": "Warm the cache before you fan out.",
+      "tags": [
+        "prompt-caching",
+        "parallel-requests",
+        "pre-warm",
+        "cost-optimization"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "v-d5-g4-014",
+      "taskStatementId": "5.3",
+      "scenario": "An integration builds its tools array dynamically: it reorders tools by recent usage and conditionally includes a seasonal tool, so the array differs between calls. The system prompt and conversation content are stable, and cache_control is set, yet cache reads stay near zero and input costs do not fall.",
+      "stem": "What is the minimal change that restores caching?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Send an identical tools array on every request, with the same definitions in the same order, so the tools prefix matches exactly."
+        },
+        {
+          "id": "B",
+          "text": "Embed the tool schemas in the system prompt as documentation and send an empty tools array, keeping the tools level trivially stable."
+        },
+        {
+          "id": "C",
+          "text": "Move the only cache breakpoint to the final user message, downstream of the changing tools array, so the stable content still gets cached."
+        },
+        {
+          "id": "D",
+          "text": "Drop native tool use on this route and have the model emit JSON commands that application code parses and dispatches itself."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The cache prefix runs in the order **tools → system → messages**, and a change at the tools level invalidates that level and everything after it - effectively the whole request. Reordering or toggling tools per call therefore defeats caching regardless of how stable the prompts are. Keep the tools array byte-identical across requests, and treat any tool-set change as a deliberate, cache-resetting release.",
+      "whyWrong": {
+        "B": "Embedding schemas as prose removes native tool calling (no tool_use blocks, no schema-enforced inputs), forcing hand-rolled parsing - a bigger redesign, and a seasonal section in the prompt would still mutate the system prompt unless frozen.",
+        "C": "Misreads the mechanism: a breakpoint caches its entire preceding prefix, so placing it on the last message does not skip the tools array. The mutation sits at the very start of the prefix, so no breakpoint placement can produce a match.",
+        "D": "Replacing native tool use with hand-rolled command parsing is a large architectural change with real quality and maintenance risk for what is a prefix-stability problem."
+      },
+      "difficulty": 2,
+      "mindset": "The cache begins at the tools array - keep it byte-stable.",
+      "tags": [
+        "prompt-caching",
+        "tools-prefix",
+        "cache-invalidation",
+        "tool-use"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "v-d5-g4-015",
+      "taskStatementId": "5.3",
+      "scenario": "During a design review, the team debates how prompt caching affects the bill before approving a cost plan built almost entirely around it.",
+      "stem": "Which TWO statements about prompt-caching costs are correct? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "A cache read is billed at a small fraction of the base input price, and each hit refreshes the entry's TTL at no extra charge."
+        },
+        {
+          "id": "B",
+          "text": "A cache write is billed below the base input price because storing tokens is cheaper than processing them."
+        },
+        {
+          "id": "C",
+          "text": "Adding breakpoints is generally worthwhile because each one creates another opportunity for a cheap read, up to the maximum the API allows."
+        },
+        {
+          "id": "D",
+          "text": "A cache write is billed at a premium over the base input price, so caching pays off once the same prefix is read again after the write."
+        },
+        {
+          "id": "E",
+          "text": "Cache hits also reduce the output tokens billed, because the model does not regenerate content for the cached part of the prompt."
+        }
+      ],
+      "correct": [
+        "A",
+        "D"
+      ],
+      "explanation": "Reads are the prize: billed at a small fraction of base input (0.1x on most models, 0.05x on Opus 5.5 and Sonnet 5.5, 0.025x on Fable 5.2), and every hit refreshes the TTL for free, keeping repeated traffic cheap. Writes, however, cost a **premium** over base input (1.25x for the five-minute TTL, 2x for the one-hour TTL, which needs more reads to pay off), so the economics only work when the prefix is read again afterward. Place breakpoints where reuse is real, not everywhere.",
+      "whyWrong": {
+        "B": "Backwards: writes bill above base input, which is why unused breakpoints cost money.",
+        "C": "The API caps breakpoints per request and every write carries a premium - markers without genuine reuse add cost rather than saving it.",
+        "E": "Caching applies to the input prefix only; output tokens are always billed at the full output price."
+      },
+      "difficulty": 1,
+      "mindset": "Cache reads are cheap, writes carry a premium, and only reads refresh the TTL.",
+      "tags": [
+        "prompt-caching",
+        "cost-modeling",
+        "cache-economics"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "https://platform.claude.com/docs/en/about-claude/pricing"
       ]
     }
   ]

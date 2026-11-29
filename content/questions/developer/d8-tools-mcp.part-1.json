@@ -14,15 +14,15 @@
         },
         {
           "id": "B",
-          "text": "Expand each tool's description to state what it returns, when to use it and when not to (naming the sibling tool), expected inputs, and key limits."
+          "text": "Expand each tool's description to say what it returns, when to use it and when not to (naming the sibling tool), its expected inputs and its key limits."
         },
         {
           "id": "C",
-          "text": "Add few-shot examples of correct conversations to the system prompt that show the right tool being selected for order questions."
+          "text": "Add few-shot examples of correct conversations to the system prompt that show the right tool being selected for order questions and for profile questions."
         },
         {
           "id": "D",
-          "text": "Replace both tools with a single combined tool that returns the customer profile and all order data in one call."
+          "text": "Replace both tools with a single combined tool that returns the customer profile and all of that customer's order data in one call, so no choice is needed."
         }
       ],
       "correct": [
@@ -54,7 +54,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Strict mode is failing intermittently; they should treat it as a bug and keep retrying failed extractions until the output validates."
+          "text": "Strict mode is failing intermittently under load; treat it as a platform bug and keep retrying each failed extraction until the arguments pass validation."
         },
         {
           "id": "B",
@@ -62,11 +62,11 @@
         },
         {
           "id": "C",
-          "text": "Strict mode guarantees schema-conforming arguments (types, required fields, valid enums), not business correctness; keep it and add handler-side validation that rejects mismatches and feeds the error back for a bounded retry."
+          "text": "Strict mode guarantees schema-conforming arguments, not business correctness; keep it and add handler-side checks that reject bad values for a bounded retry."
         },
         {
           "id": "D",
-          "text": "Strict mode only takes effect when `tool_choice` is `\"any\"`, so they should force the tool call to make validation apply."
+          "text": "Strict mode only takes effect when `tool_choice` forces this tool, so they should force the call on every request to make the schema validation actually apply."
         }
       ],
       "correct": [
@@ -76,7 +76,7 @@
       "whyWrong": {
         "A": "Strict mode is working: the arguments match the schema. The failures are semantic, which this schema does not and cannot encode; unbounded retries of the same call are not a fix.",
         "B": "Moving arithmetic into the prompt makes correctness less reliable, not more; deterministic checks belong in code, not in model instructions.",
-        "D": "`strict` is a property of the tool definition and applies whenever the tool is called, including under `auto`; forcing the call adds nothing semantically."
+        "D": "`strict` is a property of the tool definition and applies whenever the tool is called, including under `auto`; forcing the call adds nothing semantically. On current models (Sonnet 5.5, Opus 5.5, Fable 5.x) a forced `tool_choice` is also rejected with a 400 error."
       },
       "difficulty": 2,
       "mindset": "Schemas guarantee shape; handlers guarantee business rules.",
@@ -94,37 +94,37 @@
     {
       "id": "v-d8-g1-003",
       "taskStatementId": "8.1",
-      "scenario": "A triage assistant must classify every incoming support ticket by calling the `classify_ticket` tool. Product now wants each reply to include a one-sentence justification *before* the classification is recorded. The developer keeps `tool_choice: {\"type\": \"tool\", \"name\": \"classify_ticket\"}`, but every response contains only the tool call — no justification text.",
+      "scenario": "A triage assistant pinned to Claude Sonnet 4.5 (`claude-sonnet-4-5-20250929`) must classify every incoming support ticket by calling the `classify_ticket` tool. Product now wants each reply to include a one-sentence justification *before* the classification is recorded. The developer keeps `tool_choice: {\"type\": \"tool\", \"name\": \"classify_ticket\"}`, but every response contains only the tool call, with no justification text. A migration to a current model is planned for next quarter.",
       "stem": "Why does this happen, and what is the BEST fix?",
       "options": [
         {
           "id": "A",
-          "text": "With forced selection the API prefills the assistant turn, so no natural-language text can precede the tool call; switch to `tool_choice: \"auto\"` and instruct the model to justify briefly, then call the tool."
+          "text": "Forced selection prefills the assistant turn so no text can precede the tool call; switch to `tool_choice: \"auto\"` and tell the model to justify, then call."
         },
         {
           "id": "B",
-          "text": "The model is deprioritizing the justification; move the requirement into the tool's description so it is honored on every call."
+          "text": "The model is deprioritizing the justification as optional; move the requirement into the tool's description so it is honored on every single call."
         },
         {
           "id": "C",
-          "text": "The justification text is being stripped during streaming; disable streaming to recover the missing sentences."
+          "text": "The text is stripped from the stream before the tool block arrives; disable streaming so the preamble is returned."
         },
         {
           "id": "D",
-          "text": "The response is being truncated by the output limit; raise `max_tokens` so there is room for text before the tool call."
+          "text": "The response is being truncated by the output limit before any text is written; raise `max_tokens` so there is room for the sentence ahead of the tool call."
         }
       ],
       "correct": [
         "A"
       ],
-      "explanation": "Forced selection (`tool_choice` of `any` or `tool`) prefills the assistant message, so no free-text preamble appears before the `tool_use` block — by design. When you want an explanation *and* a tool call in the same turn, use `auto` with an explicit instruction telling the model what to say before calling.",
+      "explanation": "On models that accept it, forced selection (`tool_choice` of `any` or `tool`) prefills the assistant message so that it begins with the tool call, so no free-text preamble can appear before the `tool_use` block. That is by design. When you want an explanation *and* a tool call in the same turn, use `tool_choice: \"auto\"` with an explicit instruction about what to say before calling.\n\nThe same fix is required after the planned migration: on current models (Sonnet 5.5, Opus 5.5, Fable 5.x) forced `tool_choice` (`any` or a named `tool`) is rejected with a 400 error. The documented replacement is `auto` plus a prompt that says when to call the tool, with `strict: true` on the tool if the arguments must match its schema.",
       "whyWrong": {
-        "B": "Tool descriptions shape when and how tools are called; the missing text is caused by the prefilled assistant turn under forced selection, not by weak instructions.",
-        "C": "Streaming does not remove content blocks; the text is never generated under forced tool choice.",
-        "D": "Truncation would surface as `stop_reason: \"max_tokens\"`; here nothing is cut off, the preamble is suppressed by `tool_choice` semantics."
+        "B": "Tool descriptions shape when and how tools are called, and a schema field changes the arguments, not whether text precedes the call; the missing preamble comes from the prefilled assistant turn under forced selection.",
+        "C": "Streaming does not remove content blocks; under forced tool choice the text is never generated in the first place.",
+        "D": "Truncation would show up as `stop_reason: \"max_tokens\"`; here nothing is cut off, because `tool_choice` semantics suppress the preamble."
       },
       "difficulty": 2,
-      "mindset": "Forced tool choice buys guarantees at the cost of preamble text.",
+      "mindset": "Forced tool choice buys a guaranteed call at the cost of preamble text, and Sonnet 5.5, Opus 5.5 and Fable 5.x reject it; prefer auto plus clear instructions.",
       "tags": [
         "tool-choice",
         "forced-tool-use",
@@ -132,7 +132,8 @@
         "d8"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/implement-tool-use"
       ]
     },
     {
@@ -143,7 +144,7 @@
       "options": [
         {
           "id": "A",
-          "text": "An empty successful result so the conversation can continue without confusing the model about the payment state."
+          "text": "An empty successful result so the conversation can continue without confusing the model about the payment state or prompting it to retry the charge."
         },
         {
           "id": "B",
@@ -151,11 +152,11 @@
         },
         {
           "id": "C",
-          "text": "A `tool_result` with `is_error: true` containing the raw stack trace and provider error code for debugging."
+          "text": "A `tool_result` with `is_error: true` containing the raw provider stack trace and error code, so the model has every detail it needs to diagnose the failure."
         },
         {
           "id": "D",
-          "text": "No `tool_result`; raise an exception that terminates the agent loop and surfaces the failure to the user."
+          "text": "No `tool_result`; raise an exception that ends the agent loop and shows the failure to the user."
         }
       ],
       "correct": [
@@ -187,19 +188,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Add a system-prompt rule telling the agent to call the tool again whenever it sees a timeout error."
+          "text": "Add a system-prompt rule telling the agent to call the tool again, at most twice, whenever it sees a timeout error, and to stop apologizing to the user."
         },
         {
           "id": "B",
-          "text": "Increase `max_turns` so the model's retry loop can always run to completion without hitting the turn cap."
+          "text": "Increase `max_turns` so the model's own retry loop can always run to completion without hitting the turn cap before it gets a successful rate quote."
         },
         {
           "id": "C",
-          "text": "Return an empty rate list without `is_error` so the model proceeds using default published estimates."
+          "text": "Return an empty rate list without `is_error` so the model proceeds using the carrier's default published estimates instead of stalling the conversation."
         },
         {
           "id": "D",
-          "text": "Retry with backoff inside the tool handler for transient errors, and only return an error to the model when retries are exhausted or it must choose a different path."
+          "text": "Retry transient timeouts with backoff inside the tool handler, and return an error to the model only when retries are exhausted or it must change course."
         }
       ],
       "correct": [
@@ -233,19 +234,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Return exactly one `tool_result` per `tool_use`, all together in the next single user message with results before any text — the failed lookup as an error, and the skipped refund as `is_error: true` with a note that it was not executed and why."
+          "text": "One `tool_result` per `tool_use`, all in the next user message before any text: the failed lookup as an error, the skipped refund as `is_error: true` saying why."
         },
         {
           "id": "B",
-          "text": "Return the successful result now, and send the remaining results in separate follow-up user messages as each becomes available."
+          "text": "Return the successful result now, and send the remaining two results in separate follow-up user messages as each one becomes available, so nothing is lost."
         },
         {
           "id": "C",
-          "text": "Return the successful result plus a text note explaining the refund was skipped, omitting its `tool_result` block entirely."
+          "text": "Return the successful result plus a text note explaining that the refund was skipped because its input failed, omitting the refund's `tool_result` block entirely."
         },
         {
           "id": "D",
-          "text": "Execute `issue_refund` anyway so that every `tool_use` has a matching result, then report the outcome to the model."
+          "text": "Execute `issue_refund` anyway with the data that is available so that every `tool_use` has a matching result, then report the refund's outcome to the model."
         }
       ],
       "correct": [
@@ -272,51 +273,6 @@
       ]
     },
     {
-      "id": "v-d8-g1-007",
-      "taskStatementId": "8.1",
-      "scenario": "An agent uses a server-side tool chain (web search followed by fetches). Mid-task, a response arrives with HTTP 200 and `stop_reason: \"pause_turn\"`, with no client `tool_use` blocks for the harness to execute.",
-      "stem": "What should the harness do?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Synthesize an empty `tool_result` block for the last server tool and send it back so the server-side loop can resume."
-        },
-        {
-          "id": "B",
-          "text": "Treat the response as truncation and retry the original request with a higher `max_tokens`."
-        },
-        {
-          "id": "C",
-          "text": "Send the assistant message back to the API unchanged, keeping the same tools, and let the server-side loop continue."
-        },
-        {
-          "id": "D",
-          "text": "Convert the remaining research steps into client-side tools and re-issue the original request against them."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "`pause_turn` means the server-tool sampling loop hit its iteration limit. The defined continuation is to send the assistant response back **as-is** — never answered with `tool_result` blocks — with the same tools, and the loop picks up where it paused. It is an HTTP 200 outcome, not an error.",
-      "whyWrong": {
-        "A": "Answering `pause_turn` with `tool_result` blocks is explicitly wrong; the assistant content itself must be returned unchanged.",
-        "B": "`pause_turn` is not truncation (that is `max_tokens`); raising the output limit does nothing for a paused server-side loop.",
-        "D": "Redesigning the tool chain is unnecessary; the protocol provides a defined, zero-cost way to continue."
-      },
-      "difficulty": 3,
-      "mindset": "Server tools pause, they don't hand off — resend the assistant turn unchanged.",
-      "tags": [
-        "server-tools",
-        "pause_turn",
-        "stop-reasons",
-        "tool-use",
-        "d8"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
-      ]
-    },
-    {
       "id": "v-d8-g1-008",
       "taskStatementId": "8.1",
       "scenario": "A developer defines an internal `query_warehouse` tool. To make it \"flexible\", they add optional string parameters `api_endpoint`, `auth_token`, and `timeout_ms` to the `input_schema` so Claude can fill them per call. Security review objects: the token must not leak and the endpoint must never be overridden by the model.",
@@ -324,19 +280,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Keep the parameters but document safe defaults in their descriptions so the model usually leaves them unchanged."
+          "text": "Keep the parameters but document safe defaults in their descriptions, telling the model to leave the endpoint and token empty unless the user supplies them."
         },
         {
           "id": "B",
-          "text": "Enable `strict: true` on the tool so the token format and endpoint URL are validated before each call is made."
+          "text": "Enable `strict: true` on the tool so the token format and endpoint URL are validated against the schema's patterns before each warehouse call is made."
         },
         {
           "id": "C",
-          "text": "Move the current token into the tool's description so it is available on every call without a parameter."
+          "text": "Move the current token into the tool's description so it is available to the model on every call without being passed as an input parameter."
         },
         {
           "id": "D",
-          "text": "Remove infrastructure parameters from the schema; keep credentials, endpoints, and timeouts in harness configuration, exposing only task-level inputs to the model."
+          "text": "Remove the infrastructure parameters from the schema; keep credentials, endpoints and timeouts in harness configuration and expose only task-level inputs."
         }
       ],
       "correct": [
@@ -370,19 +326,19 @@
       "options": [
         {
           "id": "A",
-          "text": "In the system prompt, with explicit policy statements and few-shot examples of each case so the model applies them reliably."
+          "text": "In the system prompt, with explicit policy statements and few-shot examples of each case (under $500, over $500, fraud-flagged) so the model applies them reliably."
         },
         {
           "id": "B",
-          "text": "In code: a programmatic gate (harness check or PreToolUse hook) that inspects the tool input, blocks or defers out-of-policy calls, and routes them to human approval."
+          "text": "In code: a harness check or PreToolUse hook inspects the tool input, blocks or defers out-of-policy calls, and routes over-limit ones to a human approver."
         },
         {
           "id": "C",
-          "text": "In the tool's `input_schema`, by constraining the amount parameter so out-of-policy refunds cannot be submitted."
+          "text": "In the tool's `input_schema`, by constraining the amount parameter with a maximum of 500 and enabling strict mode so out-of-policy refunds cannot be submitted."
         },
         {
           "id": "D",
-          "text": "In a second reviewer model that re-reads each refund request and vetoes it when the request violates policy."
+          "text": "In a second reviewer model that re-reads each refund request with the account's history and vetoes it whenever the request appears to violate policy."
         }
       ],
       "correct": [
@@ -416,19 +372,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Keep all 18 tools but rewrite every description to be maximally detailed so the model can distinguish them."
+          "text": "Keep all 18 tools but rewrite every description to be maximally detailed, with examples and when-not-to-use notes, so the model can tell them apart."
         },
         {
           "id": "B",
-          "text": "Keep the tools but set `tool_choice: \"any\"` each turn so the model always commits to one of them quickly."
+          "text": "Keep the tools but set `tool_choice: \"any\"` on each turn so the model always commits to one of them quickly instead of drifting through long conversations."
         },
         {
           "id": "C",
-          "text": "Consolidate related operations into a few workflow-oriented tools (for example, a single scheduling tool with an action parameter), with namespaced names and high-signal, paginated results."
+          "text": "Consolidate related endpoints into a few workflow-oriented tools (say, one scheduling tool with an action parameter), namespaced, returning paginated results."
         },
         {
           "id": "D",
-          "text": "Split the tools across a second helper agent and have the main agent relay requests to it."
+          "text": "Split the 18 tools across a second helper agent that owns the project-management API, and have the main agent relay every request to it through a delegation tool."
         }
       ],
       "correct": [
@@ -437,7 +393,7 @@
       "explanation": "Guidance is a few thoughtful tools targeting high-impact workflows rather than 1:1 endpoint wrappers — the canonical example is replacing list_users + list_events + create_event with one `schedule_event`-style tool. Selection reliability drops as tool count grows (large sets measurably degrade choice), so consolidation, namespacing, and token-efficient (paginated, high-signal) returns are the proportionate fix.",
       "whyWrong": {
         "A": "Better descriptions help individual tools, but the size of the set is the problem here — 18 overlapping tools still degrade selection and bloat context.",
-        "B": "Forcing a tool call changes *whether* a call happens, not *which* tool is right, and it suppresses clarifying text; it is the wrong lever for selection accuracy.",
+        "B": "Forcing a tool call changes *whether* a call happens, not *which* tool is right, and it suppresses clarifying text; it is the wrong lever for selection accuracy. On current models (Sonnet 5.5, Opus 5.5, Fable 5.x) a forced `tool_choice` is also rejected with a 400 error.",
         "D": "Adding an agent hop increases latency and loses fidelity relaying context, without fixing the underlying tool design."
       },
       "difficulty": 2,
@@ -455,51 +411,6 @@
       ]
     },
     {
-      "id": "v-d8-g1-011",
-      "taskStatementId": "8.1",
-      "scenario": "In the Claude Agent SDK, a developer configures `allowed_tools=[\"Read\", \"Grep\", \"Glob\"]`, intending to restrict the agent to read-only tools. During the run the agent requests `Edit`; the normal permission prompt appears, the operator approves it, and a file is modified.",
-      "stem": "Why did this happen, and what is the correct way to prevent it?",
-      "options": [
-        {
-          "id": "A",
-          "text": "`allowed_tools` is an auto-approve list, not a restriction — unlisted tools still exist and fall through to the normal permission checks; to remove a capability entirely, set `disallowed_tools` (a bare tool name removes the tool definition) or gate it with permission rules, modes, or hooks."
-        },
-        {
-          "id": "B",
-          "text": "`allowed_tools` restricts tools only in `default` permission mode; the session ran in `acceptEdits`, which lifts the restriction — rerun in `default` mode."
-        },
-        {
-          "id": "C",
-          "text": "The `Edit` call happened inside a subagent that ignores the parent's `allowed_tools`; disable subagents to restore the restriction."
-        },
-        {
-          "id": "D",
-          "text": "`allowed_tools` matches exact names only and `Edit` slipped through a wildcard expansion of the list, so the allow list silently approved it."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "In the Agent SDK, `allowed_tools` **auto-approves** the listed tools; it does not restrict the agent to them. Tools not on the list still exist and simply go through the normal permission flow — which is exactly what the scenario shows: `Edit` prompted, was approved, and ran. To actually remove a capability, use `disallowed_tools` (a bare tool name removes the tool definition entirely), permission modes, a `can_use_tool` callback, or PreToolUse hooks.",
-      "whyWrong": {
-        "B": "Permission mode changes how approvals happen, but `allowed_tools` never acts as a restriction in any mode — even in `default`, an unlisted tool simply prompts and can still be approved.",
-        "C": "Subagents run in the parent's permission mode rather than ignoring it, and nothing in the scenario places the call in a subagent; the premise misdiagnoses the semantics.",
-        "D": "There is no wildcard mechanism silently approving unlisted tools; `Edit` was never in the list, so nothing in the list approved it at all."
-      },
-      "difficulty": 3,
-      "mindset": "Allow lists approve; deny lists and hooks restrict.",
-      "tags": [
-        "agent-sdk",
-        "allowed_tools",
-        "permissions",
-        "approval",
-        "d8"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/agent-sdk/permissions"
-      ]
-    },
-    {
       "id": "v-d8-g1-012",
       "taskStatementId": "8.1",
       "scenario": "A booking agent's client tools wrap several backend services. The team is standardizing error reporting around a taxonomy of transient, validation, business-rule, and permission errors, and wants every failed `tool_result` to give Claude what it needs to choose its next move.",
@@ -507,33 +418,33 @@
       "options": [
         {
           "id": "A",
-          "text": "The full stack trace from the failing service so the model can perform root-cause analysis."
+          "text": "The full stack trace from the failing service, so the model can do its own root-cause analysis."
         },
         {
           "id": "B",
-          "text": "Whether the failure is retryable, and if so, roughly when to retry (for example, \"rate limited — retry after 60 seconds\")."
+          "text": "Whether the failure is retryable and, if so, roughly when (for example, \"rate limited; retry after 60 seconds\")."
         },
         {
           "id": "C",
-          "text": "The model's own confidence score that its original tool arguments were correct."
-        },
-        {
-          "id": "D",
           "text": "The error category (transient, validation, business rule, permission) in a machine-readable field."
         },
         {
+          "id": "D",
+          "text": "The model's own confidence score that its original tool arguments were correct."
+        },
+        {
           "id": "E",
-          "text": "The complete original request payload so the model can re-derive the correct arguments itself."
+          "text": "The complete original request payload, so the model can re-derive the correct arguments itself before it calls the tool a second time."
         }
       ],
       "correct": [
         "B",
-        "D"
+        "C"
       ],
       "explanation": "An actionable error result tells the model what to do next. Retryability (with timing) plus a machine-readable category map directly onto recovery paths: transient → wait and retry, validation → fix the arguments, permission or business rule → take a different path or escalate. This is the `errorCategory` + `isRetryable` + human-readable message pattern.",
       "whyWrong": {
         "A": "Stack traces and internal codes are debugging artifacts, not actionable guidance; the docs call for messages that say what to try instead, not opaque output.",
-        "C": "Self-reported model confidence is not a property of the error and is poorly calibrated; it adds noise, not a recovery signal.",
+        "D": "Self-reported model confidence is not a property of the error and is poorly calibrated; it adds noise, not a recovery signal.",
         "E": "The arguments are already in the conversation history; resending the payload wastes context and can echo sensitive data."
       },
       "difficulty": 2,
@@ -584,7 +495,7 @@
       "explanation": "Two levers fix an oversized tool set: scope tools to the agent's role (out-of-role tools get misused and add noise), and defer rarely used tools so their definitions stay out of context until needed. Both reduce context bloat and measurably improve selection accuracy — large tool sets are a known cause of misrouting.",
       "whyWrong": {
         "A": "25 longer descriptions make context bloat worse, not better; description quality is a per-tool lever, not a fix for set size.",
-        "B": "Forcing a tool call changes whether a call happens, not which tool is chosen, and prevents legitimate no-tool answers.",
+        "B": "Forcing a tool call changes whether a call happens, not which tool is chosen, and prevents legitimate no-tool answers. On current models (Sonnet 5.5, Opus 5.5, Fable 5.x) a forced `tool_choice` is also rejected with a 400 error.",
         "D": "Generic, un-namespaced names increase confusion between similar tools; guidance is distinct purposes per tool with namespacing, not vaguer names."
       },
       "difficulty": 1,
@@ -609,23 +520,23 @@
       "options": [
         {
           "id": "A",
-          "text": "For `query_internal_docs`, the harness sees `stop_reason: \"tool_use\"`, executes the lookup itself, and returns a `tool_result` before the loop continues."
+          "text": "For `query_internal_docs`, the harness sees `stop_reason: \"tool_use\"`, runs the lookup itself and returns a `tool_result` before the loop continues."
         },
         {
           "id": "B",
-          "text": "Server tool calls must also be answered with client-generated `tool_result` blocks, otherwise the next request fails with a 400."
+          "text": "Server tool calls must also be answered with client-generated `tool_result` blocks containing the search output, otherwise the next request fails with a 400."
         },
         {
           "id": "C",
-          "text": "Client tool failures are retried automatically by the API, so the handler can safely return an empty success on error."
+          "text": "Client tool failures are retried automatically by the API on Anthropic's side, so the handler can safely return an empty success when its lookup errors out."
         },
         {
           "id": "D",
-          "text": "Server tools run on Anthropic's side; if that loop pauses with `stop_reason: \"pause_turn\"`, the harness continues by sending the assistant message back unchanged."
+          "text": "Server tools run on Anthropic's side; if that loop pauses with `stop_reason: \"pause_turn\"`, send the assistant message back unchanged to continue."
         },
         {
           "id": "E",
-          "text": "Client tools are inherently more reliable than server tools because they bypass the model's tool selection entirely."
+          "text": "Client tools are inherently more reliable than server tools because the harness executes them, so the model's tool-selection step is bypassed entirely."
         }
       ],
       "correct": [
@@ -664,15 +575,15 @@
         },
         {
           "id": "B",
-          "text": "Return raw UUIDs for all referenced records because they are compact and unambiguous."
+          "text": "Return the raw UUIDs for every referenced record, because they are compact, unambiguous and never collide between the two services."
         },
         {
           "id": "C",
-          "text": "Expose one shared `search` tool for both services and let the model infer the target service from the query text."
+          "text": "Expose one shared `search` tool for both services and let the model infer which service to target from the wording of each query."
         },
         {
           "id": "D",
-          "text": "Include every field the APIs can return so the model can decide what matters in each case."
+          "text": "Include every field the two APIs can return, so the model has the complete record and can decide for itself what matters in each case."
         },
         {
           "id": "E",
@@ -701,6 +612,141 @@
       "sourceRefs": [
         "https://www.anthropic.com/engineering/writing-tools-for-agents",
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
+      ]
+    },
+    {
+      "id": "v-d8-g2-001",
+      "taskStatementId": "8.2",
+      "scenario": "A platform team writes an internal MCP server in Python that Claude Code launches locally over stdio. While debugging a caching bug in the server, a developer adds print() statements that dump internal state. After that, the /mcp panel shows the server dropping mid-session exactly when the cache code path runs, and nothing is wrong at the API layer.",
+      "stem": "What should they do to keep the diagnostic output without breaking the connection?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Send diagnostics to stderr and keep stdout for newline-delimited JSON-RPC messages only, since the client parses every stdout line."
+        },
+        {
+          "id": "B",
+          "text": "Prefix each debug line with a marker such as \"DEBUG:\" so the client's JSON-RPC parser can recognize those lines and skip over them safely."
+        },
+        {
+          "id": "C",
+          "text": "Increase the server's startup and request timeouts so the client has time to resynchronize the stream after it reads unexpected output."
+        },
+        {
+          "id": "D",
+          "text": "Switch the server to Streamable HTTP so that logs and protocol traffic travel over separate channels."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "On the stdio transport, the client launches the server as a subprocess and speaks newline-delimited JSON-RPC over stdin/stdout. **stdout must contain only valid MCP messages**; any stray bytes corrupt the message framing and the session fails intermittently — exactly the symptom described. Diagnostic logging belongs on **stderr**, which sits outside the protocol channel.",
+      "whyWrong": {
+        "B": "There is no marker convention in the protocol: the client parses stdout strictly as JSON-RPC messages, so any non-protocol line breaks framing regardless of prefix.",
+        "C": "Timeouts govern how long the client waits for the server, not recovery from a corrupted byte stream; by then the framing is already broken.",
+        "D": "Streamable HTTP is the remote transport, not a logging fix — rewriting the server's transport to work around a print statement is a disproportionate change, and diagnostic logs still do not get their own channel there."
+      },
+      "difficulty": 2,
+      "mindset": "On stdio, stdout belongs to the protocol and stderr belongs to logs.",
+      "tags": [
+        "mcp",
+        "stdio",
+        "transports",
+        "debugging"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"
+      ]
+    },
+    {
+      "id": "v-d8-g2-002",
+      "taskStatementId": "8.2",
+      "scenario": "A company stands up an internal MCP server on Streamable HTTP so several Claude applications can reach it across the network. A security review flags that the endpoint has no authentication, and that the copy developers run locally for testing binds 0.0.0.0. It is justified internally by \"it's only reachable on the office LAN.\"",
+      "stem": "Which change best addresses the documented security requirements for this transport?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Move the endpoint behind the office VPN and keep the 0.0.0.0 binding on the local instance, since traffic is then encrypted in transit."
+        },
+        {
+          "id": "B",
+          "text": "Restrict responses to application/json and disable the optional GET server-initiated stream on the endpoint."
+        },
+        {
+          "id": "C",
+          "text": "Require authentication and Origin-header validation on the endpoint, and bind local instances to 127.0.0.1 rather than 0.0.0.0."
+        },
+        {
+          "id": "D",
+          "text": "Mark the server's tool annotations as trusted so clients apply their hints instead of ignoring them."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The MCP security best practices for Streamable HTTP are explicit: **validate the Origin header** (to defeat DNS-rebinding and other browser-originated requests), **authenticate** the endpoint, and when a server runs locally, **bind to 127.0.0.1 rather than 0.0.0.0**. These are exactly the controls the review found missing; network position is not a substitute for any of them.",
+      "whyWrong": {
+        "A": "Network position reduces exposure but does not satisfy the stated requirements — Origin validation still matters for browser-originated requests, and VPN encryption is not authentication.",
+        "B": "Response formats and the optional GET stream are protocol mechanics, not access controls; changing them authenticates no one.",
+        "D": "Annotations are metadata the client treats as untrusted unless the server itself is trusted, and they are not a transport-security mechanism at all."
+      },
+      "difficulty": 2,
+      "mindset": "Remote MCP means Streamable HTTP with authentication and Origin validation; local servers bind loopback, not 0.0.0.0.",
+      "tags": [
+        "mcp",
+        "streamable-http",
+        "transports",
+        "security",
+        "deployment"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices",
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"
+      ]
+    },
+    {
+      "id": "v-d8-g2-003",
+      "taskStatementId": "8.2",
+      "scenario": "A developer-docs platform wants to give Claude applications an on-demand catalog of current database schemas and documentation trees. Applications should browse the catalog and pull entries into context when needed, without the model having to invoke an action just to explore what exists.",
+      "stem": "Which MCP primitive should the server expose for this catalog?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Tools that return catalog entries whenever the model decides to call them during the conversation, with a list tool for exploring what exists."
+        },
+        {
+          "id": "B",
+          "text": "Resources with URIs and URI templates that the client application lists and reads into context as read-only data."
+        },
+        {
+          "id": "C",
+          "text": "Prompts that embed the current catalog inside reusable, user-invoked message templates that applications can fetch by name."
+        },
+        {
+          "id": "D",
+          "text": "Sampling requests that ask the client's model to summarize the catalog on demand."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "MCP's primitives have distinct control models: **tools are model-controlled actions, resources are application-driven read-only context** (addressed by URIs and URI templates, listed and read by the application), **prompts are user-invoked templates**, and sampling is a server-initiated LLM call through the client. A browsable catalog of schemas and doc hierarchies is exactly the resources use case — and it cuts exploratory tool calls by the model.",
+      "whyWrong": {
+        "A": "Making exploration a tool call forces the model to spend turns and context discovering what exists; the catalog should be addressable context the application reads.",
+        "C": "Prompts are templated messages chosen by the user, not a data catalog the application can query programmatically.",
+        "D": "Sampling runs an LLM call, which is unnecessary for serving static catalog entries and puts generation where deterministic data retrieval belongs."
+      },
+      "difficulty": 1,
+      "mindset": "Match the primitive to who controls it: tools=model, resources=application, prompts=user.",
+      "tags": [
+        "mcp",
+        "resources",
+        "primitives",
+        "server-design"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/server/resources",
+        "https://modelcontextprotocol.io/specification/2025-06-18/architecture"
       ]
     }
   ]

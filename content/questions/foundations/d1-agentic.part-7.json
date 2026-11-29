@@ -158,7 +158,7 @@
         },
         {
           "id": "C",
-          "text": "Run all 40 services in one long agent session instead of in parallel, so that a single context window sees the whole migration at once"
+          "text": "Add a programmatic gate between the two steps that runs the shared package's full build and test suite and blocks the fan-out whenever either fails"
         },
         {
           "id": "D",
@@ -166,18 +166,18 @@
         },
         {
           "id": "E",
-          "text": "Add a programmatic gate between the two steps that runs the shared package's full build and test suite and blocks the fan-out whenever either fails"
+          "text": "Run all 40 services in one long agent session instead of in parallel, so that a single context window sees the whole migration at once"
         }
       ],
       "correct": [
         "B",
-        "E"
+        "C"
       ],
       "explanation": "The subtasks are not independent: every service depends on the shared package. Good decomposition respects **dependencies**: do the shared prerequisite once, in sequence, then **parallelize** the truly independent per-service work. A **programmatic gate** between the stages (build and tests pass) makes sure the fan-out never starts on a broken foundation, as in prompt chaining with gates.",
       "whyWrong": {
         "A": "Retries repeat the same mistake 40 times and still let each worker invent its own patch to the shared code.",
-        "C": "One giant session throws away the parallelism for the independent part and risks attention dilution across 40 services.",
-        "D": "This creates 40 conflicting versions on purpose and then needs a hard reconciliation step; the dependency should be handled once, up front."
+        "D": "This creates 40 conflicting versions on purpose and then needs a hard reconciliation step; the dependency should be handled once, up front.",
+        "E": "One giant session throws away the parallelism for the independent part and risks attention dilution across 40 services."
       },
       "difficulty": 3,
       "mindset": "Sequence what others depend on, gate it, then parallelize what is truly independent.",
@@ -321,51 +321,50 @@
       ],
       "sourceRefs": [
         "https://www.anthropic.com/engineering/building-effective-agents"
-      ]
+      ],
+      "scenario": "Scenario: Structured Data Extraction. You are building a structured data extraction system using Claude. The system extracts information from unstructured documents, validates the output using JavaScript Object Notation (JSON) schemas, and maintains high accuracy. It must handle edge cases gracefully and integrate with downstream systems."
     },
     {
       "id": "f-d1-x3-008",
       "taskStatementId": "1.7",
-      "scenario": "You are building developer productivity tools with the Claude Agent SDK. The agent helps engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate and automate repetitive tasks, using the built-in tools (Read, Write, Bash, Grep, Glob) and MCP servers.",
-      "stem": "A Python CLI built on the Agent SDK lets an engineer ask a question about a legacy repository and then ask follow-ups such as \"now show me where that function is called\". Each follow-up is sent with a new standalone query() call, and the agent answers as if it had never seen the earlier question, re-reading files it had just analyzed. The CLI handles one conversation at a time in a single process. What is the SIMPLEST correct fix?",
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools on the Claude Agent SDK that help engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate and automate repetitive tasks, using the built-in tools (Read, Write, Bash, Grep, Glob) and MCP servers.",
+      "stem": "The productivity CLI lets an engineer ask about a legacy repository and then ask follow-ups such as \"now show me where that function is called\". Each follow-up currently starts a new session, so the agent answers as if it had never seen the earlier question and re-reads files it has just analyzed. What is the BEST fix?",
       "options": [
         {
           "id": "A",
-          "text": "Append a summary of every previous answer to the start of each new prompt, so that the agent can see what it said in the earlier turns"
+          "text": "Prepend a short summary of every previous answer to each new prompt, so that the new session can see what the agent said in the earlier turns."
         },
         {
           "id": "B",
-          "text": "Use ClaudeSDKClient and send each follow-up through the same client, so every call automatically continues the same session"
+          "text": "Keep the session's identifier after the first answer and resume that session for each follow-up, so the earlier analysis stays in context."
         },
         {
           "id": "C",
-          "text": "Pass fork_session=True on each follow-up call so that every new question branches off from the session that answered the last one"
+          "text": "Fork the previous session for every follow-up, so each new question branches off from the session that answered the question before it."
         },
         {
           "id": "D",
-          "text": "Raise max_turns on each query() call so that the agent keeps more of the conversation in memory between the separate calls"
+          "text": "Raise the turn limit on each new session, so the agent can hold more of the conversation in memory between the separate follow-up calls."
         }
       ],
       "correct": [
         "B"
       ],
-      "explanation": "By default each standalone `query()` call starts a **new session**. For multi-turn chat in one process, the Python SDK's **`ClaudeSDKClient`** tracks the session internally, so each `client.query()` continues the same conversation with full context and no ID handling. (In TypeScript, `continue: true` serves the same purpose.)",
+      "explanation": "A follow-up in the same line of work should **continue the same session**. Resuming keeps the earlier conversation, including the files read and the conclusions reached, so the agent builds on them. Hand-written summaries lose detail, and a fork is for exploring alternatives, not for a single linear conversation. (Current SDKs also offer a client object that tracks the session automatically; the principle is the same.)",
       "whyWrong": {
-        "A": "Hand-written summaries lose detail such as the files the agent already read, and they rebuild something the SDK manages for you.",
-        "C": "Forking creates a new branch session on every call, which is meant for exploring alternatives, not for a single linear conversation.",
-        "D": "max_turns limits turns within one call; it does nothing to carry context from one query() call to the next."
+        "A": "Summaries drop details such as which files were read and why, and rebuild something session resumption already provides.",
+        "C": "Forking creates a new branch every time; it is meant for divergent exploration and scatters one conversation across many sessions.",
+        "D": "A turn limit applies within one session; it carries nothing from one session to the next."
       },
       "difficulty": 1,
-      "mindset": "Use the SDK's built-in session handling before inventing your own memory.",
+      "mindset": "Same line of work, same session: resume rather than rebuild context by hand.",
       "tags": [
-        "ClaudeSDKClient",
-        "multi-turn",
-        "agent-sdk",
-        "sessions"
+        "sessions",
+        "resume",
+        "multi-turn"
       ],
       "sourceRefs": [
-        "https://code.claude.com/docs/en/agent-sdk/sessions",
-        "https://code.claude.com/docs/en/agent-sdk/python"
+        "https://code.claude.com/docs/en/agent-sdk/sessions"
       ]
     },
     {
@@ -416,51 +415,50 @@
     {
       "id": "f-d1-x3-010",
       "taskStatementId": "1.7",
-      "stem": "A document-review service runs Agent SDK jobs in short-lived serverless containers. A reviewer often asks a follow-up hours later, and the service passes the stored session_id as resume, but the follow-up lands on a different container and fails because the session cannot be found. Which TWO approaches would MOST reliably support follow-ups? Choose TWO.",
+      "scenario": "Scenario: Structured Data Extraction. You are building a system that uses Claude to extract information from unstructured documents, validate the output against JSON schemas and feed downstream systems, handling edge cases gracefully.",
+      "stem": "An extraction job on a 200-page loan file was interrupted after the agent had extracted most fields, resolved two conflicting values and flagged one unreadable page. Its session history is huge and full of raw OCR output. The team will start a new session with a structured summary instead of resuming. Which TWO things MOST belong in that summary? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "Attach a session store adapter so the SDK mirrors transcripts to shared storage, and resume from a working directory that matches the original run"
+          "text": "The full raw OCR text of every page processed so far, so that the new session never has to call the OCR tool again for any of those pages."
         },
         {
           "id": "B",
-          "text": "Switch the follow-up calls to continue_conversation=True so that the SDK finds the most recent session on the host without needing the stored ID"
+          "text": "The complete ordered list of tool calls from the earlier session with their full results, so that the new session can replay them in order."
         },
         {
           "id": "C",
-          "text": "Add fork_session=True to the follow-up call so that the SDK creates a fresh copy of the original session's transcript on the new container"
+          "text": "Only the final extracted JSON so far, since the field values are the one thing the downstream system actually needs from this job."
         },
         {
           "id": "D",
-          "text": "Save the results the follow-up needs (findings, decisions, file references) as application state and pass them into a fresh session's prompt"
+          "text": "Each field extracted so far with its value and source page, plus how the two conflicts were resolved and why."
         },
         {
           "id": "E",
-          "text": "Raise max_turns on the original job so that it completes more of its work before the short-lived container shuts down and its local transcript files are lost"
+          "text": "What is still open: the fields not yet extracted and the unreadable page that needs a rescan or a human check."
         }
       ],
       "correct": [
-        "A",
-        "D"
+        "D",
+        "E"
       ],
-      "explanation": "Session files are **local to the machine that created them**. To resume on another host, the docs give options: a **`SessionStore` adapter** that mirrors transcripts to your backend (the lookup key comes from the working directory, so match the original `cwd`), moving the transcript file, or **not relying on resume** at all and passing captured results into a fresh session, which is often more robust.",
+      "explanation": "Starting fresh with a structured summary works when the summary carries the **durable results and decisions, with their provenance**, and the **open work**, while leaving out bulky raw tool output. That gives the new session a reliable baseline without the stale, noisy history that made resumption unattractive.",
       "whyWrong": {
-        "B": "Continue still looks for sessions on the local disk of whatever machine it runs on, and a fresh container holds none from the earlier run.",
-        "C": "A fork needs the original transcript on disk to copy from, so on the new container it fails for the same reason the resume does.",
-        "E": "Reviewers ask follow-ups hours later; completing more work up front does nothing to make the session or its files available to another container."
+        "A": "Raw OCR text recreates the bloated context the team is trying to escape.",
+        "B": "Replaying every call and result is just the old history in another form.",
+        "C": "Without page references, conflict decisions and open items, the new session can't verify values or know what remains."
       },
-      "difficulty": 3,
-      "mindset": "Sessions are machine-local; persist them deliberately or persist the results instead.",
+      "difficulty": 2,
+      "mindset": "A good restart summary holds results with provenance, decisions and open items, not raw output.",
       "tags": [
-        "cross-host",
-        "session-store",
-        "serverless",
-        "resume",
+        "sessions",
+        "structured-summary",
+        "extraction",
         "multi-select"
       ],
       "sourceRefs": [
-        "https://code.claude.com/docs/en/agent-sdk/sessions",
-        "https://code.claude.com/docs/en/agent-sdk/session-storage"
+        "https://code.claude.com/docs/en/agent-sdk/sessions"
       ]
     },
     {
@@ -511,46 +509,46 @@
     {
       "id": "f-d1-x3-012",
       "taskStatementId": "1.7",
-      "scenario": "Your engineering team uses Claude Code daily for code generation, refactoring, debugging and documentation, with custom slash commands, CLAUDE.md configuration and a mix of plan mode and direct execution.",
-      "stem": "In a Claude Code session a developer analyzed a module, then asked Claude to try a refactor. Claude used its Edit tool on eight files, and the result is a mess. The developer wants both the files and the conversation back to the point just before the refactor prompt, keeping the earlier analysis, so she can try a different approach. The edits are not committed. What should she do?",
+      "scenario": "Scenario: Code Generation with Claude Code. Your team uses Claude Code for code generation, refactoring, debugging and documentation, with custom slash commands, CLAUDE.md configuration, and a choice between plan mode and direct execution.",
+      "stem": "A developer resumes yesterday's Claude Code session on a payments refactor. Overnight, a teammate merged changes to two of the modules the session had tested. Asked for status, Claude replies \"all 212 tests passed\", citing yesterday's test run from its history. What should the developer do?",
       "options": [
         {
           "id": "A",
-          "text": "Fork with claude --continue --fork-session, since the forked branch starts from the files as they were before the refactor"
+          "text": "Tell the resumed session which modules changed in the merge, and ask it to re-run the tests that cover them before it reports any status."
         },
         {
           "id": "B",
-          "text": "Run /clear to start a new conversation, then ask Claude to undo all of the changes it made in the previous conversation"
+          "text": "Accept the report, since the test run in the session history is a real tool result and not something that Claude has guessed or assumed."
         },
         {
           "id": "C",
-          "text": "Use /rewind, pick the checkpoint just before the refactor prompt, and restore both the code and the conversation to it"
+          "text": "Close the session and start again with a full re-analysis of the payments code, since anything in the old session could now be wrong."
         },
         {
           "id": "D",
-          "text": "Run /compact so the failed refactor attempt gets summarized away and Claude can continue in the same session with a cleaner context"
+          "text": "Fork the session, because a fork re-runs the earlier tool calls against the current files and refreshes every one of their results."
         }
       ],
       "correct": [
-        "C"
+        "A"
       ],
-      "explanation": "Claude Code creates a **checkpoint** before each prompt that starts a turn. **`/rewind`** (or Esc Esc with an empty input) lets you restore code, conversation or both to an earlier point, which is exactly \"back to before the refactor, keep the analysis\". Checkpoints track edits made through Claude's file-editing tools; changes made through Bash commands are not tracked, and most subagent edits are not restored by a rewind, and git is still the real safety net.",
+      "explanation": "A resumed session treats its earlier tool results as current unless told otherwise. When code has changed since, **say specifically what changed** so the agent can re-check just those areas. Most of the session's context is still valid, so restarting from scratch would throw away useful work.",
       "whyWrong": {
-        "A": "Forking branches only the conversation. The files on disk keep the broken edits from the failed refactor.",
-        "B": "/clear drops the analysis the developer wanted to keep, and a blanket request to undo everything relies on Claude reconstructing every change.",
-        "D": "/compact only summarizes the conversation; the broken edits remain on disk, and the failed attempt is hidden rather than undone."
+        "B": "The result was real yesterday, but it describes code that has since changed.",
+        "C": "Most of the analysis is still valid; a targeted re-check is faster and just as reliable.",
+        "D": "Forking copies the history as it is; it doesn't re-run tools or refresh their results."
       },
-      "difficulty": 2,
-      "mindset": "Sessions hold conversation, not files; to roll back files, use checkpoints (or git).",
+      "difficulty": 1,
+      "mindset": "Earlier tool results are snapshots; tell a resumed session what changed since.",
       "tags": [
-        "checkpoints",
-        "rewind",
-        "claude-code",
-        "fork-vs-rewind"
+        "sessions",
+        "resume",
+        "stale-results",
+        "claude-code"
       ],
       "sourceRefs": [
-        "https://code.claude.com/docs/en/checkpointing",
-        "https://code.claude.com/docs/en/agent-sdk/sessions"
+        "https://code.claude.com/docs/en/agent-sdk/sessions",
+        "https://code.claude.com/docs/en/common-workflows"
       ]
     },
     {
@@ -594,51 +592,51 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/cli-reference",
         "https://code.claude.com/docs/en/agent-sdk/sessions"
-      ]
+      ],
+      "scenario": "Scenario: Code Generation with Claude Code. You are using Claude Code to accelerate software development. Your team uses it for code generation, refactoring, debugging, and documentation. You need to integrate it into your development workflow with custom slash commands, CLAUDE.md configurations, and understand when to use plan mode vs direct execution."
     },
     {
       "id": "f-d1-x3-014",
       "taskStatementId": "1.7",
-      "scenario": "You are building a structured data extraction system with Claude. It pulls fields out of unstructured documents, validates the output against JSON schemas and feeds downstream systems, and it must handle edge cases gracefully.",
-      "stem": "A TypeScript service built on the Agent SDK extracts fields from scanned medical intake forms. Each document is a single query() call with no follow-up, and nobody ever resumes these runs. A security review notes that session transcripts containing patient data are piling up on the host's local disk. The team wants transcripts never to be written for these jobs, with minimal changes. What should they do?",
+      "scenario": "Scenario: Structured Data Extraction. You are building a system that uses Claude to extract information from unstructured documents, validate the output against JSON schemas and feed downstream systems, handling edge cases gracefully.",
+      "stem": "The extraction service processes 500 supplier contracts a night. To \"reuse context\", an engineer proposes resuming one long session for the whole batch, sending each contract as the next message. In a trial, values from earlier contracts start appearing in later contracts' output, and the run slows as the session grows. What is the BEST design?",
       "options": [
         {
           "id": "A",
-          "text": "Keep sessions as they are, but add a nightly cleanup job that deletes transcript files older than one day from the projects directory"
+          "text": "Keep the single session but run /compact after every 50 contracts, so that the accumulated history is summarized and stays small enough to use."
         },
         {
           "id": "B",
-          "text": "Add an instruction to the system prompt telling the agent not to repeat patient identifiers in its responses or in its tool calls"
+          "text": "Keep the single session and tell Claude at the start of each contract to ignore everything that came before the current document."
         },
         {
           "id": "C",
-          "text": "Capture the session_id for every job and fork each session once it ends, so that the original transcript is replaced by a redacted copy"
+          "text": "Process each contract in its own fresh session with the shared instructions and schema, and resume only for a follow-up on that contract."
         },
         {
           "id": "D",
-          "text": "Set persistSession: false in the query options, so that each session exists only in memory for the duration of the single call"
+          "text": "Fork the single session before each contract, so every contract starts from the batch history without adding to the original session."
         }
       ],
       "correct": [
-        "D"
+        "C"
       ],
-      "explanation": "These are **stateless one-shot jobs**, so there is nothing to resume. The SDK docs list exactly this case: set **`persistSession: false`** (TypeScript) so the session exists only in memory for the call and nothing is written to disk. (In Python the docs point to an environment setting to suppress transcript writes instead.) Choose session persistence based on whether you will ever return to the session.",
+      "explanation": "Session resumption carries prior context forward, which helps only when that context is relevant. Each contract is independent, so earlier contracts' tool results are noise that can leak into later extractions and slow every call. **Fresh sessions per document**, each given the same instructions and schema, keep extractions isolated; resumption is for returning to the same document.",
       "whyWrong": {
-        "A": "The data is still written to disk and sits there until the cleanup runs, which does not meet \"never written\".",
-        "B": "The patient data comes from the documents and tool results, so it lands in the transcript regardless of what the agent says; a prompt can't stop that.",
-        "C": "Forking creates an additional transcript copy and doesn't redact or remove the original."
+        "A": "Compaction shrinks the history but keeps summaries of earlier contracts in context, so leakage can continue.",
+        "B": "An instruction to ignore earlier content doesn't remove it; concrete values in context still influence the output.",
+        "D": "Each fork copies the whole growing history, so later contracts still see earlier ones."
       },
-      "difficulty": 3,
-      "mindset": "If a session will never be resumed, don't persist it; control data at the configuration layer, not in the prompt.",
+      "difficulty": 1,
+      "mindset": "Resume only when the earlier context is relevant; independent jobs get fresh sessions.",
       "tags": [
-        "persistSession",
-        "stateless",
-        "data-handling",
-        "agent-sdk"
+        "sessions",
+        "resume-vs-fresh",
+        "extraction",
+        "batch"
       ],
       "sourceRefs": [
-        "https://code.claude.com/docs/en/agent-sdk/sessions",
-        "https://code.claude.com/docs/en/agent-sdk/typescript"
+        "https://code.claude.com/docs/en/agent-sdk/sessions"
       ]
     }
   ]

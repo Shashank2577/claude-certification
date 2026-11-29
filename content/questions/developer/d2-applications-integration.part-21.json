@@ -1,0 +1,483 @@
+{
+  "certId": "developer",
+  "domainId": "d2-applications-integration",
+  "questions": [
+    {
+      "id": "v-d2-n2-001",
+      "taskStatementId": "2.1",
+      "stem": "A claims-intake service sends every photo from a damage report in one request so Claude can compare them. Reports with up to 15 phone photos work. A report with 26 photos (4032×3024 each) now fails before any output:\n\n```json\n{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\n \"message\":\"messages.0.content.21.image: image dimensions exceed max allowed size for many-image requests: <limit> pixels\"}}\n```\n\nWhich change fixes the failure while still letting Claude compare all the photos in one request?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Resize every photo so neither dimension exceeds 3,000 px (or the limit the error states) before attaching it, then send all 26 together."
+        },
+        {
+          "id": "B",
+          "text": "Move the photos to Files API uploads and reference each by file_id, since file references are exempt from the per-image dimension rules."
+        },
+        {
+          "id": "C",
+          "text": "Split the report across two requests of 13 photos each and ask Claude in a third request to merge the two sets of findings into one."
+        },
+        {
+          "id": "D",
+          "text": "Convert the photos to PNG before sending, because the many-image limit applies to lossy JPEG sources and lossless images are measured differently."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Above 20 images in one request, a **stricter per-image dimension limit** applies to every image, and oversized images are rejected with an `invalid_request_error` that mentions \"many-image requests\" and states the limit. The fix is to resize each image under that limit (the docs say to keep both dimensions at or below 3,000 px to stay under the limit on all platforms) or keep the request to 20 or fewer image blocks. Resizing also cuts visual-token cost, which scales with dimensions.",
+      "whyWrong": {
+        "B": "A file_id changes how bytes reach the API, not how the image is processed: the same dimension rules apply to an image block whatever its source, and the docs note many large images can fail even with the Files API.",
+        "C": "Splitting avoids the threshold, but Claude can no longer compare photos across the two halves directly, and the merge step works from summaries instead of the images.",
+        "D": "The limit is on pixel dimensions, not on the encoding. A 4032×3024 PNG is still over the limit, and it is usually a larger payload than the JPEG."
+      },
+      "difficulty": 2,
+      "mindset": "Read the error body: it names the rule (many-image limit) and the number to meet.",
+      "tags": [
+        "vision",
+        "image-limits",
+        "error-diagnosis"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/vision"
+      ]
+    },
+    {
+      "id": "v-d2-n2-002",
+      "taskStatementId": "2.1",
+      "stem": "A procurement team uses the job to load contract terms into its records system. An extraction job asks for a JSON object with `output_config.format` set to a JSON schema. Small documents parse every time. For 60-page contracts, about 1 in 8 responses fails `json.loads` with \"Unterminated string\". The logs for the failures all show:\n\n```text\nstop_reason=max_tokens  usage.output_tokens=4096  max_tokens=4096\n```\n\nWhat is the right fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Remove output_config.format and ask for JSON in the system prompt instead, since grammar-constrained output is what produces the unterminated strings."
+        },
+        {
+          "id": "B",
+          "text": "Add a repair step that closes any open strings and brackets in the partial JSON so that the parser accepts it, and log a warning when it runs."
+        },
+        {
+          "id": "C",
+          "text": "Switch the request to strict tool use with a single extraction tool, since tool inputs are always complete objects even when output is long."
+        },
+        {
+          "id": "D",
+          "text": "Check stop_reason first and raise max_tokens for these documents; schema conformance only holds when generation finishes rather than being cut off."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Structured outputs guarantee the schema **only for a response that finishes**. The docs say that when a response stops at `max_tokens`, the output \"might be incomplete and not match your schema\" and to retry with a higher `max_tokens`. The logs show every failure stopped exactly at the 4,096 limit, so the cause is the output budget. Raise `max_tokens` for long inputs (and remember thinking tokens count toward it), and branch on `stop_reason` before parsing so a truncation is never parsed as data.",
+      "whyWrong": {
+        "A": "Dropping structured outputs removes the shape guarantee for every response and does nothing about the budget: the long answers would still be cut at 4,096 tokens.",
+        "B": "A repair step turns truncated data into plausible-looking but incomplete records, which is worse than a parse error because the missing fields go unnoticed downstream.",
+        "C": "Tool inputs are generated output too; a tool call cut off at max_tokens is just as incomplete, so switching mechanism does not fix the budget."
+      },
+      "difficulty": 2,
+      "mindset": "\"Raise max_tokens\" is the fix when the stop reason proves the limit was hit.",
+      "tags": [
+        "structured-outputs",
+        "stop-reasons",
+        "max-tokens"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "v-d2-n2-003",
+      "taskStatementId": "2.1",
+      "stem": "The tool serves a research team that reads the reports to make investment calls. A report generator streams long answers to analysts. A reviewer asks which stop reasons the handler must treat as an **incomplete** answer, so the UI shows a \"response was cut off\" banner instead of presenting the text as finished. Which TWO stop reasons mean the output was cut off? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "end_turn: the model finished its answer naturally and returned control to the user."
+        },
+        {
+          "id": "B",
+          "text": "max_tokens: generation reached the max_tokens value that the request set."
+        },
+        {
+          "id": "C",
+          "text": "model_context_window_exceeded: the response filled the model's context window."
+        },
+        {
+          "id": "D",
+          "text": "stop_sequence: the model emitted one of the custom stop strings the request set."
+        },
+        {
+          "id": "E",
+          "text": "refusal: the model declined the request, so the turn ended without an answer."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "Two stop reasons mean the answer was **truncated by a limit**: `max_tokens` (the request's output cap) and `model_context_window_exceeded` (the response filled the context window; the docs say to treat it as truncated). Both deserve a cut-off banner and, usually, a continuation or a higher limit.",
+      "whyWrong": {
+        "A": "end_turn is the normal, complete ending; flagging it would mark every good answer as cut off.",
+        "D": "A stop sequence is an intentional ending the application asked for; the text up to it is complete by design.",
+        "E": "A refusal is not a truncated answer but a declined one. It needs its own handling (read stop_details, fall back to another model), not a cut-off banner."
+      },
+      "difficulty": 1,
+      "mindset": "Not every non-end_turn stop is a truncation; learn which ones are.",
+      "tags": [
+        "stop-reasons",
+        "streaming"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "v-d2-n2-004",
+      "taskStatementId": "2.2",
+      "stem": "A support product runs on the Agent SDK with the `claude_code` preset and an `append` string that sets the refund policy. Product changed the policy and redeployed with a new `append`. New conversations follow it, but users who **resume** an existing session (`resume=<session_id>`) still get the old refund rules for many turns, until the session is eventually compacted.\n\nWhat is the best way to get the new policy into sessions that are already running?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Send the policy change in the conversation, for example in the next user message or as additionalContext from a UserPromptSubmit hook."
+        },
+        {
+          "id": "B",
+          "text": "Set snapshot to false on the production system prompt so the prompt is rebuilt on every request and resumed sessions pick up the new append."
+        },
+        {
+          "id": "C",
+          "text": "Force a /compact on every active session right after deploy so the recorded system prompt is replaced with the new one immediately."
+        },
+        {
+          "id": "D",
+          "text": "Switch from the preset to a custom string system prompt, since only the preset form records the prompt on a session's first request."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Claude Code records the system prompt on a session's **first request** and reuses that record until the session is compacted, so a changed `append` reaches resumed sessions only after compaction or in a new session. The documented way to change instructions in a running session is to send them **in the conversation**: in the next user message, or as `additionalContext` from a `UserPromptSubmit` or `PostToolUse` hook, which leaves the recorded prompt untouched.",
+      "whyWrong": {
+        "B": "`snapshot: false` is documented for iterating on wording, not production: with recording off, each changed prompt also misses the session's prompt cache, and the docs say to keep recording on in production.",
+        "C": "Compacting every active session discards detail from users' conversations to work around a deploy, and it is a blunt operational step for something one message can deliver.",
+        "D": "Recording applies to both the preset-with-append and the custom-prompt forms, so switching forms changes nothing for resumed sessions and loses the preset's tool and safety guidance."
+      },
+      "difficulty": 3,
+      "mindset": "A running session keeps the prompt it started with; change instructions through the conversation.",
+      "tags": [
+        "agent-sdk",
+        "system-prompt",
+        "sessions"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts"
+      ]
+    },
+    {
+      "id": "v-d2-n2-005",
+      "taskStatementId": "2.2",
+      "stem": "A team builds an internal research agent with the Agent SDK. To give it its own identity, they replaced the `claude_code` preset with a custom string system prompt. They expected this to drop all Claude Code project conventions, but the agent still follows rules from the repository's CLAUDE.md (for example, commit-message format) that have nothing to do with research.\n\nWhat explains this, and what stops it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The custom string is appended to the preset rather than replacing it, so the preset's instructions remain; pass the prompt as type custom to replace it."
+        },
+        {
+          "id": "B",
+          "text": "The model remembers the CLAUDE.md rules from earlier sessions in the same repository; start each run in a fresh working directory to clear them."
+        },
+        {
+          "id": "C",
+          "text": "CLAUDE.md is injected into the conversation by setting sources, independently of the system prompt; leave project out of setting_sources (or pass [])."
+        },
+        {
+          "id": "D",
+          "text": "The SDK merges CLAUDE.md into whatever system prompt is set; move the research instructions into CLAUDE.md so they take precedence over the old rules."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "In the Agent SDK, **CLAUDE.md is not part of the system prompt**. The SDK reads it when the matching setting source is enabled and injects it into the conversation as project context, so it applies with any system prompt option. Default `query()` options enable the user and project sources. To keep the repository's CLAUDE.md out, set `setting_sources` explicitly without `\"project\"` (or `[]`), or set `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`.",
+      "whyWrong": {
+        "A": "A custom string replaces the default entirely; the SDK sends only what you provide. The CLAUDE.md content arrives by a different route.",
+        "B": "There is no cross-session model memory; the rules are present because the SDK loads CLAUDE.md on each run from the working directory's project source.",
+        "D": "CLAUDE.md is delivered in the conversation, not merged into the system prompt, and adding more to it keeps the unwanted rules in context."
+      },
+      "difficulty": 2,
+      "mindset": "Know which channel each instruction travels in before you try to remove it.",
+      "tags": [
+        "agent-sdk",
+        "claude-md",
+        "setting-sources"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts",
+        "https://code.claude.com/docs/en/agent-sdk/python"
+      ]
+    },
+    {
+      "id": "v-d2-n2-006",
+      "taskStatementId": "2.2",
+      "stem": "An analyst prototyped a contract-summary assistant as a claude.ai Project: custom instructions set the format, and the Project knowledge holds the clause library. Engineering is now rebuilding it as a service on the Messages API, using an API key from the same organization. The first API version sends only the user's question and returns generic summaries that ignore the format and the clause library.\n\nWhat should the service do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Reference the Project by its ID in the request metadata so the API applies the Project's instructions and knowledge to each call."
+        },
+        {
+          "id": "B",
+          "text": "Send the format rules in the system parameter and include the clause library content in the request, since the API sees only what each request carries."
+        },
+        {
+          "id": "C",
+          "text": "Ask an organization admin to share the Project with the API key's workspace, so its instructions and files become visible to the service."
+        },
+        {
+          "id": "D",
+          "text": "Re-create the custom instructions in the account's claude.ai profile preferences, which apply to every surface that uses the organization's keys."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Instruction and knowledge channels are **per surface**. A claude.ai Project's custom instructions and knowledge apply inside claude.ai; the Messages API knows only what each request contains. The service must carry the format rules in `system` and supply the clause library itself (in the request, via the Files API, or through retrieval).",
+      "whyWrong": {
+        "A": "There is no Project parameter on the Messages API; requests carry their own system prompt, messages and tools.",
+        "C": "Workspaces scope API keys and resources such as uploaded files; they do not expose claude.ai Projects to API calls.",
+        "D": "Profile preferences belong to claude.ai; they do not reach requests made with an API key."
+      },
+      "difficulty": 1,
+      "mindset": "Each surface reads its own instruction channel; nothing carries over by account.",
+      "tags": [
+        "surfaces",
+        "system-prompt",
+        "claude-ai-projects"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/working-with-messages"
+      ]
+    },
+    {
+      "id": "v-d2-n2-007",
+      "taskStatementId": "2.2",
+      "stem": "A multi-tenant document-Q&A app uploads each customer's PDFs to the Files API in one shared workspace. The browser keeps the returned IDs and sends them back with each question:\n\n```python\n@app.post(\"/ask\")\ndef ask(req):\n    doc = {\"type\": \"document\", \"source\": {\"type\": \"file\", \"file_id\": req.json[\"file_id\"]}}\n    return client.messages.create(model=MODEL, max_tokens=2048,\n        messages=[{\"role\": \"user\", \"content\": [doc, {\"type\": \"text\", \"text\": req.json[\"q\"]}]}])\n```\n\nA security review flags the endpoint. What is the defect, and the fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Files are workspace-scoped, so a user can send another tenant's file_id; keep the user-to-file map server-side and use a workspace per tenant."
+        },
+        {
+          "id": "B",
+          "text": "File IDs are guessable because they are sequential within a workspace; switch to base64 document blocks so that no reusable identifier is ever exposed to the browser."
+        },
+        {
+          "id": "C",
+          "text": "The document block lacks a citations setting, so answers cannot be traced to the tenant's own pages; enable citations so the model only quotes files the user owns."
+        },
+        {
+          "id": "D",
+          "text": "Uploaded files expire after a day by default, so a stale ID can later resolve to a newer upload from another tenant; re-upload each file on every question to be safe."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Uploaded files are **scoped to the workspace, not to an end user**: any API key with access to the workspace can use any file in it. The docs say never to accept `file_id` values from end users and to keep the user-to-file mapping in your application; for multi-tenant apps, create a workspace per tenant for hard isolation. Here the client supplies the ID, so one user can read another tenant's document by sending its ID.",
+      "whyWrong": {
+        "B": "The defect is trusting a client-supplied reference, not the shape of the ID; inlining base64 on every call also gives up the Files API's upload-once benefit.",
+        "C": "Citations show where an answer came from; they do not stop the request from reading a file the user should never see.",
+        "D": "Files persist until deleted or until an expiry you set at upload; IDs are not reassigned, and re-uploading per question does not address the authorization gap."
+      },
+      "difficulty": 3,
+      "mindset": "Treat file IDs as server-side references; authorization belongs in your app.",
+      "tags": [
+        "files-api",
+        "multi-tenant",
+        "data-boundary"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/files",
+        "https://platform.claude.com/docs/en/manage-claude/workspaces"
+      ]
+    },
+    {
+      "id": "v-d2-n2-008",
+      "taskStatementId": "2.2",
+      "stem": "A billing assistant's `get_account` tool returns the full CRM record to Claude, including card number, date of birth and internal risk notes, although the assistant only answers questions about invoices and plan changes. Compliance requires that card numbers never reach the model or its logs. The current mitigation is a system-prompt line: \"Never repeat card numbers.\"\n\nWhich design meets the requirement?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the full record but wrap the sensitive fields in <redacted> tags, so the model knows not to quote them back in its answers to the user."
+        },
+        {
+          "id": "B",
+          "text": "Add an output filter that masks anything resembling a card number in Claude's response before it is shown to the user or written to logs."
+        },
+        {
+          "id": "C",
+          "text": "Have the tool return only the fields the task needs, dropping or masking card numbers and other sensitive data before the tool_result is built."
+        },
+        {
+          "id": "D",
+          "text": "Move the CRM record into the system prompt instead of a tool result, since system-prompt content is never echoed back to the end user or logged."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The requirement is that card numbers **never cross the boundary into the model's context**. Only the tool layer can guarantee that: return the minimum fields the task needs and drop or mask sensitive values before the `tool_result` is built. A prompt rule or an output filter still sends the data to the model (and into any request logs); they control what comes out, not what goes in.",
+      "whyWrong": {
+        "A": "Tags label the data but still deliver the card number to the model and to every log of the request, which is what the requirement forbids.",
+        "B": "Output masking is a useful second layer, but the card number has already been sent to the model, so the requirement is not met.",
+        "D": "The system prompt is still model input, so the data still crosses the boundary, and the trusted instruction channel now holds external data."
+      },
+      "difficulty": 2,
+      "mindset": "Control what enters the context at the tool boundary, not what the model says afterwards.",
+      "tags": [
+        "data-boundary",
+        "pii",
+        "tool-results"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/implement-tool-use",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
+      ]
+    },
+    {
+      "id": "v-d2-n2-009",
+      "taskStatementId": "2.2",
+      "stem": "A clinic network is building an intake assistant that sorts patient messages for front-desk staff. A HIPAA-eligible clinic deployment uses structured outputs to classify incoming messages. To let the model pick the right patient, a developer generates the schema per request with an `enum` of the clinic's patient names:\n\n```json\n{\"type\":\"object\",\"properties\":{\n  \"patient\":{\"type\":\"string\",\"enum\":[\"Maria Lopez\",\"Dev Patel\",\"...\"]},\n  \"intent\":{\"type\":\"string\",\"enum\":[\"refill\",\"appointment\",\"billing\"]}},\n \"required\":[\"patient\",\"intent\"],\"additionalProperties\":false}\n```\n\nWhat is wrong with this design?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Compiled schemas are cached separately from message content without PHI protections, so patient names must stay in the messages, not in enum values."
+        },
+        {
+          "id": "B",
+          "text": "Enum lists longer than a few dozen values exceed the grammar complexity limits, so every request will fail with a schema-too-complex error."
+        },
+        {
+          "id": "C",
+          "text": "Structured outputs cannot be combined with HIPAA-eligible configurations at all, so the classification must move to plain text parsing."
+        },
+        {
+          "id": "D",
+          "text": "The schema needs a nullable patient field; with a required enum the model is forced to choose a name even when the sender is unknown."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Structured outputs are HIPAA eligible, but the docs say **PHI must not be included in JSON schema definitions**: schemas are compiled into grammars that are cached separately from message content (for up to 24 hours after last use) and do not get the same PHI protections. Patient names belong in message content; the schema should use a non-identifying field (for example a patient ID resolved server-side or a lookup tool).",
+      "whyWrong": {
+        "B": "Long enums add grammar cost, but the stated design flaw is where PHI is stored; a schema-complexity error is not the guaranteed outcome here.",
+        "C": "Structured outputs are HIPAA eligible; the restriction is on putting PHI in the schema, not on using the feature.",
+        "D": "Allowing an unknown sender is a sensible schema improvement, but it leaves every patient name in the cached schema, which is the actual violation."
+      },
+      "difficulty": 3,
+      "mindset": "Schemas are configuration, not content; keep regulated data out of them.",
+      "tags": [
+        "structured-outputs",
+        "phi",
+        "data-boundary"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+      ]
+    },
+    {
+      "id": "v-d2-n2-010",
+      "taskStatementId": "2.2",
+      "stem": "Requirements for a tutoring app built on the Messages API say: students can close the browser and **resume a conversation on any device for up to 30 days**, with the full prior exchange in context. A design draft proposes relying on prompt caching with the 1-hour TTL and a `conversation_id` field in each request. Which TWO decisions does the design actually need? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Rely on the 1-hour cache TTL to hold the conversation between visits, refreshing it with a ping request whenever a student is inactive for a while."
+        },
+        {
+          "id": "B",
+          "text": "Pass a stable conversation_id parameter on each Messages request so the API can find the prior turns and restore the exchange for that student."
+        },
+        {
+          "id": "C",
+          "text": "Persist each conversation's messages in application storage keyed by student and conversation, with a 30-day retention rule."
+        },
+        {
+          "id": "D",
+          "text": "On resume, rebuild the messages array from storage and send it with the new turn, trimming or summarizing old tool output if it grows too large."
+        },
+        {
+          "id": "E",
+          "text": "Store each transcript as a claude.ai Project document, since Projects already provide cross-device history for signed-in users."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "The Messages API is **stateless**, so the session requirement is the application's job: store each conversation keyed by user and conversation with the required retention, then rebuild and resend the history on resume. Prompt caching only discounts repeated prefixes; it never stores a conversation for you.",
+      "whyWrong": {
+        "A": "Caching is a cost and latency optimization over identical prefixes with short lifetimes; it is not storage, and a cache entry cannot be read back as history.",
+        "B": "The Messages API has no conversation_id parameter that restores turns; every request must carry the messages itself.",
+        "E": "claude.ai Projects are a separate surface; an API application cannot read or write them as its session store."
+      },
+      "difficulty": 2,
+      "mindset": "Statelessness means the app owns history: store it, rebuild it, resend it.",
+      "tags": [
+        "sessions",
+        "stateless-api",
+        "requirements"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/working-with-messages",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "v-d2-n2-011",
+      "taskStatementId": "2.2",
+      "stem": "The team wants identical behavior everywhere. A team uses Claude Code on laptops and in a GitHub Actions job (`claude -p`) for the same refactoring checks. On laptops the output follows the team's conventions; in CI it ignores half of them. Investigation shows those conventions live in each developer's `~/.claude/CLAUDE.md`, while the repository's CLAUDE.md holds only build commands.\n\nWhat is the right fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Pass the conventions to the CI job with --append-system-prompt on every run, so the job sees the same rules that each developer has locally."
+        },
+        {
+          "id": "B",
+          "text": "Move the shared conventions into the project CLAUDE.md (or .claude/rules) committed to the repository, which both laptops and CI load."
+        },
+        {
+          "id": "C",
+          "text": "Copy one developer's ~/.claude directory into the CI runner image so the job loads the same user-level memory that the laptops use."
+        },
+        {
+          "id": "D",
+          "text": "Run the CI job in interactive mode instead of -p, because headless runs skip memory files and only interactive sessions load CLAUDE.md."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "User memory (`~/.claude/CLAUDE.md`) is **personal and per machine**; a CI runner has none of it. Conventions that every run must follow belong in project memory committed to the repository (the project CLAUDE.md or path-scoped `.claude/rules/` files), which the laptops and the CI checkout both load.",
+      "whyWrong": {
+        "A": "A CLI flag can carry the text, but it duplicates the rules in workflow files, drifts from what developers use, and leaves the real source of truth on individual laptops.",
+        "C": "Baking one person's home directory into CI copies personal preferences and possibly credentials, and it drifts the moment anyone edits their own file.",
+        "D": "Headless runs load project memory too; the CI difference comes from where the rules live, not from the mode."
+      },
+      "difficulty": 2,
+      "mindset": "Shared behavior belongs in shared, committed configuration.",
+      "tags": [
+        "claude-md",
+        "ci",
+        "surfaces"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/memory",
+        "https://code.claude.com/docs/en/headless"
+      ]
+    }
+  ]
+}

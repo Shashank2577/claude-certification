@@ -23,6 +23,11 @@ export default async function MockAttemptPage({ params }: PageProps<"/mock/[atte
   const cert = getCert(attempt.certId);
   const qmap = getQuestionMap();
   const questions = attempt.state.questionIds.map((id) => qmap.get(id)).filter((q): q is NonNullable<typeof q> => !!q);
+  if (questions.length === 0) {
+    // Every question in this attempt has been retired from the bank: close it rather than show an empty exam.
+    await finalizeMock(user.id, attempt);
+    redirect(`/mock/${attempt.id}/results`);
+  }
   const publicQs: PublicQuestion[] = questions.map(toPublicQuestion);
 
   return (
@@ -30,7 +35,6 @@ export default async function MockAttemptPage({ params }: PageProps<"/mock/[atte
       attemptId={attempt.id}
       certName={cert?.name ?? "Mock exam"}
       questions={publicQs}
-      domainNames={Object.fromEntries((cert?.domains ?? []).map((d) => [d.id, d.name]))}
       initialState={attempt.state}
       endsAt={attempt.endsAt}
       serverNow={serverNow()}

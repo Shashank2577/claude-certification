@@ -1,0 +1,1232 @@
+{
+  "certId": "foundations",
+  "domainId": "d1-agentic",
+  "questions": [
+    {
+      "id": "f-d1-n1-001",
+      "taskStatementId": "1.1",
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools on the Claude Agent SDK that help engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate and automate repetitive tasks, using the built-in tools (Read, Write, Bash, Grep, Glob) and MCP servers.",
+      "stem": "One feature of the tool scaffolds a new microservice from the team template. The steps never vary: copy the template directory, replace the service name in five known files, run the formatter, then run the template's smoke test. No step depends on what an earlier step returned, except that the job stops if one fails. An engineer wants to build this as an open-ended agentic loop in which Claude decides which tool to call next. What is the BEST design?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Implement the four steps as a fixed sequence in code that stops on failure, and keep the model-driven loop for tasks whose next step depends on results."
+        },
+        {
+          "id": "B",
+          "text": "Use the agentic loop with a system prompt that lists the four steps in order, so Claude follows the sequence while still being able to adapt if something unusual comes up."
+        },
+        {
+          "id": "C",
+          "text": "Use the agentic loop but cap it at four iterations, one per step, so that it cannot wander into extra tool calls beyond the template's fixed list of steps."
+        },
+        {
+          "id": "D",
+          "text": "Let Claude choose every tool call, and add a PreToolUse hook that blocks any call that does not match the next expected step in the template sequence."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Task statement 1.1 contrasts **model-driven decision-making**, where Claude picks the next tool from what earlier results showed, with **pre-configured tool sequences**. Model-driven control earns its cost when the path depends on intermediate findings. Here the path is known in advance and identical every time, so a fixed sequence in code is cheaper, faster and fully predictable. The agentic loop stays the right choice for the product's exploratory features, such as explaining an unfamiliar module, where the next step depends on what was found.",
+      "whyWrong": {
+        "B": "Writing a fixed procedure into a prompt turns a deterministic job into a probabilistic one: Claude may skip, reorder or add steps, and every step costs a model call for no benefit.",
+        "C": "A cap doesn't make the loop follow the steps; it only stops it. An iteration cap as the main control is an anti-pattern, and this task needs no model decisions at all.",
+        "D": "This rebuilds the fixed sequence as a hook while still paying for a model call at every step. When code already knows every next step, code should simply run them."
+      },
+      "difficulty": 2,
+      "mindset": "Let the model choose the next step only when the next step depends on what it finds.",
+      "tags": [
+        "agentic-loop",
+        "model-driven-vs-fixed",
+        "workflows"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents",
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop"
+      ]
+    },
+    {
+      "id": "f-d1-n1-002",
+      "taskStatementId": "1.1",
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a support agent on the Claude Agent SDK that handles returns, billing disputes and account issues through custom MCP tools (get_customer, lookup_order, process_refund, escalate_to_human), aiming for 80%+ first-contact resolution while escalating when appropriate.",
+      "stem": "To make the agent \"more predictable\", a teammate replaced its tool-use loop with code that always runs the same sequence and asks Claude only to write the final reply:\n\n```python\ncustomer = get_customer(msg.email)\norder    = lookup_order(msg.order_id)\nif order.status == \"delivered\":\n    process_refund(order.id, order.total)\nreply = claude.write_reply(customer, order)\n```\n\nWhich problem is this design MOST likely to cause?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Tool results can no longer be appended to the conversation history, so the API rejects the write_reply request because tool_result blocks are missing."
+        },
+        {
+          "id": "B",
+          "text": "The conversation will end too early because stop_reason is never checked, which leaves customers with partly written replies on the longer cases."
+        },
+        {
+          "id": "C",
+          "text": "When a result calls for a different next step, such as a flagged account or another customer's order, nothing adapts, because Claude never picks the next action."
+        },
+        {
+          "id": "D",
+          "text": "Claude will call lookup_order before get_customer in some conversations, because the order of the calls in this code is only a suggestion that the model may ignore."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "This is a **pre-configured decision tree**. Claude no longer reasons about which tool to call next from what earlier tools returned; the code does, and it knows only one path. Support requests are high-ambiguity: get_customer might show a fraud flag, lookup_order might show a partial delivery or another customer's order, and the right next step changes. A model-driven loop handles those branches. Code-level gates should be kept for the rules that must always hold, such as verifying identity before a refund.",
+      "whyWrong": {
+        "A": "No tool_use blocks are produced, so there are no tool_result blocks to match. The code is valid API usage; the problem is what it cannot adapt to.",
+        "B": "There is no loop left to end early. Claude is called once to write the reply, so stop_reason handling is not where this design fails.",
+        "D": "In this design the code, not the model, sets the order of calls, so the order is fixed. The risk is rigidity, not reordering."
+      },
+      "difficulty": 2,
+      "mindset": "Fixed tool sequences break on the cases nobody anticipated; that is what a model-driven loop is for.",
+      "tags": [
+        "agentic-loop",
+        "model-driven-vs-fixed",
+        "decision-trees"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents",
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop"
+      ]
+    },
+    {
+      "id": "f-d1-n1-003",
+      "taskStatementId": "1.1",
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a support agent on the Claude Agent SDK that handles returns, billing disputes and account issues through custom MCP tools (get_customer, lookup_order, process_refund, escalate_to_human), aiming for 80%+ first-contact resolution while escalating when appropriate.",
+      "stem": "You are reviewing the support agent's hand-written loop before launch:\n\n```python\nfor turn in range(8):\n    resp = client.messages.create(model=MODEL, tools=TOOLS, messages=history)\n    history.append({\"role\": \"assistant\", \"content\": resp.content})\n    text = \"\".join(b.text for b in resp.content if b.type == \"text\")\n    if \"RESOLVED\" in text.upper():\n        break\n    if resp.stop_reason == \"tool_use\":\n        history.append({\"role\": \"user\", \"content\": run_tools(resp)})\n```\n\nWhich TWO problems should you flag? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "It ends the conversation when the reply text contains a keyword, so a turn such as \"once this is resolved I'll email you\" can stop the loop while tools are pending."
+        },
+        {
+          "id": "B",
+          "text": "It uses a fixed range of eight turns as the main way the loop ends, so long cases are cut off silently while short ones depend on the keyword check."
+        },
+        {
+          "id": "C",
+          "text": "It appends the assistant response to the history before running the tools, so Claude sees each of its own tool calls twice when the next request is sent to the API."
+        },
+        {
+          "id": "D",
+          "text": "It sends the tool results back in a user message instead of an assistant message, so Claude reads those results as if the customer had typed them in."
+        },
+        {
+          "id": "E",
+          "text": "It checks stop_reason after the keyword test instead of before it, and swapping the two checks is the only change needed for the loop to end correctly."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "Loop control should come from **stop_reason**: continue while it is \"tool_use\", stop on \"end_turn\". This loop instead parses natural-language text for a keyword, which fires on incidental wording and misses finished turns that don't use the word, and it relies on an arbitrary turn cap as its main stopping mechanism. Both are anti-patterns named in the guide. Appending the assistant turn and then a user message of tool_result blocks is the correct way to add tool results to the history.",
+      "whyWrong": {
+        "C": "Appending the assistant turn first is required: the tool_result blocks in the next user message must answer tool_use blocks in the preceding assistant message. Nothing is duplicated.",
+        "D": "Tool results belong in a user-role message as tool_result blocks matched by id. Claude tells them apart from customer text by their block type.",
+        "E": "Swapping the checks still leaves termination tied to a keyword and a turn cap. The fix is to stop on end_turn and continue only on tool_use."
+      },
+      "difficulty": 2,
+      "mindset": "Let stop_reason end the loop; keywords and turn counts are not completion signals.",
+      "tags": [
+        "agentic-loop",
+        "stop_reason",
+        "anti-patterns",
+        "multi-select"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "f-d1-n1-004",
+      "taskStatementId": "1.1",
+      "scenario": "Scenario: Multi-Agent Research System. A coordinator agent built on the Claude Agent SDK delegates to specialized subagents (web search, document analysis, synthesis, report generation) and produces comprehensive, cited research reports.",
+      "stem": "The web search subagent runs on a hand-written loop. To \"save the model effort\", the loop code inspects each web_search result itself: when a search returns zero hits, the code silently re-runs the same query up to three times and sends Claude a tool_result only once a non-empty response arrives. Traces show the subagent stalls on niche topics and never tries different wording. What is the BEST change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the retries but add a note to the system prompt saying that empty searches are retried automatically, so Claude can plan its next queries with that in mind."
+        },
+        {
+          "id": "B",
+          "text": "Return the empty result to Claude as the tool_result for that call, so it can see the query found nothing and decide to rephrase, broaden or try another source."
+        },
+        {
+          "id": "C",
+          "text": "Have the code rewrite the query on each retry by dropping its least common keyword, so later attempts are broader without needing any further model calls."
+        },
+        {
+          "id": "D",
+          "text": "Replace the empty result with a canned message listing five alternative queries built from a template, so Claude always gets a non-empty result to work from."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "In an agentic loop, tool results are appended to the conversation so the model can reason about its next action. An empty result is information: it tells Claude the query was too narrow or the topic needs a different source. Hiding it behind code-level retries of the same query takes that decision away from the model, so it cannot adapt. Return the real outcome (for example \"0 results for <query>\") and let Claude choose the next query.",
+      "whyWrong": {
+        "A": "Claude still never sees the empty outcomes, and repeating an identical query rarely changes the result. Describing hidden behaviour doesn't give the model the information it needs.",
+        "C": "This hard-codes one rewriting rule into the loop. Claude knows the research goal and is better placed to decide how to rephrase than a keyword-dropping heuristic.",
+        "D": "Template suggestions disguise what actually happened and nudge Claude toward generic queries. The model should see the real result."
+      },
+      "difficulty": 2,
+      "mindset": "Tool results, including empty ones, are what the model reasons from; don't filter them out of the loop.",
+      "tags": [
+        "agentic-loop",
+        "tool-results",
+        "conversation-history"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+        "https://www.anthropic.com/engineering/multi-agent-research-system"
+      ]
+    },
+    {
+      "id": "f-d1-n1-005",
+      "taskStatementId": "1.2",
+      "scenario": "Scenario: Multi-Agent Research System. A coordinator agent built on the Claude Agent SDK delegates to specialized subagents (web search, document analysis, synthesis, report generation) and produces comprehensive, cited research reports.",
+      "stem": "After the team taught the coordinator to answer simple lookups with a single search subagent, a new problem appeared. For the query \"Compare how the EU, US and China assign liability for harm caused by AI systems, citing the primary legal texts\", the coordinator sent one search subagent a generic task and returned a short overview with news-site citations only. What change to the coordinator is MOST appropriate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Route every query through all four subagents again, since skipping subagents is what made this report come back thin and poorly sourced."
+        },
+        {
+          "id": "B",
+          "text": "Raise the search subagent's turn limit and add \"be thorough\" to its task, so that one subagent can cover all three jurisdictions and their legal texts in more depth."
+        },
+        {
+          "id": "C",
+          "text": "Add a rule that any query longer than twenty words goes through the full pipeline, while shorter queries keep using the single-search path."
+        },
+        {
+          "id": "D",
+          "text": "Have the coordinator assess what the query needs (three jurisdictions, primary texts) and delegate accordingly, e.g. one search per jurisdiction plus document analysis."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The coordinator's job is to decide **which subagents to invoke based on what the query requires**, not to apply one path to everything. This query names three distinct jurisdictions and asks for primary legal texts, which calls for separate searches that can run in parallel and for the document analysis subagent to read the statutes. Simple lookups still take the short path. Effort should scale with complexity in both directions.",
+      "whyWrong": {
+        "A": "Going back to the full pipeline for everything brings back the cost and latency problem on simple lookups. The fix is better selection, not no selection.",
+        "B": "One subagent with a vague task tends to stay shallow, and it can't read primary texts the way the document analysis subagent can. More turns don't supply the missing decomposition.",
+        "C": "Query length is a poor proxy for complexity: a short question can be broad and a long one narrow. The coordinator should reason about what the query needs."
+      },
+      "difficulty": 2,
+      "mindset": "Scale delegation to what the query actually requires, in both directions.",
+      "tags": [
+        "coordinator",
+        "dynamic-delegation",
+        "query-complexity"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/multi-agent-research-system",
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-006",
+      "taskStatementId": "1.2",
+      "scenario": "Scenario: Multi-Agent Research System. A coordinator agent built on the Claude Agent SDK delegates to specialized subagents (web search, document analysis, synthesis, report generation) and produces comprehensive, cited research reports.",
+      "stem": "Four search subagents ran in parallel on distinct subtopics. Their results overlap where subtopics meet, several findings cite the same source, and two subagents report different figures for the same statistic (one from a 2023 government survey, one from a 2025 industry report). Which TWO should the coordinator do when aggregating these results before synthesis? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Average the two conflicting figures and pass synthesis a single value, so the final report doesn't confuse readers with competing numbers."
+        },
+        {
+          "id": "B",
+          "text": "Merge findings that cite the same source into one record that keeps the supporting excerpt from each subagent, so synthesis doesn't count it twice."
+        },
+        {
+          "id": "C",
+          "text": "Keep both conflicting figures, each with its source and date, and flag the conflict for synthesis to report instead of quietly choosing one."
+        },
+        {
+          "id": "D",
+          "text": "Forward all four raw subagent outputs unchanged, so that synthesis sees exactly what each subagent found and can do its own deduplication."
+        },
+        {
+          "id": "E",
+          "text": "Ask the subagent that returned the most sources to decide which figure is correct, and drop the other figure before synthesis begins."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "**Result aggregation** is one of the coordinator's core jobs in hub-and-spoke designs. Deduplicating findings that share a source keeps synthesis from overweighting one source, and preserving conflicting values with their attribution lets the report explain the disagreement (different years, different methods) rather than hiding it. The coordinator controls what information reaches synthesis, so it should hand over a clean, attributed set.",
+      "whyWrong": {
+        "A": "Averaging two figures from different years and methods produces a number neither source supports, and it erases the provenance readers need.",
+        "D": "Raw outputs crowd synthesis's context with duplicates and push routine cleanup onto it; aggregation is the coordinator's job.",
+        "E": "Source count doesn't make a subagent an authority on a conflict, and silently dropping a figure loses information the report should show."
+      },
+      "difficulty": 2,
+      "mindset": "Aggregate like an editor: merge what's duplicated, keep and label what conflicts.",
+      "tags": [
+        "coordinator",
+        "result-aggregation",
+        "provenance",
+        "multi-select"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/multi-agent-research-system"
+      ]
+    },
+    {
+      "id": "f-d1-n1-007",
+      "taskStatementId": "1.2",
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools on the Claude Agent SDK that help engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate and automate repetitive tasks, using the built-in tools (Read, Write, Bash, Grep, Glob) and MCP servers.",
+      "stem": "A refactoring assistant uses three subagents (explorer, change-writer, test-runner). To avoid \"coordinator overhead\", they coordinate through a shared notes.md file: each subagent reads the others' notes and acts on them directly. After a bad change shipped, nobody could tell which agent had decided to remove a function, and one agent had overwritten another's notes. What is the BEST fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Have each subagent return its results to the coordinator, which records them and passes only the relevant parts to the next subagent in its delegation."
+        },
+        {
+          "id": "B",
+          "text": "Keep the shared file but add a timestamp and agent name to every entry, and give each subagent a lock so that only one of them can write to it at a time."
+        },
+        {
+          "id": "C",
+          "text": "Give each subagent its own notes file and let every subagent read all three files, so that no agent can overwrite another agent's notes by mistake again."
+        },
+        {
+          "id": "D",
+          "text": "Have the test-runner subagent review the shared notes file at the end of every run and flag any decision recorded there that it disagrees with."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Routing all subagent communication **through the coordinator** gives one place to observe every hand-off, apply consistent error handling and decide what information each subagent receives. A shared scratch file that agents read and act on directly is uncontrolled peer-to-peer communication: there is no record of who decided what, and writes can collide. With the coordinator as the hub, each delegation and result is recorded, and the next subagent gets exactly the context it needs.",
+      "whyWrong": {
+        "B": "Timestamps and locks fix the overwrite but not the control problem: agents still act on each other's notes with nobody deciding what flows where or handling errors centrally.",
+        "C": "Separate files stop overwrites, but agents still steer each other without a coordinator, so decisions stay hard to trace and inconsistent.",
+        "D": "A reviewer after the fact adds cost and is itself probabilistic. It doesn't give the system a controlled, observable flow of information."
+      },
+      "difficulty": 2,
+      "mindset": "Hub-and-spoke: every hand-off goes through the coordinator, where it can be seen and controlled.",
+      "tags": [
+        "hub-and-spoke",
+        "coordinator",
+        "observability"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/multi-agent-research-system",
+        "https://code.claude.com/docs/en/agent-sdk/subagents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-008",
+      "taskStatementId": "1.3",
+      "scenario": "Scenario: Code Generation with Claude Code. Your team uses Claude Code for code generation, refactoring, debugging and documentation, with custom slash commands, CLAUDE.md configuration, and a choice between plan mode and direct execution.",
+      "stem": "A developer asks Claude Code to find every use of a deprecated payment client across four independent services in a monorepo and report what each call site needs. Claude reads all four services in the main conversation; the context fills with file contents and later answers become vaguer. The developer wants faster and cleaner results. What should Claude do instead?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Read the four services one at a time in the main conversation and run /compact after each one, so the context is summarized before the next service is read."
+        },
+        {
+          "id": "B",
+          "text": "Spawn one subagent that searches the four services in turn and returns a single combined report, so the main conversation receives only the final summary."
+        },
+        {
+          "id": "C",
+          "text": "Delegate each service to its own subagent, issuing all four Task calls in one response so they run in parallel, each returning a concise list of call sites."
+        },
+        {
+          "id": "D",
+          "text": "Spawn one subagent per service across four separate turns, waiting for each to return before starting the next, so later ones can build on earlier results."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The four services are independent, so they can be explored **in parallel**. Each subagent works in its own context and returns only a concise result, which keeps the main conversation clean. Emitting all the Task calls **in a single response** is what lets them run at the same time; spawning them across separate turns serialises the work. (The guide calls the subagent tool \"Task\"; current Claude Code docs call it the Agent tool.)",
+      "whyWrong": {
+        "A": "Compaction loses detail and the work stays sequential in one context. Subagents isolate the exploration and can run concurrently.",
+        "B": "One subagent keeps the main context clean but still works through the services one after another, so it is no faster.",
+        "D": "Separate turns make the subagents run one after another. The services are independent, so there is nothing for later subagents to build on."
+      },
+      "difficulty": 2,
+      "mindset": "Independent exploration: one subagent per slice, all spawned in the same response.",
+      "tags": [
+        "subagents",
+        "parallel-task-calls",
+        "context-isolation",
+        "claude-code"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/sub-agents",
+        "https://code.claude.com/docs/en/agent-sdk/subagents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-009",
+      "taskStatementId": "1.3",
+      "scenario": "Scenario: Code Generation with Claude Code. Your team uses Claude Code for code generation, refactoring, debugging and documentation, with custom slash commands, CLAUDE.md configuration, and a choice between plan mode and direct execution.",
+      "stem": "Over an hour, a Claude Code session has built a detailed analysis of a payments module: its call graph, invariants and risky paths. The developer now wants to prototype two different designs for its retry logic (a queue-based retry and an idempotency-key approach) and compare them, with each design starting from that analysis. A teammate suggests spawning two subagents, one per design. What is the BEST approach?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Spawn two standard subagents with the tasks \"prototype the queue design\" and \"prototype the idempotency design\", since each inherits the analysis from the main session."
+        },
+        {
+          "id": "B",
+          "text": "Fork the session twice from the point where the analysis is complete, one fork per design, so both branches start from the shared analysis and develop independently."
+        },
+        {
+          "id": "C",
+          "text": "Continue in the same session: prototype the queue design first, then ask Claude to forget that attempt and prototype the idempotency design on the same history."
+        },
+        {
+          "id": "D",
+          "text": "Start two brand-new sessions and have each one redo the analysis of the payments module before prototyping its design, so that neither depends on the old session."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "**Fork-based session management** exists for this: exploring divergent approaches from a shared analysis baseline. Each fork starts with a copy of the conversation so far, including the analysis, and then diverges without affecting the other. A standard subagent starts with a fresh context and receives only its task prompt, so the hour of analysis would have to be re-supplied or redone. Forks branch the conversation, not the files on disk, so keep each prototype on its own git branch or worktree.",
+      "whyWrong": {
+        "A": "Standard subagents don't inherit the parent conversation; they would start without the analysis and only see their short task prompt.",
+        "C": "The second design would be shaped by the first attempt still in the history. Asking Claude to \"forget\" doesn't remove context.",
+        "D": "Redoing an hour of analysis twice wastes time and may produce two slightly different baselines, which makes the comparison less fair."
+      },
+      "difficulty": 2,
+      "mindset": "Divergent approaches from one baseline: fork the session; subagents start from scratch.",
+      "tags": [
+        "fork-session",
+        "subagents",
+        "context-isolation",
+        "claude-code"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/sessions",
+        "https://code.claude.com/docs/en/sub-agents",
+        "https://code.claude.com/docs/en/common-workflows"
+      ]
+    },
+    {
+      "id": "f-d1-n1-010",
+      "taskStatementId": "1.3",
+      "scenario": "Scenario: Multi-Agent Research System. A coordinator agent built on the Claude Agent SDK delegates to specialized subagents (web search, document analysis, synthesis, report generation) and produces comprehensive, cited research reports.",
+      "stem": "The coordinator currently passes findings to the synthesis subagent as one prose block:\n\n```text\nFindings: A 2024 WHO report says 1.3bn adults are insufficiently active\n(who.int/...), while a 2023 Lancet study puts it nearer 1.8bn; the OECD\nbrief (p.14) adds that ...\n```\n\nSynthesis drafts often attach the wrong source to a figure or drop page numbers. Which TWO changes to the hand-off BEST preserve attribution? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Pass each finding as a structured record with the claim in one field and its source URL, document title, page and date in separate metadata fields."
+        },
+        {
+          "id": "B",
+          "text": "Ask the synthesis subagent in its system prompt to take extra care to match each figure to the right source as it reads the prose findings block."
+        },
+        {
+          "id": "C",
+          "text": "Shorten the hand-off by removing the source URLs and keeping only author and year, so the prose block is easier for the synthesis subagent to read."
+        },
+        {
+          "id": "D",
+          "text": "Have the synthesis subagent re-run the web searches itself, so that it collects its own sources rather than relying on the findings passed to it."
+        },
+        {
+          "id": "E",
+          "text": "Give each record a stable ID and have synthesis cite records by ID, so every claim in the report maps back to the exact source metadata."
+        }
+      ],
+      "correct": [
+        "A",
+        "E"
+      ],
+      "explanation": "When context passes between agents, **keep content and metadata apart**. Separate fields for the claim and its URL, document, page and date mean attribution can't be lost or swapped while the text is paraphrased. Stable record IDs let synthesis cite precisely and let code check or expand each citation afterwards. A prose hand-off mixes the two, and the model has to untangle which figure came from where.",
+      "whyWrong": {
+        "B": "A caution in the prompt doesn't change the input's structure, so untangling sources from prose stays error-prone.",
+        "C": "Dropping URLs removes metadata the report needs, so attribution gets worse, not better.",
+        "D": "This duplicates the search subagent's work, adds cost and latency, and doesn't fix how findings are handed over."
+      },
+      "difficulty": 2,
+      "mindset": "Pass findings as data with metadata fields, not as prose.",
+      "tags": [
+        "context-passing",
+        "structured-handoff",
+        "attribution",
+        "multi-select"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/multi-agent-research-system",
+        "https://code.claude.com/docs/en/agent-sdk/subagents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-011",
+      "taskStatementId": "1.3",
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools on the Claude Agent SDK that help engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate and automate repetitive tasks, using the built-in tools (Read, Write, Bash, Grep, Glob) and MCP servers.",
+      "stem": "An engineer created a \"module-explainer\" subagent whose AgentDefinition prompt reads: \"You explain the src/billing module. Start with invoice.py, then ledger.py ...\". It works well for billing, but when the main agent delegates an explanation of src/auth, the subagent still talks about billing. What is the BEST fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Create a separate AgentDefinition for every module in the repository, each with its own file list, and let the main agent pick one from the descriptions."
+        },
+        {
+          "id": "B",
+          "text": "Remove the prompt field from the definition entirely, and have the main agent send the role, the rules and the module details in every Task call instead."
+        },
+        {
+          "id": "C",
+          "text": "Move the billing instructions into the main agent's system prompt instead, since subagents read their parent's system prompt before they read their own definition."
+        },
+        {
+          "id": "D",
+          "text": "Keep the stable role and rules (how to explain a module, the output format) in the definition's prompt, and pass the module and its files in each Task prompt."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The AgentDefinition's prompt becomes the subagent's **system prompt**: the place for its lasting role, expertise, constraints and output format. The details of a particular job belong in the prompt the parent writes when it invokes the subagent through the Task tool, because the subagent doesn't see the parent's conversation. Hard-coding one module into the definition turns a reusable specialist into a single-use one.",
+      "whyWrong": {
+        "A": "One definition per module multiplies configuration and makes routing harder. The module is a task parameter, not a subagent type.",
+        "B": "This works but loses the reusable role and pushes boilerplate into every delegation, so consistency depends on the main agent rewriting it correctly each time.",
+        "C": "Subagents don't inherit the parent's system prompt or conversation, so the billing text wouldn't reach them, and the module to explain still wouldn't be passed."
+      },
+      "difficulty": 2,
+      "mindset": "Definition prompt = who the subagent is; Task prompt = what to do this time.",
+      "tags": [
+        "agentdefinition",
+        "system-prompt",
+        "context-passing"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/subagents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-012",
+      "taskStatementId": "1.4",
+      "scenario": "Scenario: Structured Data Extraction. You are building a system that uses Claude to extract information from unstructured documents, validate the output against JSON schemas and feed downstream systems, handling edge cases gracefully.",
+      "stem": "The extraction agent processes a batch of invoices in one session. Its post_record tool writes to the ERP, and policy says a record may be posted only after validate_record has passed for that document. A programmatic gate sets a session flag validated=true whenever any validation passes. The log shows:\n\n```text\nvalidate_record(doc_id=\"INV-117\") -> {\"valid\": true}\nvalidate_record(doc_id=\"INV-118\") -> {\"valid\": false, \"errors\": [\"total mismatch\"]}\npost_record(doc_id=\"INV-118\")     -> allowed by gate\n```\n\nWhat is the BEST fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Reset the validated flag to false after every post_record call, so that each post needs a fresh validation to have happened somewhere in the session first."
+        },
+        {
+          "id": "B",
+          "text": "Record in code which document IDs passed validation, and let the gate allow post_record only for a document ID that has its own passing result."
+        },
+        {
+          "id": "C",
+          "text": "Add a system-prompt rule that the agent must validate each document immediately before posting it, with an example that shows the correct order of calls."
+        },
+        {
+          "id": "D",
+          "text": "Re-run validate_record from a PostToolUse hook on post_record, and delete the ERP record afterwards if that second validation does not pass."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "A **prerequisite gate** must check the prerequisite for the thing being acted on. A session-wide flag proves that some validation passed, not that this document passed. Keying the recorded result by document ID makes the gate deterministic for each record. The recorded result comes from the validation tool's real return value, captured by code, not from anything the model claims.",
+      "whyWrong": {
+        "A": "After a reset, validating any valid document would still unlock posting a different one. The flag is still not tied to the document being posted.",
+        "C": "The intended order is already clear; prompt instructions keep a non-zero failure rate, which is why a gate exists in the first place.",
+        "D": "PostToolUse runs after the record reached the ERP, where downstream systems may already have consumed it. Block before writing, not after."
+      },
+      "difficulty": 2,
+      "mindset": "A gate should check the prerequisite for this specific item, not that it happened once somewhere.",
+      "tags": [
+        "prerequisite-gate",
+        "enforcement",
+        "extraction"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks",
+        "https://code.claude.com/docs/en/agent-sdk/permissions"
+      ]
+    },
+    {
+      "id": "f-d1-n1-013",
+      "taskStatementId": "1.4",
+      "scenario": "Scenario: Structured Data Extraction. You are building a system that uses Claude to extract information from unstructured documents, validate the output against JSON schemas and feed downstream systems, handling edge cases gracefully.",
+      "stem": "When the extraction agent can't settle a field (for example, a contract shows two different end dates), it escalates to a human review queue. Reviewers work in a separate tool, never see the agent's conversation, and currently receive only \"Needs review: contract_0441\". Which TWO additions to the escalation payload would MOST help reviewers resolve cases quickly? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "A link to the complete agent transcript, so that reviewers can read every step the agent took before it decided to escalate this document."
+        },
+        {
+          "id": "B",
+          "text": "A confidence score from 1 to 10 that the model reports for the document as a whole, so reviewers can sort the queue by how unsure it was."
+        },
+        {
+          "id": "C",
+          "text": "The field in question, each candidate value with its page and quoted text, and why the agent could not choose between them."
+        },
+        {
+          "id": "D",
+          "text": "What the agent already checked (for example, amendment clauses and signature dates) and its recommended value with a short reason."
+        },
+        {
+          "id": "E",
+          "text": "The full extracted JSON for the document, so that reviewers can see every field together and re-check any of the values they choose."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "A **structured handoff** gives the human what they need to act without the transcript: the specific issue, the evidence with exact locations, what was already investigated, and a recommended action. This is the guide's support handoff (customer ID, root cause, refund amount, recommended action) applied to extraction. Reviewers can then decide in seconds instead of re-reading the document.",
+      "whyWrong": {
+        "A": "Reviewers would have to read a long transcript to find the issue; a handoff should distil it. They also work in a separate tool, not the agent's.",
+        "B": "Self-reported confidence is poorly calibrated and says nothing about which field is in doubt or why.",
+        "E": "The full JSON buries the one contested field among many settled ones and lacks the evidence and reasoning needed to decide."
+      },
+      "difficulty": 1,
+      "mindset": "Hand off the decision, not the transcript: issue, evidence, what was tried, recommendation.",
+      "tags": [
+        "structured-handoff",
+        "human-review",
+        "escalation",
+        "multi-select"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-014",
+      "taskStatementId": "1.4",
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a support agent on the Claude Agent SDK that handles returns, billing disputes and account issues through custom MCP tools (get_customer, lookup_order, process_refund, escalate_to_human), aiming for 80%+ first-contact resolution while escalating when appropriate.",
+      "stem": "Product wants the agent to offer store credit before issuing a cash refund, because many customers accept it. Some customers aren't eligible for credit, and in some regions consumer law requires a refund to the original payment method on request. An engineer proposes a gate that blocks process_refund until offer_store_credit has been called. What is the BEST approach?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Put the preference, its eligibility and legal exceptions, and a few examples in the system prompt; it's a judgement call where a gate would force wrong steps."
+        },
+        {
+          "id": "B",
+          "text": "Build the gate as proposed, because any rule about the order of tool calls is more reliable when it is enforced in code than when it is left to the model to follow."
+        },
+        {
+          "id": "C",
+          "text": "Build the gate, but let the agent bypass it by passing override=true to process_refund whenever it decides that the store-credit offer does not apply."
+        },
+        {
+          "id": "D",
+          "text": "Remove process_refund from the agent's tools and let only human staff issue cash refunds, so the agent can do nothing except offer store credit."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Programmatic gates are for rules that **must always hold**, such as identity verification before money moves. This ordering is a business preference with legitimate exceptions that depend on the customer and the region, which is the kind of judgement the model handles well with clear guidance. A gate would make the agent offer credit to ineligible customers or delay legally required refunds. Use prompt guidance here and keep code-level enforcement for the hard rules.",
+      "whyWrong": {
+        "B": "Not every ordering is a compliance rule. Forcing a step that is sometimes wrong trades a soft preference for real harm, such as breaching a legal refund right.",
+        "C": "A model-controlled override makes the gate probabilistic again while adding complexity; it is a prompt rule in disguise.",
+        "D": "This sacrifices first-contact resolution for legitimate refunds to enforce a preference, and pushes routine work to humans."
+      },
+      "difficulty": 2,
+      "mindset": "Gate the rules that must always hold; guide the ones that need judgement.",
+      "tags": [
+        "enforcement",
+        "prompt-vs-code",
+        "workflow-ordering"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents",
+        "https://code.claude.com/docs/en/agent-sdk/permissions"
+      ]
+    },
+    {
+      "id": "f-d1-n1-015",
+      "taskStatementId": "1.4",
+      "scenario": "Scenario: Claude Code for Continuous Integration. You are integrating Claude Code into a CI/CD pipeline that runs automated code reviews, generates test cases and posts feedback on pull requests, and the feedback must be actionable with few false positives.",
+      "stem": "In CI, Claude Code writes a database migration for a PR and may apply it to an ephemeral test database to run integration tests. Policy: it must never apply a migration until a dry run of that migration has succeeded. A pipeline step after the Claude run checks the dry-run log. Last week Claude applied a migration whose dry run had failed, and the post-run step only reported it afterwards. What is the BEST fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Make the post-run pipeline check stricter, so it fails the build whenever the dry-run log shows an error and posts a PR comment explaining why it failed."
+        },
+        {
+          "id": "B",
+          "text": "Add a clear rule and an example to the CI prompt stating that a successful dry run is required before any apply command, and that skipping it fails the job."
+        },
+        {
+          "id": "C",
+          "text": "Add a PreToolUse hook in the run that records dry-run results and blocks the apply command until a passing dry run exists for that migration."
+        },
+        {
+          "id": "D",
+          "text": "Run Claude Code with a stricter permission mode in CI, so that each apply command waits for a person to approve it before it runs during the job."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Where the gate sits matters. A pipeline step after the run is the right control when the risky action happens after Claude finishes. Here the apply happens **inside** the session, as one of Claude's own tool calls, so an after-the-fact check can only report the damage. A hook inside the run intercepts the apply call itself and allows it only once code has recorded a passing dry run for that migration.",
+      "whyWrong": {
+        "A": "A stricter check after the run still sees the failure only after the migration was applied. It detects; it doesn't prevent.",
+        "B": "Prompt instructions keep a non-zero failure rate, and last week's incident shows it.",
+        "D": "Headless CI has nobody to answer approval prompts, so this stalls or fails the job, and it doesn't express the dry-run condition anyway."
+      },
+      "difficulty": 3,
+      "mindset": "Put the gate where the action happens: inside the agent run if the agent takes the action.",
+      "tags": [
+        "prerequisite-gate",
+        "ci-cd",
+        "pretooluse"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/headless"
+      ]
+    },
+    {
+      "id": "f-d1-n1-016",
+      "taskStatementId": "1.5",
+      "scenario": "Scenario: Structured Data Extraction. You are building a system that uses Claude to extract information from unstructured documents, validate the output against JSON schemas and feed downstream systems, handling edge cases gracefully.",
+      "stem": "The extraction agent pulls data from three MCP tools and then checks, among other things, that each invoice's due date falls after its issue date:\n\n```text\nocr_extract   -> {\"issue_date\": \"03/04/2026\", \"total\": \"1.234,50\"}  # EU vendor PDFs\nerp_lookup    -> {\"due_date\": \"2026-04-30\", \"total\": 123450}        # cents\nvendor_portal -> {\"due_date\": 1777507200, \"total\": \"1234.50\"}        # Unix seconds\n```\n\nClaude sometimes misreads which format a value is in and flags valid invoices. What is the MOST reliable fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Describe each tool's date and amount formats in the system prompt, with a worked conversion example for each one, so that Claude interprets them correctly."
+        },
+        {
+          "id": "B",
+          "text": "Leave the tool results as they are and convert every date and amount into one format in the final JSON output, after Claude has finished its checks."
+        },
+        {
+          "id": "C",
+          "text": "Ask each of the three tool-owning teams to change their APIs to ISO 8601 dates and decimal amounts, and wait for those releases before changing anything."
+        },
+        {
+          "id": "D",
+          "text": "Add a PostToolUse hook that converts each tool's dates to ISO 8601 and amounts to decimals, using the known per-tool formats, before Claude reads them."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "**PostToolUse hooks** can transform tool results before the model processes them. Code knows each tool's format (EU day/month dates, cents, Unix seconds), so it can normalise deterministically, which removes the ambiguity the model must otherwise resolve on every call. Converting only the final output is too late, because Claude's date and total checks already ran on the raw values.",
+      "whyWrong": {
+        "A": "Prompt guidance helps but stays probabilistic, and \"03/04/2026\" is ambiguous on its face. Code that knows the source can resolve it every time.",
+        "B": "The checks happen during Claude's reasoning, on the raw values, so normalising afterwards doesn't stop the false flags.",
+        "C": "Fixing it at the source may be a good long-term goal, but it blocks the fix on other teams; a hook gives the same consistency now."
+      },
+      "difficulty": 2,
+      "mindset": "Normalise heterogeneous tool data in code before the model reasons over it.",
+      "tags": [
+        "posttooluse",
+        "data-normalization",
+        "extraction"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks",
+        "https://code.claude.com/docs/en/hooks"
+      ]
+    },
+    {
+      "id": "f-d1-n1-017",
+      "taskStatementId": "1.5",
+      "scenario": "Scenario: Structured Data Extraction. You are building a system that uses Claude to extract information from unstructured documents, validate the output against JSON schemas and feed downstream systems, handling edge cases gracefully.",
+      "stem": "The extraction agent enriches employer names on scanned HR forms by calling lookup_company, an external MCP service. Policy says Social Security numbers from the forms must never be sent to any external service. The system prompt says so clearly, but an audit found SSNs in about 0.5% of lookup_company calls, usually pasted into its free-text context argument. What is the BEST control?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Strengthen the system prompt with a bold warning and three examples of correct lookup_company calls that leave SSNs out of every argument."
+        },
+        {
+          "id": "B",
+          "text": "Add a PreToolUse hook on lookup_company that scans its arguments for SSN patterns and blocks the call with a reason, so Claude retries without them."
+        },
+        {
+          "id": "C",
+          "text": "Add a PostToolUse hook on lookup_company that deletes any SSN from the logged request once the external service has responded to the call."
+        },
+        {
+          "id": "D",
+          "text": "Remove the free-text context argument from the lookup_company schema, so that the only argument left for the agent to fill is the employer name it extracted."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "A rule that must always hold on **outgoing calls** belongs in an interception hook. PreToolUse sees the arguments before the call leaves your system, so a deterministic pattern check can block every violating call and tell Claude why, letting it retry with a clean request. Prompt instructions are already failing at 0.5%, which is unacceptable for regulated identifiers.",
+      "whyWrong": {
+        "A": "More emphasis may lower the rate but can't make it zero; the audit already shows the prompt-based approach leaks.",
+        "C": "By the time PostToolUse runs, the SSN has already been sent to the external service. Redacting a local log doesn't undo that.",
+        "D": "A narrower schema helps, but any remaining string argument can still carry an SSN; only a check on every outgoing call guarantees the policy."
+      },
+      "difficulty": 2,
+      "mindset": "Guarantees on what leaves the system belong in a hook before the call, not in the prompt.",
+      "tags": [
+        "pretooluse",
+        "compliance",
+        "data-protection"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks",
+        "https://code.claude.com/docs/en/agent-sdk/permissions"
+      ]
+    },
+    {
+      "id": "f-d1-n1-018",
+      "taskStatementId": "1.5",
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a support agent on the Claude Agent SDK that handles returns, billing disputes and account issues through custom MCP tools (get_customer, lookup_order, process_refund, escalate_to_human), aiming for 80%+ first-contact resolution while escalating when appropriate.",
+      "stem": "A PreToolUse hook denies any process_refund call over $500 and tells Claude to escalate. Audit logs now show a few cases where Claude, after being blocked on a $640 refund, issued two refunds of $320 for the same order. Which TWO changes BEST close this gap? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a system-prompt rule that refunds must never be split into smaller amounts to get around the limit, with an example of the correct escalation."
+        },
+        {
+          "id": "B",
+          "text": "Have the hook total the refunds already issued for that order, from data that code recorded, and deny any call that would take the total over $500."
+        },
+        {
+          "id": "C",
+          "text": "Lower the per-call limit in the hook to $250, so that splitting a large refund needs so many calls that Claude is likely to escalate first."
+        },
+        {
+          "id": "D",
+          "text": "Make the denial reason tell Claude to call escalate_to_human with the order and the full requested amount, not just that the call was blocked."
+        },
+        {
+          "id": "E",
+          "text": "Add a PostToolUse hook that reverses the second refund whenever two refunds for the same order are issued in a single conversation."
+        }
+      ],
+      "correct": [
+        "B",
+        "D"
+      ],
+      "explanation": "The business rule is about how much money goes out for an order, not the size of one call. A hook that checks each call on its own can be satisfied while the rule is broken. Computing the running total from code-recorded refund results makes the check match the real policy. Pairing the block with a clear **redirect to escalation** gives Claude the right alternative workflow, so it has no reason to improvise.",
+      "whyWrong": {
+        "A": "The prompt rule helps but is probabilistic; the gap exists because the deterministic check tests the wrong quantity.",
+        "C": "A lower per-call limit still allows splitting, just into more pieces, and it blocks legitimate refunds between $250 and $500.",
+        "E": "Reversing after the fact means money moved against policy first. Block the call before it executes."
+      },
+      "difficulty": 3,
+      "mindset": "Make the hook check the quantity the policy is about, and redirect cleanly when it blocks.",
+      "tags": [
+        "pretooluse",
+        "compliance",
+        "escalation",
+        "multi-select"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks",
+        "https://code.claude.com/docs/en/agent-sdk/permissions"
+      ]
+    },
+    {
+      "id": "f-d1-n1-019",
+      "taskStatementId": "1.5",
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools on the Claude Agent SDK that help engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate and automate repetitive tasks, using the built-in tools (Read, Write, Bash, Grep, Glob) and MCP servers.",
+      "stem": "The productivity agent runs tests across a polyglot monorepo. Jest prints JSON, pytest prints its own text summary, and go test prints line-based output. Asked \"which tests broke after my change?\", the agent sometimes misses failures in one format and reports passing suites as failing in another. What is the BEST improvement?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a PostToolUse hook on Bash that turns each test runner's output into one structure (suite, test, status, error, file:line) before Claude reads it."
+        },
+        {
+          "id": "B",
+          "text": "Add a section to the system prompt that explains how to read Jest, pytest and go test output, with an annotated sample failure taken from each of the three runners."
+        },
+        {
+          "id": "C",
+          "text": "Tell the agent to always re-run each failing test on its own to confirm the failure, so that any misread result is caught by the second run of it."
+        },
+        {
+          "id": "D",
+          "text": "Have the agent write each runner's raw output to a log file, then use Grep on those log files for the word FAIL to find exactly which tests broke."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "This is heterogeneous data from different sources, the case **PostToolUse normalisation** is for. Code can parse each runner's known format deterministically and hand Claude one consistent structure, so its reasoning about what broke starts from clean data. It also keeps long raw logs out of the context.",
+      "whyWrong": {
+        "B": "Prompt guidance helps but leaves Claude parsing three formats on every run, and that is where the errors come from.",
+        "C": "Re-running doubles test time and still relies on reading the same mixed formats correctly.",
+        "D": "Searching for one word misses runners that report failures differently (\"--- FAIL\", \"FAILED\", JSON status fields) and loses the error details."
+      },
+      "difficulty": 2,
+      "mindset": "When sources disagree on format, normalise in a hook so the model sees one shape.",
+      "tags": [
+        "posttooluse",
+        "data-normalization",
+        "developer-tools"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "f-d1-n1-020",
+      "taskStatementId": "1.6",
+      "scenario": "Scenario: Code Generation with Claude Code. Your team uses Claude Code for code generation, refactoring, debugging and documentation, with custom slash commands, CLAUDE.md configuration, and a choice between plan mode and direct execution.",
+      "stem": "Claude Code is adding tests to a legacy shipping service. It first mapped the structure and wrote this plan:\n\n```text\n1. rate_calculator.py   high risk, no tests   <- in progress\n2. label_service.py     high risk\n3. address_utils.py     medium\n4. tracking_sync.py     low\n```\n\nWhile testing rate_calculator.py, it finds that most functions read a module-level CARRIER_CONFIG loaded from a live API at import time, so tests can't run in isolation. label_service.py does the same. What should happen next?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Mock the live API separately inside every test file for rate_calculator.py, then carry on through the plan in its original order so the agreed priorities are kept."
+        },
+        {
+          "id": "B",
+          "text": "Abandon the plan, re-map the whole codebase from scratch and write a new plan, because the first mapping clearly missed something important about the code."
+        },
+        {
+          "id": "C",
+          "text": "Update the plan: add an early step to put CARRIER_CONFIG behind an injectable seam, mark both modules as depending on it, then continue by priority."
+        },
+        {
+          "id": "D",
+          "text": "Skip rate_calculator.py and label_service.py for now and move on to address_utils.py and tracking_sync.py, which are easier to test as they stand."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "For open-ended work such as adding tests to a legacy codebase, the plan should **adapt as dependencies are discovered**. The new finding is a shared dependency that blocks the two highest-priority modules, so the right response is to add a subtask that removes the blocker and re-order around it, not to ignore it, restart, or drop the high-risk modules. The original mapping is still valid; it has gained a dependency.",
+      "whyWrong": {
+        "A": "Mocking per file repeats the same workaround across many tests and leaves the blocker in place for label_service.py. The plan should absorb the discovery.",
+        "B": "The existing map is mostly right. Re-mapping everything wastes the work done and isn't needed to add one dependency.",
+        "D": "This trades the highest-impact areas for easy coverage, which inverts the prioritisation the plan was built on."
+      },
+      "difficulty": 2,
+      "mindset": "An adaptive plan changes when the code reveals a dependency; it isn't thrown away or ignored.",
+      "tags": [
+        "task-decomposition",
+        "adaptive-planning",
+        "legacy-code",
+        "claude-code"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/common-workflows",
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-021",
+      "taskStatementId": "1.6",
+      "scenario": "Scenario: Claude Code for Continuous Integration. You are integrating Claude Code into a CI/CD pipeline that runs automated code reviews, generates test cases and posts feedback on pull requests, and the feedback must be actionable with few false positives.",
+      "stem": "Your CI review runs a per-file pass on each changed file, then a separate cross-file integration pass. A teammate asks what the integration pass is for. In a recent PR, which TWO findings could ONLY be caught reliably by the cross-file pass? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "billing/api.py renames get_invoice() to fetch_invoice(), while reports/export.py, also changed in this PR, still calls get_invoice()."
+        },
+        {
+          "id": "B",
+          "text": "auth/session.py builds a SQL query by concatenating the user-supplied username straight into the query string it sends to the database."
+        },
+        {
+          "id": "C",
+          "text": "utils/dates.py adds a helper function that has no docstring and doesn't follow the team's naming convention for helpers in that module."
+        },
+        {
+          "id": "D",
+          "text": "config/schema.py drops the RETRY_LIMIT setting, while jobs/worker.py, changed in the same PR, still reads RETRY_LIMIT at startup."
+        },
+        {
+          "id": "E",
+          "text": "jobs/worker.py catches every exception in its main loop and then silently continues without logging anything about what went wrong."
+        }
+      ],
+      "correct": [
+        "A",
+        "D"
+      ],
+      "explanation": "Per-file passes give each file focused attention and catch **local** issues: injection in one function, swallowed exceptions, style. Problems that exist only in the **relationship between files**, such as a rename with a stale caller or a removed setting still read elsewhere, can't be seen from one file alone. That is what the separate integration pass is for.",
+      "whyWrong": {
+        "B": "This is visible inside one file, so the per-file pass should catch it.",
+        "C": "A local style issue in one file; the per-file pass covers it.",
+        "E": "Swallowed exceptions are visible inside worker.py itself."
+      },
+      "difficulty": 1,
+      "mindset": "Per-file passes find local problems; the integration pass finds problems between files.",
+      "tags": [
+        "multi-pass-review",
+        "cross-file",
+        "code-review",
+        "multi-select"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-022",
+      "taskStatementId": "1.6",
+      "scenario": "Scenario: Claude Code for Continuous Integration. You are integrating Claude Code into a CI/CD pipeline that runs automated code reviews, generates test cases and posts feedback on pull requests, and the feedback must be actionable with few false positives.",
+      "stem": "For large PRs the pipeline reviews files one at a time in order, and each file's prompt includes all findings from the files reviewed before it, \"so later reviews know about earlier issues\". On a 40-file PR the job takes 25 minutes, and reviews of the last files are shallow and repeat earlier comments. What is the BEST restructuring?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the sequential order but compress all of the earlier findings into a short paragraph before each prompt, so that the context carried forward stays small."
+        },
+        {
+          "id": "B",
+          "text": "Review the whole PR in one pass with a model that has a larger context window, so every file is seen together and the job only has to run once."
+        },
+        {
+          "id": "C",
+          "text": "Run three full independent reviews of the PR and keep only the findings that at least two of the three runs report, to filter out the noise."
+        },
+        {
+          "id": "D",
+          "text": "Run the per-file passes independently and in parallel, each given only its file and nearby context, then one integration pass over their compact results."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Local analysis of one file doesn't need other files' findings, so the per-file passes are independent and can run in parallel. Carrying everything forward recreates the **attention dilution** the split was meant to fix and makes later passes slower and noisier. Cross-file concerns go to a separate integration pass that receives compact, structured results from the per-file passes.",
+      "whyWrong": {
+        "A": "Summaries shrink the context but keep the job sequential, and they still bias later reviews toward earlier comments.",
+        "B": "A larger context window doesn't fix attention quality across 40 files; depth would still vary from file to file.",
+        "C": "Consensus filtering can suppress real bugs that only one run catches, and it doesn't fix the shallow depth."
+      },
+      "difficulty": 2,
+      "mindset": "Keep local passes independent and parallel; give cross-file work its own pass.",
+      "tags": [
+        "multi-pass-review",
+        "prompt-chaining",
+        "attention-dilution"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-023",
+      "taskStatementId": "1.6",
+      "scenario": "Scenario: Structured Data Extraction. You are building a system that uses Claude to extract information from unstructured documents, validate the output against JSON schemas and feed downstream systems, handling edge cases gracefully.",
+      "stem": "One prompt asks Claude to read a 30-page supplier contract, extract 40 fields, classify the contract type and check the fields for consistency, all in a single call. Fields from the later pages (termination, liability caps) are often missing, and consistency errors slip through. Every contract follows the same broad structure. What decomposition is MOST appropriate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Replace the single call with an autonomous agent that decides at run time which sections to read and which checks to perform on each individual contract."
+        },
+        {
+          "id": "B",
+          "text": "Chain fixed steps: classify the contract, extract field groups section by section, then run a consistency check, with code validating each step."
+        },
+        {
+          "id": "C",
+          "text": "Keep the single call but run it three times on each contract and merge the outputs, filling any missing field from whichever run found it."
+        },
+        {
+          "id": "D",
+          "text": "Keep the single call but move the termination and liability fields to the top of the schema, so that Claude extracts those fields first."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The task is predictable and multi-aspect, which suits **prompt chaining**: a fixed sequence of focused steps, each simpler than the whole, with programmatic checks between them. Section-by-section extraction gives later pages the same attention as early ones, and a dedicated consistency step reviews the fields on their own. Dynamic decomposition is for open-ended work whose subtasks can't be known in advance.",
+      "whyWrong": {
+        "A": "The steps are known in advance and identical every time; an autonomous agent adds cost and unpredictability without benefit.",
+        "C": "Merging three overloaded runs may fill some gaps, but it triples cost, leaves each run diluted and adds no focused consistency check.",
+        "D": "Field order in the schema doesn't change how much attention the later pages of the document get."
+      },
+      "difficulty": 2,
+      "mindset": "Predictable, multi-aspect work: chain focused steps and validate between them.",
+      "tags": [
+        "prompt-chaining",
+        "task-decomposition",
+        "extraction"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "f-d1-n1-024",
+      "taskStatementId": "1.7",
+      "scenario": "Scenario: Code Generation with Claude Code. Your team uses Claude Code for code generation, refactoring, debugging and documentation, with custom slash commands, CLAUDE.md configuration, and a choice between plan mode and direct execution.",
+      "stem": "Last week a developer used a named Claude Code session to analyze a reporting service and agree a refactoring plan. Since then a teammate's large merge rewrote most of the files that session read:\n\n```text\n$ git diff --stat plan-agreed..main -- services/reporting\n 23 of the 30 files read in the session changed, 1,840 lines\n```\n\nThe plan's goals are still valid, but the code under it has changed. Which TWO steps BEST continue the work? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Resume the named session and carry on with the plan, since its earlier tool results already describe the service structure in a lot of detail."
+        },
+        {
+          "id": "B",
+          "text": "Resume the named session and run /compact first, so the stale file contents get summarized and take up less room in the context window."
+        },
+        {
+          "id": "C",
+          "text": "Fork the named session, so the new branch starts from the old analysis while the original session stays untouched for later reference."
+        },
+        {
+          "id": "D",
+          "text": "Start a new session seeded with a structured summary of the goals, decisions and constraints that don't depend on the changed code."
+        },
+        {
+          "id": "E",
+          "text": "Have the new session re-read the changed files instead of relying on the old analysis of them, before it updates the plan."
+        }
+      ],
+      "correct": [
+        "D",
+        "E"
+      ],
+      "explanation": "Resuming works when the prior context is **mostly valid**. Here most of the earlier tool results describe code that no longer exists, and a resumed session would treat them as current. A fresh session with a structured summary keeps what is still true (goals, decisions, constraints) and drops the stale file contents, and re-reading the changed files gives it a correct picture to plan from.",
+      "whyWrong": {
+        "A": "Most earlier tool results are stale; the model would plan against code that has changed.",
+        "B": "Compaction summarizes the stale content; it doesn't make it accurate.",
+        "C": "A fork copies the same stale history, so it inherits the same problem."
+      },
+      "difficulty": 2,
+      "mindset": "Mostly stale context: start fresh with a summary of what's still true.",
+      "tags": [
+        "sessions",
+        "resume-vs-fresh",
+        "stale-context",
+        "multi-select"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/sessions",
+        "https://code.claude.com/docs/en/common-workflows"
+      ]
+    },
+    {
+      "id": "f-d1-n1-025",
+      "taskStatementId": "1.7",
+      "scenario": "Scenario: Code Generation with Claude Code. Your team uses Claude Code for code generation, refactoring, debugging and documentation, with custom slash commands, CLAUDE.md configuration, and a choice between plan mode and direct execution.",
+      "stem": "A developer analyzed a caching layer in a session named cache-analysis, then forked it to try a write-through design. The attempt went badly, and that fork now holds a long trail of failed edits and debugging. She wants to try a write-behind design next, and probably a third design after that, each starting from the same clean analysis. Which approach is BEST?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Fork cache-analysis again for the write-behind attempt, after reverting the failed edits, since a fork branches the conversation but not the files."
+        },
+        {
+          "id": "B",
+          "text": "Keep working in the write-through fork and tell Claude to drop that attempt and start the write-behind design from the original analysis it did earlier."
+        },
+        {
+          "id": "C",
+          "text": "Resume cache-analysis itself and start the write-behind design there, since the original session already holds the clean analysis she wants."
+        },
+        {
+          "id": "D",
+          "text": "Fork the write-through branch, so that the new attempt can learn from the failed debugging while the write-through branch itself stays intact."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Fork from the **shared baseline**, not from a branch that has already diverged. Each fork of cache-analysis starts with a copy of the clean analysis, so the write-behind attempt isn't shaped by the failed write-through history, and the baseline stays available for any later attempt. Forks don't branch the filesystem, so the failed edits must be reverted (for example with git) before starting.",
+      "whyWrong": {
+        "B": "The failed attempt stays in that history and keeps influencing Claude; an instruction to drop it doesn't remove it.",
+        "C": "This works once but uses up the baseline: the write-behind work lands in cache-analysis, so a third approach could no longer start from a clean analysis.",
+        "D": "This carries the whole failed history into the new attempt, which is exactly what she wants to avoid."
+      },
+      "difficulty": 3,
+      "mindset": "Branch each new approach from the clean baseline, and remember forks don't reset files.",
+      "tags": [
+        "fork-session",
+        "sessions",
+        "claude-code"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/sessions",
+        "https://code.claude.com/docs/en/common-workflows"
+      ]
+    },
+    {
+      "id": "f-d1-n1-026",
+      "taskStatementId": "1.7",
+      "scenario": "Scenario: Claude Code for Continuous Integration. You are integrating Claude Code into a CI/CD pipeline that runs automated code reviews, generates test cases and posts feedback on pull requests, and the feedback must be actionable with few false positives.",
+      "stem": "A nightly CI job analyzes flaky tests. To \"build on previous nights\", it resumes the same session every night, so the session now holds 30 nights of test runs, logs and conclusions, many about tests that have since been fixed or deleted. Recent reports cite failures that no longer exist. What is the BEST change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep resuming the same session, but tell it each night to ignore any results older than one week, so that it reasons only about the most recent runs."
+        },
+        {
+          "id": "B",
+          "text": "Fork the long-running session every night, so each night's analysis starts from the accumulated history without changing the original session."
+        },
+        {
+          "id": "C",
+          "text": "Start a fresh session each night and inject a structured summary from the previous run, such as open flaky tests with evidence and fixes in progress."
+        },
+        {
+          "id": "D",
+          "text": "Resume the session as before, but run /compact at the start of each night, so the older history is condensed before the new analysis begins."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Resumption suits work whose prior context is still mostly valid. Here most of the history is **stale tool results** about tests that have changed, and the model treats them as current. A fresh session seeded with a structured summary carries forward only what still matters and lets the job re-run tests to get current facts.",
+      "whyWrong": {
+        "A": "The stale results stay in context, and an instruction to ignore them is unreliable against concrete earlier tool results.",
+        "B": "A fork starts from the same stale history, so it inherits every outdated result.",
+        "D": "Compaction condenses stale results but doesn't remove or correct them; a summary of wrong facts is still wrong."
+      },
+      "difficulty": 2,
+      "mindset": "Carry forward a summary of what's true, not a month of stale tool results.",
+      "tags": [
+        "sessions",
+        "resume-vs-fresh",
+        "ci-cd"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/sessions",
+        "https://code.claude.com/docs/en/headless"
+      ]
+    },
+    {
+      "id": "f-d1-n1-027",
+      "taskStatementId": "1.2",
+      "scenario": "Scenario: Multi-Agent Research System. A coordinator agent built on the Claude Agent SDK delegates to specialized subagents (web search, document analysis, synthesis, report generation) and produces comprehensive, cited research reports.",
+      "stem": "In the coordinator's refinement loop, the synthesis subagent ends each draft with a self-assessment, and the coordinator stops re-delegating as soon as that line says coverage is complete. For the question \"How are EU member states funding grid-scale battery storage?\", the coordinator's own plan listed five sub-questions. The published report, marked \"coverage: complete\", answered three of them. What change BEST fixes the loop?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Strengthen the synthesis prompt so that it reports any gaps honestly, with examples of drafts that should be marked incomplete instead of complete."
+        },
+        {
+          "id": "B",
+          "text": "Always run exactly two refinement rounds for every report, so that each draft gets a second pass whatever its self-assessment happens to say."
+        },
+        {
+          "id": "C",
+          "text": "Let the synthesis subagent call the search subagent directly when it notices a gap, so missing material is gathered without going back through the coordinator."
+        },
+        {
+          "id": "D",
+          "text": "Have the coordinator check each draft against its own list of sub-questions, re-delegate targeted searches for any unanswered ones, then re-run synthesis."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "In an **iterative refinement loop** the coordinator owns the decision that coverage is sufficient. It holds the decomposition, so it should evaluate each draft against that plan (which sub-questions have supported answers) rather than trusting a self-report from the agent that wrote the draft. When gaps remain, it sends targeted queries back to search and analysis and re-invokes synthesis until the criteria are met.",
+      "whyWrong": {
+        "A": "A better self-report may help, but the stopping decision still rests on the drafting agent grading its own work, which is the weak point here.",
+        "B": "A fixed round count ignores actual coverage: some reports need more rounds, and simple ones waste a round.",
+        "C": "Peer-to-peer calls bypass the coordinator, which loses observability and central control, and the coordinator still wouldn't verify coverage."
+      },
+      "difficulty": 2,
+      "mindset": "The coordinator that made the plan checks the draft against it; don't let the writer grade itself.",
+      "tags": [
+        "coordinator",
+        "iterative-refinement",
+        "coverage"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/multi-agent-research-system"
+      ]
+    }
+  ]
+}

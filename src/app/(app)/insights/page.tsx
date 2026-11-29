@@ -11,8 +11,9 @@ import { ResourcesPanel } from "./resources-panel";
 export const metadata: Metadata = { title: "Insights" };
 
 export default async function InsightsPage() {
-  const { user, settings, certs } = await getViewer();
-  const insights = getInsights();
+  const { user, settings, certs, cert } = await getViewer();
+  // Principles, mistakes and the checklist follow the active cert; unscoped items show for every cert.
+  const insights = getInsights(cert?.id);
   const myCerts = certs.filter((c) => settings.certIds.includes(c.id));
   const certIds = new Set(myCerts.map((c) => c.id));
   const certName = new Map(certs.map((c) => [c.id, c.name.replace(/^Claude Certified Architect\s*[–-]\s*/, "")]));

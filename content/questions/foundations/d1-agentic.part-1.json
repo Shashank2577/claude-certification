@@ -132,7 +132,8 @@
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
         "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
-      ]
+      ],
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools using the Claude Agent SDK. The agent helps engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate code, and automate repetitive tasks. It uses the built-in tools (Read, Write, Bash, Grep, Glob) and integrates with Model Context Protocol (MCP) servers."
     },
     {
       "id": "f-d1-b1-004",
@@ -174,7 +175,8 @@
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
-      ]
+      ],
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a customer support resolution agent using the Claude Agent SDK. The agent handles high-ambiguity requests like returns, billing disputes, and account issues. It has access to your backend systems through custom Model Context Protocol (MCP) tools (get_customer, lookup_order, process_refund, escalate_to_human). Your target is 80%+ first-contact resolution while knowing when to escalate."
     },
     {
       "id": "f-d1-b1-005",
@@ -216,7 +218,8 @@
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
-      ]
+      ],
+      "scenario": "Scenario: Structured Data Extraction. You are building a structured data extraction system using Claude. The system extracts information from unstructured documents, validates the output using JavaScript Object Notation (JSON) schemas, and maintains high accuracy. It must handle edge cases gracefully and integrate with downstream systems."
     },
     {
       "id": "f-d1-b1-006",
@@ -234,7 +237,7 @@
         },
         {
           "id": "C",
-          "text": "Order the tool_result blocks by when each tool finished, because the API matches each result to its call by position."
+          "text": "For any call that failed or was skipped, still return a tool_result for it with is_error set to true and a short reason."
         },
         {
           "id": "D",
@@ -242,18 +245,18 @@
         },
         {
           "id": "E",
-          "text": "For any call that failed or was skipped, still return a tool_result for it with is_error set to true and a short reason."
+          "text": "Order the tool_result blocks by when each tool finished, because the API matches each result to its call by position."
         }
       ],
       "correct": [
         "B",
-        "E"
+        "C"
       ],
       "explanation": "When one response contains several `tool_use` blocks, the documented pattern is to return **one `tool_result` per `tool_use`, all together in the next user message**, matched by `tool_use_id`, with any text placed after the results. Splitting results across separate user messages is the most common formatting mistake and effectively teaches Claude to stop making parallel calls. Every `tool_use` also needs a result: if you choose not to run a call (for example, because an earlier one failed), send a `tool_result` with `is_error: true` and a brief explanation. Leaving a call unanswered makes the API reject the next request.",
       "whyWrong": {
         "A": "This gives up parallelism, which saves latency on independent searches and fetches, to work around a formatting bug in the loop. It also does nothing about the unanswered calls.",
-        "C": "Results are matched by tool_use_id, not by position, so reordering them changes nothing. It also leaves the separate-message and missing-result problems in place.",
-        "D": "In a user message that carries tool results, every tool_result block must come before any text. Text placed first causes a 400 error."
+        "D": "In a user message that carries tool results, every tool_result block must come before any text. Text placed first causes a 400 error.",
+        "E": "Results are matched by tool_use_id, not by position, so reordering them changes nothing. It also leaves the separate-message and missing-result problems in place."
       },
       "difficulty": 2,
       "mindset": "Answer every tool call, in one message, matched by id, so the loop stays valid and Claude keeps calling tools in parallel.",
@@ -310,49 +313,52 @@
       "sourceRefs": [
         "https://www.anthropic.com/engineering/building-effective-agents",
         "https://code.claude.com/docs/en/agent-sdk/agent-loop"
-      ]
+      ],
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools using the Claude Agent SDK. The agent helps engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate code, and automate repetitive tasks. It uses the built-in tools (Read, Write, Bash, Grep, Glob) and integrates with Model Context Protocol (MCP) servers."
     },
     {
       "id": "f-d1-b1-008",
       "taskStatementId": "1.1",
-      "stem": "Your Messages API loop uses the server-side web search tool. A long query returns stop_reason \"pause_turn\" with partial assistant content. The current code treats this like tool_use and sends back a tool_result block, which fails. What should the loop do instead?",
+      "scenario": "Scenario: Structured Data Extraction. You are building a system that uses Claude to extract information from unstructured documents, validate the output against JSON schemas and feed downstream systems, handling edge cases gracefully.",
+      "stem": "The extraction agent runs on a hand-written loop. Because each document \"normally produces one record\", the code ends the loop as soon as Claude calls save_record once. Invoices that cover several shipments should produce one record per shipment, and Claude sometimes wants to call validate_totals after saving. Those records and checks are silently lost. What is the BEST fix?",
       "options": [
         {
           "id": "A",
-          "text": "Append the assistant response unchanged to the conversation and call the API again with the same tools to continue."
+          "text": "Parse the invoice in code to count its shipments first, then end the loop once save_record has been called exactly that many times in the conversation."
         },
         {
           "id": "B",
-          "text": "Treat pause_turn as completion and return the partial answer, since the server has already run the searches it needed."
+          "text": "Ask Claude in the system prompt to write ALL RECORDS SAVED when it has finished, and end the loop as soon as that phrase appears in a reply."
         },
         {
           "id": "C",
-          "text": "Execute the web searches locally and return their results as tool_result blocks matched to the server_tool_use ids."
+          "text": "Let the loop run a fixed ten iterations for every document, which is comfortably more than any invoice in the test set has needed so far."
         },
         {
           "id": "D",
-          "text": "Retry the original request from scratch with a higher max_tokens value so that the turn completes in one call."
+          "text": "Keep looping while stop_reason is \"tool_use\", returning each tool result, and end only on \"end_turn\", so Claude decides when the document is done."
         }
       ],
       "correct": [
-        "A"
+        "D"
       ],
-      "explanation": "`pause_turn` means a server-tool sampling loop hit its iteration limit mid-turn. The documented handling is to send the assistant content back **unchanged** in a follow-up request (keeping the same tools) so Claude resumes. You never answer it with `tool_result` blocks because Anthropic, not your code, executes server tools.",
+      "explanation": "The loop should continue while Claude requests tools and stop when it signals **end_turn**. Ending on a particular tool call hard-codes an assumption about the path (\"one save and done\") into the loop, which breaks as soon as a document needs more steps. With stop_reason in control, Claude sees each tool result, decides whether more records or checks are needed, and finishes when the document is complete.",
       "whyWrong": {
-        "B": "The turn was paused, not finished; returning now delivers an incomplete answer.",
-        "C": "Server tools run on Anthropic's side. Your code does not execute them or send tool_result blocks for them.",
-        "D": "pause_turn is unrelated to the output token limit, and restarting discards the work already done in the paused turn."
+        "A": "Counting in code duplicates the extraction logic and still ignores follow-up steps such as validate_totals.",
+        "B": "Watching for a phrase is the natural-language-signal anti-pattern; it fails when Claude omits or paraphrases the phrase.",
+        "C": "A fixed iteration count as the main stop wastes calls on simple documents and can still cut off complex ones."
       },
-      "difficulty": 3,
-      "mindset": "Client tools: you execute and return results. Server tools: you hand the paused turn back unchanged.",
+      "difficulty": 1,
+      "mindset": "Let stop_reason, not a particular tool call, decide when the loop is done.",
       "tags": [
         "agentic-loop",
         "stop_reason",
-        "pause_turn",
-        "server-tools"
+        "anti-patterns",
+        "extraction"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
       ]
     },
     {
@@ -495,7 +501,7 @@
       "options": [
         {
           "id": "A",
-          "text": "lookup_order and process_refund must never run until get_customer has returned a verified customer ID in this session."
+          "text": "Claude should prefer to resolve simple return requests itself rather than escalating them to a human right away."
         },
         {
           "id": "B",
@@ -503,7 +509,7 @@
         },
         {
           "id": "C",
-          "text": "Claude should prefer to resolve simple return requests itself rather than escalating them to a human right away."
+          "text": "lookup_order and process_refund must never run until get_customer has returned a verified customer ID in this session."
         },
         {
           "id": "D",
@@ -515,13 +521,13 @@
         }
       ],
       "correct": [
-        "A",
+        "C",
         "D"
       ],
       "explanation": "Hooks suit rules that must hold **every time** at a tool boundary. A `PreToolUse` hook can deny `lookup_order`/`process_refund` until a verified ID exists (a prerequisite gate), and a `PostToolUse` hook can redact sensitive values via `updatedToolOutput` before the model sees them. Tone, style and judgment calls are behavioral guidance that belongs in the prompt.",
       "whyWrong": {
+        "A": "Whether to resolve or escalate is a context-dependent judgment call for the model, guided by explicit criteria in the prompt.",
         "B": "Tone is a stylistic judgment with no tool event to intercept; it belongs in prompt instructions and examples.",
-        "C": "Whether to resolve or escalate is a context-dependent judgment call for the model, guided by explicit criteria in the prompt.",
         "E": "Writing style is not a deterministic rule tied to a tool call; prompt guidance is the right tool."
       },
       "difficulty": 2,
@@ -540,45 +546,45 @@
     {
       "id": "f-d1-b1-013",
       "taskStatementId": "1.5",
-      "scenario": "Customer Support Resolution Agent: you are building a support agent on the Claude Agent SDK that handles returns, billing disputes and account issues through custom MCP tools (get_customer, lookup_order, process_refund, escalate_to_human). The target is 80%+ first-contact resolution while escalating when appropriate.",
-      "stem": "Two teams register PreToolUse hooks on the support agent. The platform team's hook returns permissionDecision \"allow\" for every MCP tool to avoid permission prompts. The compliance team's hook returns \"deny\" for process_refund when the customer's account is flagged for fraud. An engineer worries that, depending on which hook finishes first, flagged refunds might still go through. What actually happens for a flagged refund?",
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a support agent on the Claude Agent SDK that handles returns, billing disputes and account issues through custom MCP tools (get_customer, lookup_order, process_refund, escalate_to_human), aiming for 80%+ first-contact resolution while escalating when appropriate.",
+      "stem": "A PreToolUse hook blocks process_refund for accounts flagged for fraud. To decide, it reads an account_flagged field that Claude fills in as one of the process_refund arguments. An audit found refunds issued on flagged accounts in which Claude had passed account_flagged: false. What is the BEST fix?",
       "options": [
         {
           "id": "A",
-          "text": "The hook that finishes last wins, so the team must register the compliance hook after the platform hook."
+          "text": "Make account_flagged a required argument limited to true or false, so that Claude can no longer leave the field out or give it a vague value."
         },
         {
           "id": "B",
-          "text": "The allow decision wins because it was registered for a broader matcher that covers every MCP tool, not just one."
+          "text": "Add a sentence to the system prompt explaining why the fraud flag matters, and tell Claude to copy the value exactly from the get_customer result."
         },
         {
           "id": "C",
-          "text": "The call is blocked: when several hooks answer, deny takes priority over ask and allow regardless of order."
+          "text": "Move the check to a PostToolUse hook on process_refund that compares each refund with the flag and alerts the fraud team when the two disagree."
         },
         {
           "id": "D",
-          "text": "The SDK raises a configuration error at startup because two hooks return conflicting decisions for one tool."
+          "text": "Have the hook take the flag from data code recorded when get_customer returned, or from the backend directly, not from Claude's own arguments."
         }
       ],
       "correct": [
-        "C"
+        "D"
       ],
-      "explanation": "Matching hooks run in parallel, and for permission decisions the most restrictive result applies: **deny > defer > ask > allow**. A single `deny` blocks the call no matter what other hooks return or which finishes first, so each hook should be written to act independently.",
+      "explanation": "A deterministic gate is only as reliable as its inputs. If the deciding fact comes from the model's own tool arguments, the check inherits the model's error rate. The hook should read the flag from a **trusted source**: the get_customer result your code recorded, or a direct lookup. Then no model mistake can unlock a flagged refund.",
       "whyWrong": {
-        "A": "Completion order is non-deterministic and doesn't decide the outcome; precedence does.",
-        "B": "Matcher breadth doesn't affect precedence; a deny from any matching hook blocks the call.",
-        "D": "Conflicting decisions are expected and resolved by precedence at runtime; they don't cause a startup error."
+        "A": "A strict boolean fixes the format, not the truth; Claude can still pass false for a flagged account.",
+        "B": "This keeps the gate dependent on the model copying a value correctly, which is the failure the audit found.",
+        "C": "PostToolUse runs after the refund was issued; an alert after the fact is not prevention."
       },
-      "difficulty": 3,
-      "mindset": "Layered controls fail safe: the most restrictive decision wins.",
+      "difficulty": 2,
+      "mindset": "A hook's guarantee is only as good as the data it checks; don't let the model supply it.",
       "tags": [
-        "hooks",
-        "PreToolUse",
-        "precedence",
-        "permissions"
+        "pretooluse",
+        "compliance",
+        "trusted-state"
       ],
       "sourceRefs": [
-        "https://code.claude.com/docs/en/agent-sdk/hooks"
+        "https://code.claude.com/docs/en/agent-sdk/hooks",
+        "https://code.claude.com/docs/en/agent-sdk/permissions"
       ]
     },
     {
@@ -671,7 +677,8 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/agent-sdk/hooks",
         "https://code.claude.com/docs/en/agent-sdk/permissions"
-      ]
+      ],
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools using the Claude Agent SDK. The agent helps engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate code, and automate repetitive tasks. It uses the built-in tools (Read, Write, Bash, Grep, Glob) and integrates with Model Context Protocol (MCP) servers."
     },
     {
       "id": "f-d1-b1-016",

@@ -1,0 +1,476 @@
+{
+  "certId": "developer",
+  "domainId": "d2-applications-integration",
+  "questions": [
+    {
+      "id": "v-d2-n2-023",
+      "taskStatementId": "2.4",
+      "stem": "An admin set a monthly spend limit on the team's `support-bot` workspace. On the 24th, every request from that workspace starts failing, and the on-call engineer opens a prompt-regression incident because the errors are HTTP 400 `invalid_request_error`. Nothing in the code or prompts changed in two weeks, and other workspaces in the organization are fine.\n\nWhat is the most likely cause and response?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The workspace hit the spend limit the admin set, which returns a 400; stop retrying, alert the owner, and raise the limit or wait for it to reset."
+        },
+        {
+          "id": "B",
+          "text": "The organization reached its usage tier's monthly spend cap; back off with exponential delays until the retry-after header says access is restored."
+        },
+        {
+          "id": "C",
+          "text": "A model alias in the service's config moved to a newer model with stricter validation; pin the previous model ID and redeploy the support bot."
+        },
+        {
+          "id": "D",
+          "text": "Requests from the bot have started exceeding the 128 MB Messages request size; trim conversation history before each call and retry."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "A spend limit **you set** on an organization or workspace returns **400** when usage reaches it (the Claude Code workspace is the exception and can return 429). That fits a sudden all-requests failure on one workspace with no code change. It is not a request bug and retrying cannot help: alert, and raise the limit or wait for the period to reset. Contrast the **usage tier's** monthly spend cap, which returns 429 with `enforced_spend_limit_reached` and no `retry-after`.",
+      "whyWrong": {
+        "B": "The tier cap is organization-wide and returns 429, not 400, and it carries no retry-after header to wait on; other workspaces would fail too.",
+        "C": "Model IDs on the API are pinned snapshots, and an alias change would not hit every request in exactly one workspace on one day.",
+        "D": "An oversized request returns 413 request_too_large, and it would not start for every request on the same day without any change."
+      },
+      "difficulty": 2,
+      "mindset": "The same status code can mean very different things; read the message and the scope.",
+      "tags": [
+        "spend-limits",
+        "error-classes",
+        "400"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/rate-limits"
+      ]
+    },
+    {
+      "id": "v-d2-n2-024",
+      "taskStatementId": "2.4",
+      "stem": "The client is used by several internal services. A team replaced the SDK with a custom HTTP client to fit its internal networking library. The client retries every 5xx up to six times. During one incident the logs show repeated identical 500 responses that each carried a header the client ignores:\n\n```text\nHTTP/1.1 500  {\"type\":\"error\",\"error\":{\"type\":\"api_error\",...},\"request_id\":\"req_01...\"}\nx-should-retry: false\n```\n\nWhat should the client do with this response?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Retry it with exponential backoff anyway, since api_error is an internal server error and internal errors are always transient by definition."
+        },
+        {
+          "id": "B",
+          "text": "Treat it as a timeout and switch the request to streaming before retrying, since streamed requests avoid the server's time limit."
+        },
+        {
+          "id": "C",
+          "text": "Honor x-should-retry: false and stop retrying; if it persists, report it to support with the request_id from the error body."
+        },
+        {
+          "id": "D",
+          "text": "Fall back immediately to a smaller model with the same request, since a 500 shows the requested model is unavailable."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "For a 500 `api_error`, the docs say to retry **only if `x-should-retry` isn't `false`**, and to contact support with the request ID if the error persists. The SDK follows this header automatically; a hand-written client must too. Retrying against an explicit `false` just adds load and latency.",
+      "whyWrong": {
+        "A": "Not every 5xx is safe to retry; the server is explicitly telling the client this one is not.",
+        "B": "A timeout_error has its own type (often 504, sometimes 500); this body says api_error, and streaming does not address it.",
+        "D": "A 500 is an internal error, not a statement that the model is unavailable, and the server already said retrying the same request won't help."
+      },
+      "difficulty": 2,
+      "mindset": "When the API tells you whether to retry, obey it.",
+      "tags": [
+        "retries",
+        "x-should-retry",
+        "500"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d2-n2-025",
+      "taskStatementId": "2.4",
+      "stem": "A nightly job sends 30,000 moderation-summary requests through the Message Batches API. The results loop:\n\n```python\nfor r in client.messages.batches.results(batch_id):\n    if r.result.type == \"succeeded\":\n        save(r.custom_id, text_of(r.result.message))\n    else:\n        requeue(r.custom_id)\n```\n\nAbout 0.5% of saved summaries are blank or missing, though the dashboard shows no errors, and the team's alerting watches only errored and expired results. What is the defect, and the fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Blank records come from expired batch results, so the job should poll more often and download results within an hour of the batch completing."
+        },
+        {
+          "id": "B",
+          "text": "The batch hit the 256 MB size limit, which silently drops the content of some messages; split the job into several smaller batches each night."
+        },
+        {
+          "id": "C",
+          "text": "Enable server-side fallback with fallbacks set to default on the batch requests, so that any refused request is retried on another model automatically."
+        },
+        {
+          "id": "D",
+          "text": "A refusal arrives as a succeeded result with stop_reason refusal; branch on stop_reason, and send refused items to a realtime retry on another model."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "In Message Batches, a declined request still has `result.type: \"succeeded\"`: the message inside carries `stop_reason: \"refusal\"` (and may have no text block). The loop never reads `stop_reason`, so refusals are saved as blank summaries, and monitoring that watches only errors cannot see them. Branch on `stop_reason` for every succeeded result, instrument refusals separately, and send those items to a realtime request on a different model if a fallback is appropriate. Server-side fallback is not available on Batches.",
+      "whyWrong": {
+        "A": "Expired results come back with result.type expired, which this loop already requeues; they are not saved as blank summaries.",
+        "B": "An oversized batch is rejected when it is created; it does not silently empty some of the messages.",
+        "C": "Server-side fallback does not apply to the Message Batches API, so refusals inside a batch must be handled by the application."
+      },
+      "difficulty": 3,
+      "mindset": "A successful result type is not a successful answer; read stop_reason.",
+      "tags": [
+        "batches",
+        "refusals",
+        "stop-reasons"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
+        "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback"
+      ]
+    },
+    {
+      "id": "v-d2-n2-026",
+      "taskStatementId": "2.4",
+      "stem": "The service handles contract reviews for a legal team. A document-analysis service runs on Claude Opus 5.5 with a strict latency budget. To survive capacity incidents, the team enabled server-side fallback on all requests:\n\n```python\nclient.beta.messages.create(model=\"claude-opus-5-5\", fallbacks=\"default\",\n    betas=[\"server-side-fallback-2026-07-01\"], **req)\n```\n\nDuring the next overload event, users still received 529 `overloaded_error` responses, and the team thinks fallback is broken. What is the correct assessment?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Fallback works as designed: it reacts only to safety refusals, so overload still needs client backoff and, if wanted, a client-side model switch."
+        },
+        {
+          "id": "B",
+          "text": "The default mode skips fallback during overload to protect capacity; name explicit fallback models in a list so the API retries 529s on them."
+        },
+        {
+          "id": "C",
+          "text": "The beta header date is wrong for the default mode; only the 2026-06-01 header enables fallback for overloaded and rate-limited requests."
+        },
+        {
+          "id": "D",
+          "text": "Server-side fallback only runs on streaming requests; switch these calls to stream=True so a 529 on the primary model triggers the fallback."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Server-side fallback is triggered **only by a safety-classifier decline** (`stop_reason: refusal`). The docs state that a rate limit, overload or server error on the requested model is returned as-is, in both the default and explicit-list modes. Overload resilience still needs retries with backoff and, if desired, application-level logic that tries another model on persistent 529s.",
+      "whyWrong": {
+        "B": "The explicit-list mode has the same trigger: only refusals. Listing models does not make 529s fall back.",
+        "C": "The header date does not change the trigger: in every mode, server-side fallback reacts only to refusals, never to overload or rate limits.",
+        "D": "Fallback works on streaming and non-streaming requests alike, and in neither case is it triggered by a 529."
+      },
+      "difficulty": 2,
+      "mindset": "Know exactly which condition a resilience feature reacts to.",
+      "tags": [
+        "fallback",
+        "refusals",
+        "overloaded"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback"
+      ]
+    },
+    {
+      "id": "v-d2-n2-027",
+      "taskStatementId": "2.4",
+      "stem": "The team wrote the fallback by hand last quarter. A service calls Claude Sonnet 5.5 and, on a refusal, retries the same request body on Claude Opus 5.5:\n\n```python\nreq = dict(model=\"claude-sonnet-5-5\", thinking={\"type\": \"between_tools\"}, **base)\nresp = client.messages.create(**req)\nif resp.stop_reason == \"refusal\":\n    resp = client.messages.create(**{**req, \"model\": \"claude-opus-5-5\"})\n```\n\nEvery fallback attempt fails with 400 `invalid_request_error`: \"thinking.type.between_tools\" is not supported for this model. What should change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Wrap the fallback in the same retry loop used for 529s, since a refusal followed by a 400 shows the fallback model is still under load."
+        },
+        {
+          "id": "B",
+          "text": "Retry the refused request on Sonnet 5.5 itself with a softened prompt, since the fallback model rejects anything that Sonnet accepts."
+        },
+        {
+          "id": "C",
+          "text": "Build the fallback request for the target model: omit thinking or set a value Opus 5.5 accepts, since only Sonnet 5.5 takes between_tools."
+        },
+        {
+          "id": "D",
+          "text": "Send thinking type disabled on the fallback instead, since disabled is accepted by every model and has the same effect as between_tools does."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "A manual fallback must send a request that is **valid for the fallback model**. `thinking: {\"type\": \"between_tools\"}` is accepted only by Claude Sonnet 5.5; other models return 400. The refusals guide says to change `thinking` first (omit it or set a value the fallback model accepts) before re-sending. Server-side fallback under the 2026-07-01 header handles this mapping for you in some cases.",
+      "whyWrong": {
+        "A": "A 400 is deterministic: the request is invalid for that model, so retrying it unchanged fails the same way every time.",
+        "B": "Re-sending a refused request to the same model usually earns another refusal; the documented recovery is a different model with a valid request.",
+        "D": "Opus 5.5 always thinks and rejects thinking type disabled with a 400, so this swaps one invalid value for another."
+      },
+      "difficulty": 3,
+      "mindset": "A fallback path is a second integration; it must be valid for its own target.",
+      "tags": [
+        "fallback",
+        "thinking",
+        "400"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d2-n2-028",
+      "taskStatementId": "2.4",
+      "stem": "Field engineers review the answers on tablets during site visits. An inspection app uploads site photos (PNG) to the Files API once, stores the IDs, and then asks questions about them across several review steps. The upload succeeds, but every Messages call that uses the file fails:\n\n```python\n{\"type\": \"document\", \"source\": {\"type\": \"file\", \"file_id\": photo_id}}\n# -> 400 invalid_request_error\n```\n\nWhat is the fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Re-upload the photos with an explicit text/plain content type, so the document block accepts them as readable file content."
+        },
+        {
+          "id": "B",
+          "text": "Convert each PNG to a PDF before uploading, since the Files API accepts only PDF and plain-text files for use in Messages requests."
+        },
+        {
+          "id": "C",
+          "text": "Add the files-api-2025-04-14 beta header to the Messages request, since file references in content blocks require the beta header."
+        },
+        {
+          "id": "D",
+          "text": "Reference image files in an image block, which takes a file source like documents do; document blocks are for PDF and plain text."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The Files API maps file types to content blocks: **PDF and plain text go in `document` blocks; JPEG, PNG, GIF and WebP go in `image` blocks**, each with `source: {type: \"file\", file_id}`. Using an image file in a document block is the documented \"invalid file type\" 400.",
+      "whyWrong": {
+        "A": "Labeling a PNG as text does not make it text; the content would be unreadable bytes, and images belong in image blocks.",
+        "B": "The Files API also accepts images (for image blocks) and other formats for code execution; converting photos to PDF is unnecessary.",
+        "C": "The Files API is generally available and needs no beta header; the old header is optional and does not change block-type rules."
+      },
+      "difficulty": 1,
+      "mindset": "Match the content block to the file type.",
+      "tags": [
+        "files-api",
+        "content-blocks",
+        "vision"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/files"
+      ]
+    },
+    {
+      "id": "v-d2-n2-029",
+      "taskStatementId": "2.4",
+      "stem": "Suppliers send whatever formats their own tools produce, and the team cannot change that. A procurement assistant ingests supplier submissions through the Files API. PDFs work. Two formats fail: `.docx` proposals (with embedded diagrams) and `.xlsx` price sheets that need totals computed across 4,000 rows. Both were uploaded and referenced in `document` blocks. Which TWO changes give a supported ingestion path? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Convert each .docx to PDF before upload and send it in a document block, so its embedded images are parsed with the text."
+        },
+        {
+          "id": "B",
+          "text": "Upload each .xlsx for the code execution tool with a container_upload block, so Claude can compute totals over the rows in code."
+        },
+        {
+          "id": "C",
+          "text": "Upload the .xlsx files with an explicit application/pdf MIME type, so that the document block accepts them as readable documents."
+        },
+        {
+          "id": "D",
+          "text": "Reference the .docx and .xlsx file_ids in image blocks instead, since image blocks render any office file format before processing."
+        },
+        {
+          "id": "E",
+          "text": "Split each workbook into 4,000 single-row text messages and send them in one request, so that every value reaches the model as text."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "The `document` block supports PDF and plain text. The docs say to convert formats it doesn't support, such as .docx and .xlsx: a .docx with images is best **converted to PDF** (keeping the built-in image parsing and citations), and datasets meant for analysis go to the **code execution tool via `container_upload`**, where Claude can compute over the rows instead of reading them as text.",
+      "whyWrong": {
+        "C": "A wrong MIME label does not turn a spreadsheet into a PDF; the file content is still a workbook.",
+        "D": "Image blocks accept JPEG, PNG, GIF and WebP images only; they do not render office documents.",
+        "E": "Thousands of row messages bloat context and still ask the model to do arithmetic by reading, which is the job code execution does reliably."
+      },
+      "difficulty": 2,
+      "mindset": "Pick the ingestion path by what the task does with the file.",
+      "tags": [
+        "files-api",
+        "formats",
+        "code-execution"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/files"
+      ]
+    },
+    {
+      "id": "v-d2-n2-030",
+      "taskStatementId": "2.4",
+      "stem": "Traffic peaks every Monday morning. A policy-Q&A service answers questions about the same 40 handbook PDFs. Its handler uploads the handbook on **every** request before calling Messages. Since launch, file-related calls return intermittent 429s at peak, and the organization's file storage keeps growing toward its limit.\n\n```python\ndef answer(q, handbook_path):\n    f = client.files.upload(file=open(handbook_path, \"rb\"))\n    return client.messages.create(..., content=[doc(f.id), text(q)])\n```\n\nWhat is the best fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Upload each handbook once, store the file_id against the document version, reuse it on every request, and delete files when superseded."
+        },
+        {
+          "id": "B",
+          "text": "Keep the per-request upload but set expires_in_seconds to one hour, so the storage problem resolves itself as each upload expires."
+        },
+        {
+          "id": "C",
+          "text": "Inline each handbook as a base64 document block instead, since base64 requests do not count against the file API rate limit."
+        },
+        {
+          "id": "D",
+          "text": "Add retries with backoff on the upload call so that the 429s at peak are absorbed and every question still gets its own copy of the file."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The Files API is **create once, use many times**. Uploading per request multiplies file API calls (limited to roughly 500 per minute) and storage (1 TB per organization) for no benefit. Upload each document once, keep a server-side map from document version to `file_id`, reuse it, and delete superseded files. File operations are free; content is billed as input tokens when used.",
+      "whyWrong": {
+        "B": "Expiry limits storage growth but keeps the per-request upload that causes the 429s, and every request still waits on an upload.",
+        "C": "Inlining avoids the file endpoints but re-sends the full document bytes on every call, the overhead the Files API exists to remove.",
+        "D": "Retries hide the symptom while keeping the wasteful pattern; at peak they add even more file API calls."
+      },
+      "difficulty": 2,
+      "mindset": "Upload once, reference many times.",
+      "tags": [
+        "files-api",
+        "rate-limits",
+        "ingestion"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/files"
+      ]
+    },
+    {
+      "id": "v-d2-n2-031",
+      "taskStatementId": "2.4",
+      "stem": "The jobs run in the same workspace and project. A nightly job uploads a day's claim documents to the Files API with `expires_in_seconds=3600`, then a separate morning job asks questions about them. The morning job fails on every request that references those files, before any output is generated. The night job is unchanged and its uploads all succeeded.\n\nWhat is the cause and the fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The morning job runs in a different workspace, so it cannot see the files; move both jobs to the Default Workspace so they share file storage."
+        },
+        {
+          "id": "B",
+          "text": "The files expired an hour after upload; set the expiry to cover the reuse window (or none) and check expires_at before referencing a file."
+        },
+        {
+          "id": "C",
+          "text": "Uploaded files become read-only after an hour and need to be re-downloaded first; call the content endpoint to refresh each file_id."
+        },
+        {
+          "id": "D",
+          "text": "The morning job lacks the files beta header, which is needed to reference files more than an hour old; add it to the Messages request."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "`expires_in_seconds` sets a file's `expires_at` at upload (3,600 s to 90 days) and cannot be changed later. After `expires_at`, a Messages request that references the file **fails before inference**. Here the files expired an hour after the night job, long before the morning job. Set expiry to cover the reuse window (or omit it and delete explicitly), and check `expires_at` before use.",
+      "whyWrong": {
+        "A": "Nothing indicates a workspace change; the night job's uploads and the morning job worked together until the expiry was added.",
+        "C": "Files are immutable but stay usable until they expire or are deleted, and files you upload cannot be downloaded at all.",
+        "D": "The Files API is GA and needs no beta header; file age does not change header requirements."
+      },
+      "difficulty": 2,
+      "mindset": "Lifecycle settings are part of the integration; match them to how long you need the data.",
+      "tags": [
+        "files-api",
+        "expiry",
+        "error-diagnosis"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/files"
+      ]
+    },
+    {
+      "id": "v-d2-n2-032",
+      "taskStatementId": "2.4",
+      "stem": "The job runs weekly and deletes files older than 90 days. A team removed `anthropic-beta: files-api-2025-04-14` from its file-cleanup job to move to the GA Files API. The job now fails on its second page:\n\n```text\nGET /v1/files?limit=100                      -> 200 {\"data\":[...], \"next_page\":\"page_abc\"}\nGET /v1/files?limit=100&after_id=file_011... -> 400 invalid_request_error\n```\n\nThe team wants to stay off the beta header. What completes the migration?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Restore the beta header only on the list call, keeping it off every other request, since mixed headers are the documented migration path."
+        },
+        {
+          "id": "B",
+          "text": "Switch after_id to before_id, since the GA endpoint walks files oldest-first and only accepts the reverse cursor for paging."
+        },
+        {
+          "id": "C",
+          "text": "Lower limit to 20, the GA default page size, since after_id cursors are only rejected when limit is set above the default."
+        },
+        {
+          "id": "D",
+          "text": "Page with the page parameter set to the next_page value from each response, or use the SDK's auto-pagination helpers."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Without the beta header, `GET /v1/files` returns `{data, next_page}` and pages with the **`page` parameter set to `next_page`**; `before_id` and `after_id` return 400. The migration steps are: drop the header, replace `after_id`/`before_id` loops with `page`/`next_page` (or SDK auto-pagination), and read `expires_at`.",
+      "whyWrong": {
+        "A": "Keeping the header on the list call does work, but it is not the migration the team wants; requests with the header keep the old beta response shapes.",
+        "B": "Both before_id and after_id return 400 without the header, and GA lists are ordered newest first.",
+        "C": "The cursor style, not the page size, is what changed; any limit up to 1,000 is valid with page/next_page."
+      },
+      "difficulty": 3,
+      "mindset": "Migrations change response shapes, not just headers; follow the cursor the response gives you.",
+      "tags": [
+        "files-api",
+        "migration",
+        "pagination"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/files"
+      ]
+    },
+    {
+      "id": "v-d2-n2-033",
+      "taskStatementId": "2.4",
+      "stem": "The queue normally holds a few hundred jobs. A document-summary worker processes a queue. When the API returns 529 `overloaded_error`, the worker marks the job permanently failed and moves it to a human-review queue. During a 20-minute capacity spike, 1,400 jobs landed in human review, nearly all of which succeeded when someone manually re-ran them later that day.\n\nWhat should the worker do on a 529?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Treat 529 like 400 and fix the request body before resubmitting, since overload is usually caused by prompts that are too large."
+        },
+        {
+          "id": "B",
+          "text": "Switch every queued job to a smaller model as soon as one 529 appears, and keep using it for the rest of the day's queue."
+        },
+        {
+          "id": "C",
+          "text": "Move the worker to the Message Batches API permanently, since batch requests are never affected by capacity or overload problems."
+        },
+        {
+          "id": "D",
+          "text": "Retry with exponential backoff, jitter and an attempt cap, escalating to human review only when the retries are exhausted."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "529 `overloaded_error` means the API is **temporarily overloaded**, often from traffic across all users. It is a transient condition: retry with exponential backoff and jitter (the SDK does this by default), with a cap, and escalate only when retries are exhausted. Treating it as permanent turned a short spike into a 1,400-job manual workload.",
+      "whyWrong": {
+        "A": "Overload is server-side capacity, not a defect in the request; the same request succeeded later unchanged.",
+        "B": "Changing model tier for a whole day changes output quality and cost because of a transient spike that backoff would have absorbed.",
+        "C": "Batches suit latency-tolerant work and still depend on capacity; the worker still needs correct handling of transient errors."
+      },
+      "difficulty": 1,
+      "mindset": "Transient errors deserve retries, not escalations.",
+      "tags": [
+        "retries",
+        "529",
+        "error-classes"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    }
+  ]
+}

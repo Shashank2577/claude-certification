@@ -2,12 +2,13 @@ import "server-only";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { getDb, num } from "../db";
 import { questionAttempts, questionFlags, quizSessions } from "@/db/schema";
-import { domainMastery, type AttemptSample } from "../scoring";
+import { domainMastery, guessChance, type AttemptSample } from "../scoring";
+import { getQuestionMap } from "../content";
 import type { QuestionHistory } from "../adaptive";
 
 export type AttemptMode = "practice" | "lesson-check" | "mock";
 
-export async function recordAttempt(input: {
+export interface AttemptInput {
   userId: number;
   questionId: string;
   certId: string;
@@ -18,9 +19,10 @@ export async function recordAttempt(input: {
   ms: number;
   mode: AttemptMode;
   sessionId?: string | null;
-}) {
-  const db = await getDb();
-  await db.insert(questionAttempts).values({
+}
+
+function attemptRow(input: AttemptInput, now: number) {
+  return {
     userId: input.userId,
     questionId: input.questionId,
     certId: input.certId,
@@ -31,8 +33,47 @@ export async function recordAttempt(input: {
     ms: Math.max(0, Math.min(Math.round(input.ms), 60 * 60 * 1000)),
     mode: input.mode,
     sessionId: input.sessionId ?? null,
-    createdAt: Date.now(),
-  });
+    createdAt: now,
+  };
+}
+
+/**
+ * Records one answer. Returns false when it was a duplicate (same user, practice session and
+ * question: the unique index makes a double submit a no-op), so callers can skip XP and counters.
+ */
+export async function recordAttempt(input: AttemptInput): Promise<boolean> {
+  const db = await getDb();
+  const inserted = await db
+    .insert(questionAttempts)
+    .values(attemptRow(input, Date.now()))
+    .onConflictDoNothing()
+    .returning({ id: questionAttempts.id });
+  return inserted.length > 0;
+}
+
+/** Records many answers in one statement (e.g. a finished mock). Returns how many were inserted. */
+export async function recordAttempts(inputs: readonly AttemptInput[]): Promise<number> {
+  if (inputs.length === 0) return 0;
+  const db = await getDb();
+  const now = Date.now();
+  const inserted = await db
+    .insert(questionAttempts)
+    .values(inputs.map((i) => attemptRow(i, now)))
+    .onConflictDoNothing()
+    .returning({ id: questionAttempts.id });
+  return inserted.length;
+}
+
+/**
+ * Guess chance per question id, from the current bank ("choose TWO" of five → 10%).
+ * Retired ids return undefined, which domainMastery treats as the 25% default.
+ */
+export function chanceLookup(): (questionId: string) => number | undefined {
+  const qmap = getQuestionMap();
+  return (id) => {
+    const q = qmap.get(id);
+    return q ? guessChance(q.options.length, q.correct.length) : undefined;
+  };
 }
 
 interface AttemptRow {
@@ -68,11 +109,12 @@ export interface DomainStat {
 /** Per-domain mastery for a cert. Domains with no attempts get the prior (~25%). */
 export async function domainStats(userId: number, certId: string, domainIds: string[], now = Date.now()): Promise<DomainStat[]> {
   const rs = await userAttempts(userId, certId);
+  const chance = chanceLookup();
   const by = new Map<string, AttemptSample[]>();
   const counts = new Map<string, { n: number; c: number }>();
   for (const r of rs) {
     const list = by.get(r.domainId) ?? [];
-    list.push({ correct: r.correct, ageDays: (now - r.createdAt) / 86_400_000 });
+    list.push({ correct: r.correct, ageDays: (now - r.createdAt) / 86_400_000, chance: chance(r.questionId) });
     by.set(r.domainId, list);
     const c = counts.get(r.domainId) ?? { n: 0, c: 0 };
     c.n += 1;
@@ -89,10 +131,11 @@ export async function domainStats(userId: number, certId: string, domainIds: str
 
 export async function taskStats(userId: number, certId: string, now = Date.now()): Promise<Map<string, { attempts: number; mastery: number }>> {
   const rs = await userAttempts(userId, certId);
+  const chance = chanceLookup();
   const by = new Map<string, AttemptSample[]>();
   for (const r of rs) {
     const list = by.get(r.taskId) ?? [];
-    list.push({ correct: r.correct, ageDays: (now - r.createdAt) / 86_400_000 });
+    list.push({ correct: r.correct, ageDays: (now - r.createdAt) / 86_400_000, chance: chance(r.questionId) });
     by.set(r.taskId, list);
   }
   return new Map([...by].map(([k, v]) => [k, { attempts: v.length, mastery: domainMastery(v) }]));

@@ -59,7 +59,7 @@
         },
         {
           "id": "B",
-          "text": "Move the support agent to a model with a much larger context window so that full 60-field order records no longer crowd out the rest of the conversation."
+          "text": "Add an optional `response_format` parameter with values like \"concise\" (the default) and \"detailed\" for the rare cases that need the full record."
         },
         {
           "id": "C",
@@ -71,18 +71,18 @@
         },
         {
           "id": "E",
-          "text": "Add an optional `response_format` parameter with values like \"concise\" (the default) and \"detailed\" for the rare cases that need the full record."
+          "text": "Move the support agent to a model with a much larger context window so that full 60-field order records no longer crowd out the rest of the conversation."
         }
       ],
       "correct": [
-        "C",
-        "E"
+        "B",
+        "C"
       ],
       "explanation": "Tool **output** is part of the interface. Anthropic's guidance is to return **high-signal information**, prefer meaningful names over cryptic identifiers, and keep identifiers that downstream calls actually need. Removing the deprecated field and internal UUIDs from the default response removes the source of the wrong date and shrinks the payload. A `response_format` option (concise vs detailed) keeps the full record available when it is genuinely needed, without paying for it on every call.",
       "whyWrong": {
         "A": "The confusing field still reaches the model on every call. A prompt rule is a weaker fix than not returning the field.",
-        "B": "A bigger context window does not stop the agent reading the deprecated date, and it keeps paying for all 60 fields per call.",
-        "D": "An extra tool call per lookup adds latency and cost and still sends the raw record into context first."
+        "D": "An extra tool call per lookup adds latency and cost and still sends the raw record into context first.",
+        "E": "A bigger context window does not stop the agent reading the deprecated date, and it keeps paying for all 60 fields per call."
       },
       "difficulty": 2,
       "mindset": "Design what a tool returns, not just what it accepts: give the agent the fields it should reason with.",
@@ -225,7 +225,8 @@
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
-      ]
+      ],
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a customer support resolution agent using the Claude Agent SDK. The agent handles high-ambiguity requests like returns, billing disputes, and account issues. It has access to your backend systems through custom Model Context Protocol (MCP) tools (get_customer, lookup_order, process_refund, escalate_to_human). Your target is 80%+ first-contact resolution while knowing when to escalate."
     },
     {
       "id": "f-d2-x1-006",
@@ -407,51 +408,52 @@
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use",
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
-      ]
+      ],
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a customer support resolution agent using the Claude Agent SDK. The agent handles high-ambiguity requests like returns, billing disputes, and account issues. It has access to your backend systems through custom Model Context Protocol (MCP) tools (get_customer, lookup_order, process_refund, escalate_to_human). Your target is 80%+ first-contact resolution while knowing when to escalate."
     },
     {
       "id": "f-d2-x1-010",
       "taskStatementId": "2.2",
-      "scenario": "Developer Productivity with Claude: You are building developer productivity tools with the Claude Agent SDK. The agent helps engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate and automate repetitive tasks, using the built-in tools (Read, Write, Edit, Bash, Grep, Glob) plus MCP servers.",
-      "stem": "An in-process custom tool built with the Agent SDK lets its handler throw raw exceptions, for example `KeyError: 'sku'` when a record is missing a field. A teammate says every handler must be wrapped in try/catch \"because an uncaught exception ends the agent run\". Which statement is MOST accurate?",
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer tools with the Claude Agent SDK that help engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate and automate repetitive tasks, using the built-in tools plus MCP servers.",
+      "stem": "A team-built `get_dependency_graph` tool lets raw exceptions reach the agent. When a directory has no package manifest, Claude receives only this:\n\n```text\nKeyError: 'dependencies'\n```\n\nTraces show the agent calling the tool again with the same path, then giving up and telling the engineer the service \"has no dependencies\". What is the BEST change to the tool?",
       "options": [
         {
           "id": "A",
-          "text": "The teammate is right: an uncaught handler exception ends the query with an error result, so the conversation is lost unless every handler is wrapped."
+          "text": "Catch the error and return an empty dependency list with `isError: false`, so that the agent always gets a well-formed result and never has to deal with an exception."
         },
         {
           "id": "B",
-          "text": "Uncaught exceptions are silently dropped and Claude receives an empty successful result, so wrapping is needed only to make failures visible at all."
+          "text": "Catch the error and return `isError: true` with the text \"Operation failed\", so the agent knows the call failed without seeing internal details."
         },
         {
           "id": "C",
-          "text": "The SDK retries the handler automatically a few times after an uncaught exception, so wrapping only matters for errors that aren't retryable."
+          "text": "Let the exception through, and add a system-prompt line telling the agent that a KeyError from this tool always means it should check the path it passed."
         },
         {
           "id": "D",
-          "text": "The agent loop continues and Claude sees the raw exception text; catching it and returning `isError: true` lets you say exactly what failed and what to try next."
+          "text": "Catch it and return `isError: true` with a validation category, `isRetryable: false`, and a message saying no manifest exists at that path and what path to pass instead."
         }
       ],
       "correct": [
         "D"
       ],
-      "explanation": "Per the Agent SDK custom-tools docs, the in-process MCP server **catches uncaught exceptions and returns them as error results carrying the raw message**; the agent loop continues. Catching the error yourself and returning `isError: true` lets you **compose** what Claude reads: which request failed, the error category, whether to retry and what to try instead. `KeyError: 'sku'` gives Claude almost nothing to act on.",
+      "explanation": "A raw exception gives the agent nothing to act on, so it retries blindly and then misreads the failure as an empty answer. Structured error metadata fixes both: **`isError: true` with a category and `isRetryable: false`** tells it that repeating the call won't help, and a **human-readable description** (no manifest here; pass the package directory) tells it what to do next. It also keeps an **access failure** distinct from a **valid empty result**.",
       "whyWrong": {
-        "A": "The docs state a handler error doesn't stop the agent loop. The reason to catch errors is message quality, not survival.",
-        "B": "Failures are not hidden as successes. The raw exception message reaches Claude as an error result.",
-        "C": "The docs describe no automatic handler retry: the exception becomes an error result that Claude reads, and Claude (or your own code) decides whether to retry."
+        "A": "That disguises a failure as a valid empty result, which is exactly how the agent ended up claiming the service has no dependencies.",
+        "B": "A generic error tells the agent that something failed but not what or whether to retry, so it still can't choose the right recovery.",
+        "C": "This asks the prompt to decode raw exception strings. The tool knows what went wrong and should say so in a structured way."
       },
       "difficulty": 2,
-      "mindset": "Own the error message the agent reads; a raw exception string is not a recovery plan.",
+      "mindset": "Turn exceptions into structured errors the agent can act on.",
       "tags": [
         "isError",
-        "agent-sdk",
-        "custom-tools",
-        "exceptions"
+        "error-categories",
+        "structured-errors"
       ],
       "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/server/tools",
         "https://code.claude.com/docs/en/agent-sdk/custom-tools",
-        "https://modelcontextprotocol.io/specification/2025-06-18/server/tools"
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
       ]
     },
     {
@@ -466,11 +468,11 @@
         },
         {
           "id": "B",
-          "text": "The service account's full access token and its granted scope list, so the agent can work out for itself which permission is missing."
+          "text": "A description saying this action needs a staff member with chargeback authority and that `escalate_to_human` is the next step."
         },
         {
           "id": "C",
-          "text": "A description saying this action needs a staff member with chargeback authority and that `escalate_to_human` is the next step."
+          "text": "The service account's full access token and its granted scope list, so the agent can work out for itself which permission is missing."
         },
         {
           "id": "D",
@@ -483,11 +485,11 @@
       ],
       "correct": [
         "A",
-        "C"
+        "B"
       ],
       "explanation": "A permission failure won't fix itself on retry, so the response should say so explicitly (**category + non-retryable flag**), and the human-readable description should point to the **appropriate recovery**: escalate to someone with authority. That turns wasted retries and a misleading \"try tomorrow\" into a clean handoff.",
       "whyWrong": {
-        "B": "Putting credentials in tool output leaks secrets into the context and logs, and the agent can't change its own permissions anyway.",
+        "C": "Putting credentials in tool output leaks secrets into the context and logs, and the agent can't change its own permissions anyway.",
         "D": "Labelling a permission gap as transient invites pointless retries; permissions aren't granted in seconds.",
         "E": "It's the service account, not the customer, that lacks access. Blaming the customer is inaccurate and harms trust."
       },
@@ -619,7 +621,7 @@
       "correct": [
         "B"
       ],
-      "explanation": "`isRetryable` answers one question: **will repeating this exact call help?** For a validation error the answer is no. Marking it non-retryable and including **what's wrong and what valid input looks like** steers the agent to send a corrected call (or ask the user) instead of an identical retry. Transient failures such as timeouts are the ones that are retryable as-is.",
+      "explanation": "`isRetryable` answers one question: **will repeating this exact call help?** For a validation error the answer is no, so the error is **not retryable unchanged**. That doesn't make the operation hopeless: a **corrected** input may be resent. Marking the error `isRetryable: false` and saying **what's invalid and what a valid value looks like** steers the agent to send a corrected call, or ask the user for a valid date, instead of resending the identical one. Transient failures such as timeouts are the ones that are retryable as-is.",
       "whyWrong": {
         "A": "Backoff only spaces out calls that will fail every time. The input is still invalid.",
         "C": "Removing structured metadata makes recovery decisions harder, not easier.",
@@ -725,7 +727,8 @@
       "sourceRefs": [
         "https://modelcontextprotocol.io/specification/2025-06-18/server/tools",
         "https://www.anthropic.com/engineering/writing-tools-for-agents"
-      ]
+      ],
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a customer support resolution agent using the Claude Agent SDK. The agent handles high-ambiguity requests like returns, billing disputes, and account issues. It has access to your backend systems through custom Model Context Protocol (MCP) tools (get_customer, lookup_order, process_refund, escalate_to_human). Your target is 80%+ first-contact resolution while knowing when to escalate."
     },
     {
       "id": "f-d2-x1-017",
@@ -734,7 +737,7 @@
       "options": [
         {
           "id": "A",
-          "text": "The order database did not respond within ten seconds, so the tool could not check whether the customer has any open orders."
+          "text": "The customer record was retrieved correctly and shows that the customer currently has no saved payment methods on file."
         },
         {
           "id": "B",
@@ -746,7 +749,7 @@
         },
         {
           "id": "D",
-          "text": "The customer record was retrieved correctly and shows that the customer currently has no saved payment methods on file."
+          "text": "The order database did not respond within ten seconds, so the tool could not check whether the customer has any open orders."
         },
         {
           "id": "E",
@@ -754,13 +757,13 @@
         }
       ],
       "correct": [
-        "B",
-        "D"
+        "A",
+        "B"
       ],
       "explanation": "An **empty result from a query that ran correctly is a valid answer** (\"I looked and found nothing\"), so it should be returned as success, ideally with a short note saying so. Errors are for when the tool **couldn't do what was asked**: a timeout (transient), an invalid date range (validation), or a policy block (business). Confusing the two either makes the agent retry real answers or, worse, treat failures as \"no data\".",
       "whyWrong": {
-        "A": "A timeout means the tool couldn't look. Returning it as success would turn an access failure into a false \"no orders\".",
         "C": "A policy refusal is a business error: return `isError` with a non-retryable flag and a customer-friendly reason.",
+        "D": "A timeout means the tool couldn't look. Returning it as success would turn an access failure into a false \"no orders\".",
         "E": "An impossible date range is a validation error the agent should fix, not a successful empty result."
       },
       "difficulty": 2,
@@ -772,7 +775,8 @@
       ],
       "sourceRefs": [
         "https://modelcontextprotocol.io/specification/2025-06-18/server/tools"
-      ]
+      ],
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a customer support resolution agent using the Claude Agent SDK. The agent handles high-ambiguity requests like returns, billing disputes, and account issues. It has access to your backend systems through custom Model Context Protocol (MCP) tools (get_customer, lookup_order, process_refund, escalate_to_human). Your target is 80%+ first-contact resolution while knowing when to escalate."
     }
   ]
 }

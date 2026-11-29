@@ -134,140 +134,145 @@
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
-      ]
+      ],
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a customer support resolution agent using the Claude Agent SDK. The agent handles high-ambiguity requests like returns, billing disputes, and account issues. It has access to your backend systems through custom Model Context Protocol (MCP) tools (get_customer, lookup_order, process_refund, escalate_to_human). Your target is 80%+ first-contact resolution while knowing when to escalate."
     },
     {
       "id": "f-d4-x3-004",
       "taskStatementId": "4.5",
-      "scenario": "Scenario: Structured Data Extraction. Your system uses Claude to pull fields out of unstructured business documents, validates every result against a JSON schema, and must stay accurate while handling odd documents gracefully. Most documents are processed in bulk; no one waits on an individual result.",
-      "stem": "Each of 30,000 batched requests starts with the same 40,000-token extraction guide (field definitions, normalization rules and worked examples), followed by one short document. You added a `cache_control` breakpoint after the guide with the default settings, but usage reports show very few cache reads. What is the BEST change to raise cache hit rates with minimal other changes?",
+      "scenario": "Scenario: Structured Data Extraction. Your system uses Claude to pull fields out of unstructured business documents, validates every result against a JSON schema, and passes the results to downstream systems.",
+      "stem": "Two workloads use the same extraction prompt. In the vendor portal, a supplier uploads an invoice and waits on the confirmation screen to check the extracted fields before submitting. Separately, a backlog of 200,000 archived invoices must be extracted for an audit due in three weeks. Both use synchronous calls today, and finance wants to cut cost. What is the BEST plan?",
       "options": [
         {
           "id": "A",
-          "text": "Move the extraction guide after each document, so that the short and highly variable part of the request is processed first."
+          "text": "Move both workloads to the Message Batches API for the 50% saving, since most batches finish within an hour and suppliers can be emailed when results are ready."
         },
         {
           "id": "B",
-          "text": "Keep the guide as the identical prefix and switch to the 1-hour cache duration, since batch runs can exceed five minutes."
+          "text": "Keep both workloads on synchronous calls, since running one extraction prompt through two different APIs would make their results inconsistent."
         },
         {
           "id": "C",
-          "text": "Replace the guide with a 2,000-token summary, since prompt caching cannot be combined with the Message Batches API discount."
+          "text": "Keep portal uploads on synchronous calls, since a supplier is waiting on each one, and move the archive backlog to the Message Batches API for the 50% saving."
         },
         {
           "id": "D",
-          "text": "Move this job to synchronous calls, because prompt caching only produces cache reads when requests are sent one after another."
+          "text": "Batch the portal uploads during quiet hours, and run the archive backlog synchronously overnight, when demand on the system is lower."
         }
       ],
       "correct": [
-        "B"
+        "C"
       ],
-      "explanation": "The default cache lifetime is 5 minutes, but batch items run concurrently, in any order, over a window that can be much longer. The batch docs specifically suggest the **1-hour cache duration** for batches with shared context. Keeping the guide as the byte-identical prefix before the breakpoint, plus the longer TTL, gives the best chance of hits. Caching discounts **stack** with the batch discount. Hits are still best-effort in a batch.",
+      "explanation": "Match the API to the **latency requirement**. The Message Batches API gives a **50% saving with up to a 24-hour processing window and no latency guarantee**, so it suits non-blocking work such as an audit backlog. A supplier waiting on screen is a **blocking** workflow and needs the synchronous API.",
       "whyWrong": {
-        "A": "The cache works on an identical **prefix**. Putting the variable document first makes every prefix different, so nothing can be reused at all.",
-        "C": "Caching and batching do combine. Shrinking the guide throws away the field definitions and examples that keep extractions accurate.",
-        "D": "You'd lose the 50% batch discount on a job where nobody is waiting, to fix something a TTL setting addresses."
+        "A": "Batches have no latency guarantee and can take up to 24 hours. A supplier waiting on a confirmation screen is a blocking workflow.",
+        "B": "The same prompt behaves the same way through either API. This gives up the saving on three weeks of latency-tolerant work for no benefit.",
+        "D": "This is backwards: it delays the waiting supplier and pays full price for the work nobody is waiting on."
       },
-      "difficulty": 2,
-      "mindset": "Match the cache lifetime to how long the workload really runs, and keep shared context as a stable prefix.",
+      "difficulty": 1,
+      "mindset": "Blocking work stays synchronous; latency-tolerant volume goes to batches.",
       "tags": [
         "message-batches",
-        "prompt-caching",
-        "cost-optimization"
+        "latency",
+        "workload-matching"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
-        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
       ]
     },
     {
       "id": "f-d4-x3-005",
       "taskStatementId": "4.5",
-      "stem": "A retailer must re-categorize 420,000 product listings once using a validated prompt; results are needed within the week, and the merchandising team must be able to trace and re-run any single listing's result. One engineer proposes a single batch with all listings. Another proposes packing 50 listings into each request to cut the request count. Which plan is MOST reliable and cost-effective?",
+      "scenario": "Scenario: Customer Support Resolution Agent. Alongside the live support agent, the analytics team needs historical support tickets re-categorized under a new taxonomy, without anyone waiting on individual results.",
+      "stem": "420,000 closed tickets must each be re-categorized once with a validated prompt. Results are needed within the week, and analysts must be able to trace any ticket's result and re-run a single ticket if it looks wrong. One engineer proposes packing 50 tickets into each request to cut the request count. What is the BEST design?",
       "options": [
         {
           "id": "A",
-          "text": "Pack 50 listings into each request inside one batch, since fewer requests means a smaller batch and less overhead per listing."
+          "text": "Send one ticket per request through the Message Batches API, each with a `custom_id` built from the ticket ID, so every result traces back and can be re-run alone."
         },
         {
           "id": "B",
-          "text": "Send all 420,000 listings as one batch, because the batch API queues and splits very large jobs automatically on the server side."
+          "text": "Pack 50 tickets into each batch request, since fewer and larger requests mean less overhead per ticket and fewer results to collect at the end of the job."
         },
         {
           "id": "C",
-          "text": "Use synchronous calls with high concurrency, because a job of this size exceeds anything the batch API is designed to handle."
+          "text": "Use synchronous calls with high concurrency, since only synchronous responses can be traced reliably back to the individual ticket that each one belongs to."
         },
         {
           "id": "D",
-          "text": "Split the listings into several batches under the per-batch limits, one listing per request, tracking every batch ID and `custom_id` for re-runs."
+          "text": "Send one ticket per request without a `custom_id`, and match each result to its ticket by position, since results come back in submission order."
         }
       ],
       "correct": [
-        "D"
+        "A"
       ],
-      "explanation": "A single batch is limited to **100,000 requests or 256 MB**, whichever comes first, and the docs recommend breaking very large datasets into multiple batches for manageability. Keeping **one listing per request** means each result is independent: a failure affects one listing, and every result maps cleanly back to its `custom_id`. The work is latency-tolerant, so batch pricing applies.",
+      "explanation": "The work is latency-tolerant, so batch processing fits. **One ticket per request** keeps each result independent, and a **`custom_id` per request** ties every result to its ticket, which makes tracing and targeted re-runs straightforward. Packing many items into one request trades that traceability away for a smaller request count.",
       "whyWrong": {
-        "A": "Packing 50 items into one request dilutes attention, lets listings influence each other, and makes one error or truncated output spoil all 50 with no per-listing `custom_id`.",
-        "B": "The API doesn't split oversized batches for you. A batch over the request or size limit is rejected, and nothing in the docs says it is split automatically.",
-        "C": "Size isn't a reason to give up the batch discount. Splitting into several batches handles the volume, and nobody is waiting on individual results."
+        "B": "Fifty tickets in one request dilute attention and let tickets influence each other, and one bad output spoils all 50 with no per-ticket trace.",
+        "C": "Batch results carry the `custom_id` you set, so tracing works fine. This gives up the batch saving on work nobody is waiting for.",
+        "D": "Batch results aren't guaranteed to come back in submission order. `custom_id` is the way to match them."
       },
-      "difficulty": 2,
-      "mindset": "Respect the per-batch limits by splitting across batches, not by cramming many items into one request.",
+      "difficulty": 1,
+      "mindset": "One item per request, one custom_id per item: that's what makes batch results traceable.",
       "tags": [
         "message-batches",
-        "limits",
+        "custom_id",
         "request-design"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
       ]
     },
     {
       "id": "f-d4-x3-006",
       "taskStatementId": "4.5",
-      "stem": "During a period of heavy platform demand, a 90,000-request evaluation batch ends with 86,500 succeeded and 3,500 expired. A manager asks what this means for the bill and what to do next. Which TWO statements are correct? Choose TWO.",
+      "scenario": "Scenario: Multi-Agent Research System. Your research system uses a coordinator and specialized subagents to produce cited reports, and the team runs a large evaluation suite of research questions against the synthesis prompt through the Message Batches API.",
+      "stem": "A 90,000-request evaluation batch ends with 86,500 results `succeeded` and 3,500 `expired`. The evaluation report was due the next morning. Which TWO statements describe the right response? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "The expired requests are billed at the batch rate, because they were accepted into the processing queue before the batch expired."
+          "text": "The API retries expired requests automatically in the next window, so the team only needs to wait for the remaining results to show up in the same batch."
         },
         {
           "id": "B",
-          "text": "The expired requests are not billed, because they were never sent to the model before the 24-hour window ran out for this batch."
+          "text": "Rerun all 90,000 requests in a new batch, since results from a batch with expired requests can't be reliably merged with a later resubmission."
         },
         {
           "id": "C",
-          "text": "Expired requests are retried automatically by the API in the following batch window, so the team does not need to take any action."
+          "text": "`expired` means the 24-hour window closed before those requests were processed, so resubmit only them, matched by their `custom_id`."
         },
         {
           "id": "D",
-          "text": "Resubmit only the expired requests, matched by their `custom_id`, in a new batch rather than rerunning the full 90,000."
+          "text": "Shorten the prompts for the expired requests before resubmitting them, since requests expire when they are too long to finish within the window."
         },
         {
           "id": "E",
-          "text": "Move the whole evaluation suite to synchronous calls permanently, since batch results can never be trusted to complete on time."
+          "text": "Batches have no guaranteed latency, so an evaluation with a deadline should be submitted early enough to absorb up to 24 hours of processing."
         }
       ],
       "correct": [
-        "B",
-        "D"
+        "C",
+        "E"
       ],
-      "explanation": "An `expired` result means the batch reached its 24-hour limit **before that request was sent to the model**, and the docs state these requests **aren't billed** (B). The docs also say heavy demand can slow processing and cause more expirations. The 86,500 succeeded results are fine, so identify the expired items by `custom_id` and **resubmit only those** (D).",
+      "explanation": "An `expired` result means the batch hit its **24-hour window** before that request was processed. The rest of the batch is fine, so **resubmit only the expired requests, identified by `custom_id`**, and merge them in. The deeper lesson is planning: the Message Batches API has **no latency SLA**, so deadline-bound work needs enough lead time for the full window.",
       "whyWrong": {
-        "A": "The docs are explicit that expired requests aren't billed. You pay only for requests that were processed.",
-        "C": "Nothing retries expired requests automatically. You have to resubmit them.",
-        "E": "An evaluation suite is a textbook batch workload, and one partial expiration doesn't change that. Resubmitting a few thousand items is far cheaper than paying full price for everything."
+        "A": "Nothing retries expired requests for you. They have to be resubmitted in a new batch.",
+        "B": "`custom_id` exists so results can be matched across batches. Rerunning the 86,500 good results wastes time and money.",
+        "D": "Expiry means the batch ran out of time before reaching those requests, often under heavy demand. It isn't caused by prompt length."
       },
-      "difficulty": 1,
-      "mindset": "Read each result type for what it means, and retry only what didn't run.",
+      "difficulty": 2,
+      "mindset": "Retry only what didn't run, and schedule batches around the 24-hour window.",
       "tags": [
         "message-batches",
         "expired",
-        "partial-failure",
+        "custom_id",
         "multi-select"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
       ]
     },
     {
@@ -313,7 +318,8 @@
       "sourceRefs": [
         "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
         "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
-      ]
+      ],
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a customer support resolution agent using the Claude Agent SDK. The agent handles high-ambiguity requests like returns, billing disputes, and account issues. It has access to your backend systems through custom Model Context Protocol (MCP) tools (get_customer, lookup_order, process_refund, escalate_to_human). Your target is 80%+ first-contact resolution while knowing when to escalate."
     },
     {
       "id": "f-d4-x3-008",
@@ -355,7 +361,8 @@
       "sourceRefs": [
         "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf",
         "https://code.claude.com/docs/en/best-practices"
-      ]
+      ],
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools using the Claude Agent SDK. The agent helps engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate code, and automate repetitive tasks. It uses the built-in tools (Read, Write, Bash, Grep, Glob) and integrates with Model Context Protocol (MCP) servers."
     },
     {
       "id": "f-d4-x3-009",

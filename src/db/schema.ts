@@ -1,5 +1,6 @@
 // Single source of truth for the database schema. `pnpm db:generate` turns changes into SQL in ./drizzle.
-import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, real, serial, text } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, boolean, index, integer, jsonb, pgTable, primaryKey, real, serial, text, uniqueIndex } from "drizzle-orm/pg-core";
 import type { StudyPlan } from "../lib/content-types";
 
 // Epoch milliseconds everywhere, read back as JS numbers.
@@ -69,7 +70,14 @@ export const questionAttempts = pgTable(
     sessionId: text("session_id"),
     createdAt: ms("created_at").notNull(),
   },
-  (t) => [index("idx_attempts_user").on(t.userId, t.createdAt), index("idx_attempts_question").on(t.questionId)],
+  (t) => [
+    index("idx_attempts_user").on(t.userId, t.createdAt),
+    index("idx_attempts_question").on(t.questionId),
+    // One scored answer per question per practice session, even under a double submit.
+    uniqueIndex("uq_attempts_practice_session_question")
+      .on(t.userId, t.sessionId, t.questionId)
+      .where(sql`${t.sessionId} IS NOT NULL AND ${t.mode} = 'practice'`),
+  ],
 );
 
 export const questionFlags = pgTable(

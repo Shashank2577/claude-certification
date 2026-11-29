@@ -1,0 +1,362 @@
+{
+  "certId": "developer",
+  "domainId": "d1-agents-workflows",
+  "questions": [
+    {
+      "id": "v-d1-n1-033",
+      "taskStatementId": "1.3",
+      "stem": "An agent that writes long SQL migrations as a `run_sql` tool argument sometimes crashes the harness with a JSON parse error. The failing response metadata:\n\n```text\nstop_reason: max_tokens     max_tokens: 1024\ncontent[1]: tool_use run_sql  input: {\"statement\": \"ALTER TABLE invoices ADD COLUMN ...\n```\n\nThe harness checks only whether the content contains a `tool_use` block before executing it. Which correction BEST fixes this?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Wrap the JSON parse in a try/except and execute whatever part of the SQL statement could be parsed from the incomplete input."
+        },
+        {
+          "id": "B",
+          "text": "Raise `max_tokens` well above the longest expected statement and check `stop_reason` before executing any tool call."
+        },
+        {
+          "id": "C",
+          "text": "Tell the model in the system prompt to keep SQL statements under 1,024 characters so they always fit in a single response."
+        },
+        {
+          "id": "D",
+          "text": "Turn on strict tool use for `run_sql`, which guarantees the tool input is always complete, valid JSON, even when the output is cut off."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The response stopped at `max_tokens`, so the `tool_use` input is cut off mid-JSON. Two fixes belong together: give the output enough room for the largest expected tool input (raise `max_tokens`), and make the harness act on `stop_reason`, running tools only when it is `tool_use` and treating `max_tokens` as truncation to recover from. Here raising `max_tokens` really is the fix, because the limit is too low for the task.",
+      "whyWrong": {
+        "A": "Executing a partial SQL statement is dangerous; truncated input must never run.",
+        "C": "Characters are not tokens, and artificially short migrations do not solve truncation; the limit is simply too low.",
+        "D": "Strict mode constrains generated arguments to the schema, but it cannot finish a response that hit the token limit."
+      },
+      "difficulty": 2,
+      "mindset": "Act on stop_reason, and size max_tokens for the largest tool input.",
+      "tags": [
+        "stop-reasons",
+        "max-tokens",
+        "tool-use",
+        "trace-diagnosis"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "v-d1-n1-034",
+      "taskStatementId": "1.3",
+      "stem": "A lead agent delegates a vendor-risk check to a subagent and then writes a report. Users found a report citing findings that no source contains. The trace:\n\n```text\nlead   -> Agent(vendor-risk) \"Check sanctions and breach history for Acme\"\nsub    ... 25 tool calls ...\nsub    ResultMessage subtype=error_max_turns result=None\nlead   <- tool_result: \"\" (empty)\nlead   text: \"The vendor-risk review found no sanctions and two minor breaches...\"\n```\n\nWhat is the BEST correction?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Raise the subagent's `maxTurns` well above 25 so that it always finishes before the lead writes the final report."
+        },
+        {
+          "id": "B",
+          "text": "Have the lead re-run every subagent tool call itself after delegation, so that it can confirm the findings before reporting them."
+        },
+        {
+          "id": "C",
+          "text": "Instruct the lead in its system prompt to double-check that every finding it reports really appears in the subagent's output."
+        },
+        {
+          "id": "D",
+          "text": "Return subagent failures to the lead as explicit errors, and report the check as incomplete."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The subagent hit its turn limit and produced no result, but the lead received an empty string and wrote findings anyway. The missing pattern is explicit **failure propagation** across the delegation boundary: the harness should return a clear error (\"vendor-risk subagent stopped at its turn limit, no findings\") and the lead should report the check as incomplete or retry with a narrower brief. Raising the limit may help later, but without propagation the next failure would be hidden in the same way.",
+      "whyWrong": {
+        "A": "A higher limit reduces how often it happens, but any future failure would still reach the lead as an empty, silent result.",
+        "B": "Re-running delegated work defeats delegation and doubles cost; the lead needs to know the delegation failed.",
+        "C": "A self-check instruction is probabilistic, and an empty result gives the lead nothing to check against."
+      },
+      "difficulty": 3,
+      "mindset": "A failed subagent must look like a failure to its parent.",
+      "tags": [
+        "subagents",
+        "error-propagation",
+        "trace-diagnosis",
+        "hallucination"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/subagents",
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop"
+      ]
+    },
+    {
+      "id": "v-d1-n1-035",
+      "taskStatementId": "1.3",
+      "stem": "Early in a long coding session the user said \"Do not modify anything under `payments/`; that code is frozen for an audit.\" Three hours later, after automatic compaction, the agent edited `payments/ledger.py`. The compaction summary mentions the current refactor but not the freeze. The team wants the constraint to hold for the rest of this session and in future sessions. Which TWO changes BEST address this? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Raise the context window by switching to a larger model so that compaction happens later in the session."
+        },
+        {
+          "id": "B",
+          "text": "Ask Claude to repeat the constraint in each reply so that it stays in the most recent part of the conversation."
+        },
+        {
+          "id": "C",
+          "text": "Disable compaction for the rest of the session so that no early instruction can be summarized away again."
+        },
+        {
+          "id": "D",
+          "text": "Put the constraint in project instructions (CLAUDE.md or the system prompt), which are reloaded rather than summarized."
+        },
+        {
+          "id": "E",
+          "text": "Enforce it with a permission deny rule or PreToolUse hook for edits under `payments/`, so it holds whatever the context contains."
+        }
+      ],
+      "correct": [
+        "D",
+        "E"
+      ],
+      "explanation": "Constraints stated only in conversation can be lost when compaction summarizes older history. Two layers fix it: put durable instructions where they are reloaded instead of summarized (project CLAUDE.md or the system prompt), and for a hard rule, add **deterministic enforcement**, a deny rule or a PreToolUse hook on edits under `payments/`, so the frozen code cannot be changed whatever the context says.",
+      "whyWrong": {
+        "A": "A larger window delays compaction; the constraint is still vulnerable when compaction eventually runs.",
+        "B": "Self-repetition costs tokens on every turn and is still advisory; it does nothing deterministic.",
+        "C": "Without compaction the session eventually runs out of context; it removes a symptom and creates a new failure."
+      },
+      "difficulty": 3,
+      "mindset": "Durable constraints go in reloaded instructions; hard constraints go in enforcement.",
+      "tags": [
+        "compaction",
+        "context-management",
+        "constraints",
+        "trace-diagnosis"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/memory",
+        "https://code.claude.com/docs/en/permissions",
+        "https://code.claude.com/docs/en/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-n1-036",
+      "taskStatementId": "1.3",
+      "stem": "A deployment agent keeps a memory file `deploy_notes.md` with entries such as \"Staging API base URL: https://stg-api.example.com/v1\". After the platform team moved staging to `/v2`, the agent kept calling `/v1` and filing bug reports about 404s, although the current URL appears in the repository's config file, which the agent can read. What is the BEST fix to the memory pattern?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Clear the memory file completely after every deployment so that no stale information can survive from one run to the next."
+        },
+        {
+          "id": "B",
+          "text": "Record a date and source with each entry, and verify it against the current source before acting on it."
+        },
+        {
+          "id": "C",
+          "text": "Move the URL into the system prompt so that it is fixed for every run and the agent stops consulting the memory file for it."
+        },
+        {
+          "id": "D",
+          "text": "Raise the agent's effort level so that it reasons more carefully about whether the remembered URL might be out of date."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Memory is a cache of past observations, not ground truth. Entries should record when and from where they were learned, and the agent should treat them as hints, confirming against the authoritative source (here the repository config) before acting, and updating memory when the two disagree. That keeps the benefits of memory without acting on stale facts.",
+      "whyWrong": {
+        "A": "Wiping memory removes every useful fact along with the stale one; the agent then relearns everything on each run.",
+        "C": "Hard-coding the URL in the prompt creates another stale copy that someone must remember to update.",
+        "D": "More reasoning without a verification step cannot tell that the URL changed."
+      },
+      "difficulty": 2,
+      "mindset": "Treat memory as a dated hint and verify against the source of truth.",
+      "tags": [
+        "memory",
+        "staleness",
+        "trace-diagnosis"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool"
+      ]
+    },
+    {
+      "id": "v-d1-n1-037",
+      "taskStatementId": "1.3",
+      "stem": "The agent turns approved requisitions into purchase orders in the ERP. An ordering agent created duplicate purchase orders. The trace:\n\n```text\n#7  tool_use create_po {\"vendor\":\"V-221\",\"amount\":18400}\n#7  tool_result is_error=true \"upstream timeout after 30s\"\n#8  tool_use create_po {\"vendor\":\"V-221\",\"amount\":18400}\n#8  tool_result {\"po_id\":\"PO-9932\"}\n# ERP later shows PO-9931 and PO-9932, both for V-221 / 18,400\n```\n\nThe first call timed out after the ERP had already created the order. Which correction BEST prevents this?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Tell the agent never to retry `create_po`, and to ask the user how to proceed whenever the tool reports an error."
+        },
+        {
+          "id": "B",
+          "text": "Make `create_po` idempotent with a request key, and check for an existing order after a timeout."
+        },
+        {
+          "id": "C",
+          "text": "Raise the tool's timeout to 120 seconds so that the ERP has enough time to respond before the harness gives up."
+        },
+        {
+          "id": "D",
+          "text": "Reduce the agent's `max_turns` so that it has fewer chances to repeat a write call after a failed attempt."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Retries of write operations must be safe. A timeout does not mean the write failed; here the ERP created PO-9931 and the retry created PO-9932. Making the tool idempotent (the same request key returns the same order) and having the error path check for an existing order turns retries into a safe recovery instead of a duplicate. The error message should also say the outcome is unknown.",
+      "whyWrong": {
+        "A": "Forbidding retries pushes every transient failure to the user; the agent still cannot tell whether the order exists.",
+        "C": "A longer timeout makes the race less likely, but any timeout would still produce the same duplicate on retry.",
+        "D": "Turn limits do not make writes safe; a single retry is enough to duplicate the order."
+      },
+      "difficulty": 2,
+      "mindset": "An agent will retry; make write tools safe to retry.",
+      "tags": [
+        "idempotency",
+        "tool-use",
+        "trace-diagnosis",
+        "error-handling"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ]
+    },
+    {
+      "id": "v-d1-n1-038",
+      "taskStatementId": "1.3",
+      "stem": "A research orchestrator's subagent calls are expensive, and the subagents sometimes follow instructions meant only for the lead. The delegation code is:\n\n```python\nbrief = \"\\n\".join(m.text for m in lead_history)   # entire lead conversation\nbrief += \"\\n\\nNow research: \" + subtopic\nrun_subagent(prompt=brief)\n```\n\nTraces show each subagent prompt near 150,000 tokens, including the lead's notes on report formatting. Which TWO changes BEST restore the intended pattern? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Write a focused brief per subagent: objective, scope boundaries, sources to use and the output format, without the lead's history."
+        },
+        {
+          "id": "B",
+          "text": "Have each subagent return a condensed, structured result so the lead's context receives findings rather than raw material."
+        },
+        {
+          "id": "C",
+          "text": "Cache the lead history with a prompt-caching breakpoint, so that the copy sent to each subagent costs less per call."
+        },
+        {
+          "id": "D",
+          "text": "Ask each subagent in its system prompt to ignore any part of the brief that looks like an instruction for the lead."
+        },
+        {
+          "id": "E",
+          "text": "Switch the subagents to `context: fork`, so that they receive the lead's history automatically instead of as text."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "Subagents are valuable because they start **fresh**: a focused brief gives each one only what it needs, and it returns a condensed result. Pasting the whole lead conversation into every brief defeats that: it multiplies tokens, leaks the lead's instructions into the subagents, and makes their outputs harder to aggregate. Restore both halves of the pattern: concise briefs going in, structured summaries coming out.",
+      "whyWrong": {
+        "C": "Caching makes the bloated prompt cheaper, but the subagents still receive and follow the lead's instructions.",
+        "D": "An instruction to ignore parts of a 150K-token prompt is unreliable; the fix is not to send them.",
+        "E": "A fork copies the conversation by design; that is exactly the history the subagents should not have here."
+      },
+      "difficulty": 3,
+      "mindset": "Fresh context in, condensed result out.",
+      "tags": [
+        "subagent-isolation",
+        "context-management",
+        "trace-diagnosis"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/subagents",
+        "https://www.anthropic.com/engineering/multi-agent-research-system"
+      ]
+    },
+    {
+      "id": "v-d1-n1-039",
+      "taskStatementId": "1.3",
+      "stem": "A harness uses the server-side web search tool. Some answers stop mid-research, and users see text such as \"Let me look at a few more sources...\" as the final reply. The harness code:\n\n```python\nwhile True:\n    resp = client.messages.create(**req)\n    if resp.stop_reason == \"tool_use\":\n        req[\"messages\"] += run_client_tools(resp)\n        continue\n    return final_text(resp)          # end_turn, pause_turn, max_tokens ...\n```\n\nThe failing responses have `stop_reason: \"pause_turn\"`. What is the correct handling?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Treat `pause_turn` like `max_tokens`: raise the output limit and send the original request again from the beginning."
+        },
+        {
+          "id": "B",
+          "text": "Retry the same request with exponential backoff, because `pause_turn` means the search service is temporarily overloaded."
+        },
+        {
+          "id": "C",
+          "text": "Treat `pause_turn` as a refusal and fall back to a different model for the remaining part of the research request."
+        },
+        {
+          "id": "D",
+          "text": "On `pause_turn`, send the assistant content back unchanged in a new request so the server loop resumes."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "`pause_turn` means a **server-tool loop paused** (it reached its iteration limit) and is not finished. Send the assistant content back as it is in the next request and the server continues where it left off. Returning on `pause_turn` presents an unfinished turn as the final answer.",
+      "whyWrong": {
+        "A": "`pause_turn` is not an output-limit stop; restarting from scratch throws away the searches already done.",
+        "B": "Overload is reported as an error (529 / `overloaded_error`), not as a stop reason on a successful response.",
+        "C": "Refusals have their own stop reason, `refusal`; nothing here was declined."
+      },
+      "difficulty": 2,
+      "mindset": "pause_turn means continue, not done.",
+      "tags": [
+        "stop-reasons",
+        "pause-turn",
+        "server-tools",
+        "trace-diagnosis"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "v-d1-n1-040",
+      "taskStatementId": "1.3",
+      "stem": "A support agent's harness ends the loop as soon as a response contains any text block. Users report that the agent says \"Let me check your order status\" and then stops without ever calling the tool. The trace shows the response contained a text block followed by a `tool_use` block, with `stop_reason: \"tool_use\"`. What should the harness use to decide whether the loop continues?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The presence of a `tool_use` block anywhere in the response, regardless of what the stop reason says about the turn."
+        },
+        {
+          "id": "B",
+          "text": "A check for phrases like \"Let me\" in the text, which signal that Claude intends to call a tool in the next turn."
+        },
+        {
+          "id": "C",
+          "text": "The `stop_reason`: continue on `tool_use`, finish on `end_turn`, and handle other values explicitly."
+        },
+        {
+          "id": "D",
+          "text": "A fixed number of iterations per request, since the content of a response cannot reliably tell the harness when to stop."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "A response can contain explanatory text **and** tool calls. `stop_reason` is the authoritative signal: `tool_use` means Claude is waiting for tool results, `end_turn` means it has finished, and values such as `max_tokens`, `pause_turn` and `refusal` need their own handling. Stopping on the first text block cuts the loop off before the tool runs.",
+      "whyWrong": {
+        "A": "Looking only at block types breaks on truncated responses (`max_tokens` with a partial `tool_use`) and ignores other stop reasons.",
+        "B": "Phrase matching is brittle and model-wording-dependent; the API already reports why the turn stopped.",
+        "D": "A fixed count either stops too early or wastes calls; caps are a safety net, not the stop condition."
+      },
+      "difficulty": 1,
+      "mindset": "Let stop_reason drive the loop.",
+      "tags": [
+        "loop-termination",
+        "stop-reasons",
+        "custom-loop"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop"
+      ]
+    }
+  ]
+}

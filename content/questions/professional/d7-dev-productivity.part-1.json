@@ -5,7 +5,7 @@
     {
       "id": "p-d7-b1-001",
       "taskStatementId": "7.1",
-      "stem": "A platform team is rolling Claude Code out to 300 engineers. Security requires that Claude Code's file tools be blocked from reading anything under a `secrets/` directory, in every repository on every managed laptop, including repositories engineers create next month. Engineers must not be able to get around the restriction by editing their own configuration or by switching to a mode that skips permission prompts. What should the architect configure?",
+      "stem": "A platform team is rolling Claude Code out to 300 engineers. Today each repository commits a `.claude/settings.json` with `\"deny\": [\"Read(./secrets/**)\"]`. A security audit of one managed laptop found:\n\n```text\nlaptop eng-114\n  repo acme/new-billing   created 6 days ago   .claude/settings.json: (none)\n  session started with --dangerously-skip-permissions\n  Read secrets/stripe.key   -> allowed\n```\n\nSecurity requires that Claude Code's file tools be blocked from reading anything under `secrets/` in every repository on every managed laptop, including repositories created next month, and that engineers cannot get around it by editing their own configuration or by switching to a mode that skips permission prompts. What should the architect configure?",
       "options": [
         {
           "id": "A",
@@ -27,7 +27,7 @@
       "correct": [
         "C"
       ],
-      "explanation": "Managed settings sit at the top of the settings hierarchy (managed > command line > local > project > user) and cannot be overridden by engineers, so a `Read` deny rule there (for example `Read(secrets/**)`, which as a deny rule matches a `secrets` directory at any depth) covers every repository on every managed machine, including new ones. Deny rules block in every permission mode, including `bypassPermissions`, and `permissions.disableBypassPermissionsMode: \"disable\"` in managed settings stops anyone from enabling bypass mode at all. This is deterministic, organisation-wide enforcement rather than per-repo copies or instructions. The docs are explicit that CLAUDE.md is for behavioural guidance and managed `permissions.deny` is for blocking file paths.",
+      "explanation": "The audited read was allowed because the new repository never received the per-repository file; deny rules hold even in bypass mode, so the gap is coverage, not the mode. Managed settings sit at the top of the settings hierarchy (managed > command line > local > project > user) and cannot be overridden by engineers, so a `Read` deny rule there (for example `Read(secrets/**)`, which as a deny rule matches a `secrets` directory at any depth) covers every repository on every managed machine, including new ones. Deny rules block in every permission mode, including `bypassPermissions`, and `permissions.disableBypassPermissionsMode: \"disable\"` in managed settings stops anyone from enabling bypass mode at all. This is deterministic, organisation-wide enforcement rather than per-repo copies or instructions. The docs are explicit that CLAUDE.md is for behavioural guidance and managed `permissions.deny` is for blocking file paths.",
       "whyWrong": {
         "A": "Per-repository settings only cover repos that already have the file. A CI check catches the gap after the fact, and engineers can still edit or delete a committed file locally, so this is neither org-wide nor tamper-resistant.",
         "B": "CLAUDE.md is context the model reads, not enforcement. Permission rules are enforced by Claude Code regardless of what the model decides; repeating an instruction does not make it a boundary.",
@@ -140,7 +140,7 @@
     },
     {
       "id": "p-d7-b1-004",
-      "taskStatementId": "7.1",
+      "taskStatementId": "7.2",
       "stem": "A regulated fintech lets Claude Code run shell commands, but outbound HTTP must reach only two internal API hosts. An engineer proposes the allow rule `Bash(curl https://api.internal.example.com/*)` plus a CLAUDE.md line saying \"only call approved hosts\". The security architect says the restriction must hold even if Claude tries a variation. Which approach is MOST reliable?",
       "options": [
         {
@@ -229,130 +229,130 @@
     },
     {
       "id": "p-d7-b1-006",
-      "taskStatementId": "7.1",
-      "stem": "A team adds a `claude -p` step to its CI pipeline to fix lint errors. The runner is a long-lived shared build host, not a disposable container. The step must never hang waiting for an approval, and it must never run anything except the repository's lint and test commands, even if the model decides another command would help. Which configuration BEST meets both requirements?",
+      "taskStatementId": "7.2",
+      "stem": "A team runs a lint-fix step on a long-lived shared build host (not a disposable container):\n\n```yaml\n- run: claude -p \"fix the lint errors and re-run lint\" --permission-mode bypassPermissions --disallowedTools \"Bash(rm *)\" \"Bash(curl *)\"\n```\n\nThey switched to `bypassPermissions` because an earlier run with no mode set kept reporting denied tool calls. A review finds that last week's run also executed `npm publish --dry-run` and edited CI config. The step must never run anything except `npm run lint` and `npm test`, and it must not stop to wait for input. Which configuration BEST meets both requirements?",
       "options": [
         {
           "id": "A",
-          "text": "Run with `--permission-mode bypassPermissions` so nothing prompts, and add deny rules for the most dangerous commands such as `rm` and `curl`."
+          "text": "Keep `bypassPermissions` and extend the deny list with `npm publish` and edits to CI config files, adding new entries whenever later reviews find them."
         },
         {
           "id": "B",
-          "text": "Run with `--permission-mode auto` so a classifier approves routine commands without prompting, and rely on it to refuse anything outside the lint and test workflow."
+          "text": "Use `--permission-mode auto`, so that a classifier approves routine commands and refuses anything that falls outside the lint workflow."
         },
         {
           "id": "C",
-          "text": "Run with `--permission-mode dontAsk` and `--allowedTools` listing only the lint and test commands, so anything not pre-approved is denied automatically."
+          "text": "Use `--permission-mode dontAsk` with `--allowedTools` listing `Read`, `Edit` and the two npm commands, so anything else is denied without prompting."
         },
         {
           "id": "D",
-          "text": "Run with `--permission-mode acceptEdits` and state in the prompt that Claude must only run the lint and test commands."
+          "text": "Use `--permission-mode acceptEdits` and state in the prompt that Claude must only run the lint and test commands while fixing files."
         }
       ],
       "correct": [
         "C"
       ],
-      "explanation": "`dontAsk` mode automatically denies any action that would otherwise prompt, while actions covered by `--allowedTools` (permission-rule syntax such as `Bash(npm run lint)` and `Bash(npm test)`) and read-only actions still run. The session never waits for input, so the run cannot hang, and anything outside the allowlist fails closed. The docs name exactly this combination, `claude -p ... --permission-mode dontAsk --allowedTools ...`, as the pattern for running in CI with an exact allowlist.",
+      "explanation": "A `-p` run with no mode set starts in Manual (`default`) mode and **denies** calls that need approval; it does not hang. The earlier failures were missing allow rules, not prompts. `bypassPermissions` approves everything not explicitly denied (allow rules have no effect there), so a deny list is a blocklist that misses `npm publish` and config edits, and the docs reserve the mode for isolated containers. The documented CI pattern is `--permission-mode dontAsk` with `--allowedTools`: listed tools run, everything that would prompt is denied, and the run never waits.",
       "whyWrong": {
-        "A": "`bypassPermissions` is meant for isolated containers or VMs, not a shared host. Allow rules have no effect in it, and a short deny list is a blocklist, so every command nobody thought of is still permitted.",
-        "B": "Auto mode replaces the prompt with a second model's judgment. That is a probabilistic reviewer, not an allowlist: it can approve a command outside lint and test, and it drops a bare `Bash` allow rule rather than enforcing a fixed set. The requirement is deterministic.",
-        "D": "`acceptEdits` auto-approves edits and common filesystem commands such as `mkdir`, `mv` and `cp`, and other shell commands would still prompt or be denied. A prompt instruction is guidance, not enforcement, so it does not limit which commands can run."
+        "A": "A blocklist under bypass is never finished; the next unlisted command still runs, and the mode is meant for isolated environments, not a shared host.",
+        "B": "Auto mode replaces an exact allowlist with a model's judgement, so it can approve a command outside lint and test.",
+        "D": "acceptEdits still leaves other shell commands to prompts or denials, and the prompt sentence is guidance, not an allowlist."
       },
       "difficulty": 3,
-      "mindset": "For unattended runs, pair non-interactive execution with an explicit allowlist that fails closed.",
+      "mindset": "Unattended runs need an allowlist that fails closed, not a blocklist under a mode that approves everything else.",
       "tags": [
         "ci-cd",
         "headless",
         "permission-modes",
-        "least-privilege"
+        "dontAsk"
       ],
       "sourceRefs": [
-        "https://code.claude.com/docs/en/headless",
-        "https://code.claude.com/docs/en/permission-modes"
+        "https://code.claude.com/docs/en/permission-modes",
+        "https://code.claude.com/docs/en/headless"
       ]
     },
     {
       "id": "p-d7-b1-007",
-      "taskStatementId": "7.3",
-      "stem": "A developer adds a PreToolUse hook to the project's `.claude/settings.json` that should append every shell command Claude runs to an audit log. The hook entry uses `\"matcher\": \"bash\"`. `/hooks` lists the hook under PreToolUse, but after Claude runs several shell commands the audit log is still empty. Running the script by hand with sample hook input writes to the log correctly. What should the developer do?",
+      "taskStatementId": "7.2",
+      "stem": "A platform team must record every call Claude Code makes to the internal `payments` MCP server, in every session, and block `refund_issue` calls above a limit. They committed this to `.claude/settings.json`:\n\n```json\n{\n  \"hooks\": {\n    \"PreToolUse\": [\n      { \"matcher\": \"mcp__payments\",\n        \"hooks\": [{ \"type\": \"command\", \"command\": \".claude/hooks/payments-guard.sh\" }] }\n    ]\n  }\n}\n```\n\n`/hooks` lists the entry, and the script logs and blocks correctly when run by hand with sample input. In real sessions the audit log stays empty while `mcp__payments__refund_issue` calls go through. What is the BEST fix?",
       "options": [
         {
           "id": "A",
-          "text": "Change the matcher to `\"Bash\"`, because matchers compare against tool names case-sensitively, then start a `claude --debug` session to confirm the hook now fires."
+          "text": "Change the matcher to `mcp__payments__.*` so it is read as a pattern for every tool on that server, and confirm with `claude --debug`."
         },
         {
           "id": "B",
-          "text": "Move the hook into a standalone `.claude/hooks.json` file, because hooks defined inside `settings.json` are only loaded for plugins."
+          "text": "Move the hook to `PostToolUse`, because MCP tool calls are only exposed to hooks once the server has returned a result for them."
         },
         {
           "id": "C",
-          "text": "Restart Claude Code, because changes to `settings.json` only take effect when a new session starts."
+          "text": "Change the matcher to `*` so the hook fires for every tool call in every session, and have the script exit early unless the tool name begins with `mcp__payments`."
         },
         {
           "id": "D",
-          "text": "Register the script on PostToolUse instead, because a PreToolUse hook cannot see a Bash command until after it has run."
+          "text": "Replace the hook with a `permissions.deny` rule for `mcp__payments__refund_issue`, since hooks cannot see the arguments of MCP tool calls."
         }
       ],
       "correct": [
         "A"
       ],
-      "explanation": "`/hooks` showing the entry proves the hook loaded, and the script works when run by hand, so the matcher is the remaining suspect. Matching is case-sensitive and tool names are capitalised (`Bash`, `Edit`, `Write`, `Read`), so `\"bash\"` matches nothing and the hook fails silently. The docs' next step when a listed hook does not fire is to start a session with `claude --debug`: the debug log records each event, which matchers were checked, and the hook's exit code and output.",
+      "explanation": "A matcher made only of letters, digits, `_`, `-`, spaces, `,` and `|` is compared as an **exact string**. `mcp__payments` therefore matches a tool literally named `mcp__payments`, and no such tool exists; MCP tools are named `mcp__<server>__<tool>`. The docs say so directly: to match every tool from a server, append `.*` to the server prefix, which moves the matcher onto the regular-expression path. `claude --debug` then shows whether the matcher fired. The `*` option also works mechanically, but it runs the guard on every tool call in every session and pushes the scoping logic into a script, which is a weaker design than a correct matcher.",
       "whyWrong": {
-        "B": "This is backwards. Project and user hooks go under the `\"hooks\"` key in a settings file; there is no standalone hooks file for them. Only plugins load a separate `hooks/hooks.json`.",
-        "C": "Edits to `settings.json` take effect in the running session after a short delay, and `/hooks` already shows the hook, so it has loaded. A restart would leave the same wrong matcher in place.",
-        "D": "PreToolUse hooks receive the tool input, including the Bash command, before the tool runs. That is what lets them block calls. Changing the event does not fix a matcher that matches nothing."
+        "B": "PreToolUse receives the tool name and input before the call runs, which is what lets it block. PostToolUse runs after the refund has been issued, so it cannot enforce the limit.",
+        "C": "It would fire, but it runs a script on every tool call of every session to fix what is only a matcher typo, and the scoping now lives in shell code nobody reviews with the config.",
+        "D": "A deny rule blocks every refund, not just those above the limit, and it records nothing. PreToolUse hooks do receive MCP tool arguments."
       },
       "difficulty": 2,
-      "mindset": "When a hook is loaded but never fires, check the matcher against the exact tool name, then confirm with debug logs instead of guessing.",
+      "mindset": "When a hook never fires but the script works by hand, check how the matcher is parsed before changing the event or the design.",
       "tags": [
         "hooks",
-        "debugging",
         "matchers",
-        "configuration"
+        "mcp",
+        "debugging"
       ],
       "sourceRefs": [
-        "https://code.claude.com/docs/en/debug-your-config",
-        "https://code.claude.com/docs/en/hooks"
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/debug-your-config"
       ]
     },
     {
       "id": "p-d7-b1-008",
-      "taskStatementId": "7.3",
-      "stem": "An engineer in a monorepo reports that Claude \"keeps ignoring\" the API-versioning rules the team documented. Teammates have suggested rewriting the rules in capital letters, switching to a larger model, or moving everything into one giant root CLAUDE.md. Before changing anything, the architect wants to establish what instructions Claude actually received in the engineer's session. Which TWO steps should come first? Choose TWO.",
+      "taskStatementId": "7.2",
+      "stem": "An engineer in a monorepo reports that Claude \"keeps ignoring\" the team's API-versioning rules. Teammates suggest rewriting them in capitals, switching to a larger model, or merging everything into one giant root CLAUDE.md. Before changing anything, the architect wants to establish what instructions Claude actually received in that engineer's session. Which TWO steps should come first? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "Rewrite the versioning rules with \"IMPORTANT\" and \"MUST\" markers and run the same task again to see whether compliance improves."
+          "text": "Run `/permissions` in the engineer's session to list the rules in effect and the settings file each one was loaded from."
         },
         {
           "id": "B",
-          "text": "Run `/context` in the engineer's session and check the **Memory files** list to confirm which CLAUDE.md and rules files were actually loaded."
+          "text": "Run `/context all` in the engineer's session and check the **Memory files** list to confirm which CLAUDE.md and rules files loaded."
         },
         {
           "id": "C",
-          "text": "Switch the session to the most capable model available, since a stronger model follows long instructions more reliably."
+          "text": "Run `/memory` to list the CLAUDE.md and memory files at each scope, and open the relevant ones to read what the rules actually say."
         },
         {
           "id": "D",
-          "text": "Ask Claude to list every rule it is currently following and treat its answer as the record of what was loaded."
+          "text": "Ask Claude to list every rule it is currently following, and treat its answer as the record of what was loaded into the session."
         },
         {
           "id": "E",
-          "text": "Run `/memory` to list the CLAUDE.md and memory files at user and project scope, and open the relevant ones to read what the versioning rules actually say."
+          "text": "Run `/hooks` to check whether a hook is rewriting Claude's edits after the versioning rules have already been applied."
         }
       ],
       "correct": [
         "B",
-        "E"
+        "C"
       ],
-      "explanation": "Diagnose before you change anything. The docs' own troubleshooting steps for \"Claude isn't following my CLAUDE.md\" are: run `/context` and check the **Memory files** list to confirm the file actually loaded, then use `/memory` to open the CLAUDE.md and memory files across scopes and look for vague or conflicting instructions. Common monorepo root causes include rules sitting in a file that never loaded (a subdirectory CLAUDE.md that only loads on demand, user scope on one laptop, or a path-scoped rule whose glob does not match) or two files that contradict each other, in which case Claude may follow either. Together the two commands give ground truth about what was in context and what it said.",
+      "explanation": "Diagnose before you change anything. `/context all` gives the full breakdown of what is in context, including the **Memory files** list, so you can see whether the versioning rules loaded at all (a subdirectory CLAUDE.md that never triggered, a rule on one laptop's user scope, a path-scoped rule whose glob does not match). `/memory` then lets you open each file across scopes and spot vague or contradictory wording, where Claude may follow either instruction. Together they give ground truth about what was in context and what it said.",
       "whyWrong": {
-        "A": "This changes the input before the cause is known. If the file never loaded, emphasis markers change nothing.",
-        "C": "A bigger model cannot follow instructions that never reached its context. It is the classic \"throw a bigger model at it\" distractor.",
-        "D": "Model self-report is not a reliable record of loaded context. The tooling (`/context`, or an `InstructionsLoaded` hook for logging) shows the loaded files deterministically."
+        "A": "`/permissions` shows allow, ask and deny rules, not which CLAUDE.md or rules files loaded; the versioning rules are instruction content.",
+        "D": "Model self-report is not a reliable record of loaded context; the tooling shows it deterministically.",
+        "E": "A hook is a possible later suspect, but it says nothing about which instructions Claude received; establish what loaded first."
       },
       "difficulty": 2,
-      "mindset": "Debug with ground truth from the tooling (/context, /memory) before changing prompts or models.",
+      "mindset": "Establish what was actually in context before rewriting or escalating.",
       "tags": [
         "debugging",
         "claude-md",
@@ -362,12 +362,12 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/memory",
         "https://code.claude.com/docs/en/debug-your-config",
-        "https://code.claude.com/docs/en/context-window"
+        "https://code.claude.com/docs/en/best-practices"
       ]
     },
     {
       "id": "p-d7-b1-009",
-      "taskStatementId": "7.3",
+      "taskStatementId": "7.2",
       "stem": "After a teammate rotated credentials, an engineer notices that Claude Code no longer uses the team's issue-tracker MCP tools. When asked to look up a ticket, Claude says it cannot reach the tracker and offers to search the web instead. Nothing else in the project changed, and the server definition is still in the committed `.mcp.json`. What is the MOST effective first step?",
       "options": [
         {
@@ -380,7 +380,7 @@
         },
         {
           "id": "C",
-          "text": "Switch to a larger model, since it will be better at recognising when an MCP tool is the right choice for ticket lookups."
+          "text": "Run `/permissions` to check whether the credential rotation added a deny rule for `mcp__tracker__*` that hides the tools."
         },
         {
           "id": "D",
@@ -394,9 +394,9 @@
       "whyWrong": {
         "A": "Descriptions affect which tool gets chosen only when the tools are present. Here they are not loaded at all.",
         "B": "An instruction cannot make a disconnected server's tools appear, so this treats a connectivity failure as a prompting problem.",
-        "C": "No model can call a tool that is not in its tool list. This is the bigger-model distractor."
+        "C": "A deny rule would remove the tools silently; Claude saying it cannot reach the tracker points to the server's connection or authentication, which `/mcp` shows."
       },
-      "difficulty": 2,
+      "difficulty": 1,
       "mindset": "Separate 'tool not available' from 'tool not chosen': check connection status before tuning prompts or descriptions.",
       "tags": [
         "mcp",
@@ -409,141 +409,47 @@
       ]
     },
     {
-      "id": "p-d7-b1-010",
-      "taskStatementId": "7.3",
-      "stem": "A nightly Claude API job that summarises support tickets has started failing intermittently. Logs show two distinct problems: bursts of HTTP 529 `overloaded_error` responses at peak hours, and, on the last three days of the month, HTTP 429 `rate_limit_error` responses whose message says the organisation has crossed its usage tier's monthly API usage threshold (`error_code: enforced_spend_limit_reached`), with no `retry-after` header. The on-call engineer wants a fix that is correct and avoids wasted retries. Which TWO actions are most appropriate? Choose TWO.",
-      "options": [
-        {
-          "id": "A",
-          "text": "Treat both errors the same way by raising the SDK's `max_retries` to a very high value with long backoff, so the job eventually succeeds on its own overnight."
-        },
-        {
-          "id": "B",
-          "text": "Request a higher rate-limit tier to stop the 529 errors, since 529 means the organisation exceeded its own request quota."
-        },
-        {
-          "id": "C",
-          "text": "Retry the 529 responses with exponential backoff and jitter, since 529 signals temporary platform-wide load rather than the organisation's own limit."
-        },
-        {
-          "id": "D",
-          "text": "Keep retrying the spend-cap 429 every minute until requests succeed again, since every 429 is a rate-limit condition that clears as the token bucket refills."
-        },
-        {
-          "id": "E",
-          "text": "Stop retrying the spend-cap 429, alert the owning team, and have an admin request a higher limit or reschedule the work, because retries fail until access resumes."
-        }
-      ],
-      "correct": [
-        "C",
-        "E"
-      ],
-      "explanation": "The two codes mean different things. 529 `overloaded_error` means the API is temporarily overloaded across all users, so backing off with jitter and retrying is appropriate (the SDK does this automatically for transient failures). 429 means your own organisation's limits. A per-minute rate-limit 429 carries `retry-after` and recovers on its own, but the tier spend-cap 429 has no `retry-after`, carries `error_code: enforced_spend_limit_reached`, and keeps failing until 00:00 UTC on the first of next month or until a higher limit is granted. The docs say retrying, including the SDK's automatic retries, fails until access resumes. That calls for an alert and an admin action, not a loop. (A spend limit you set yourself below the tier cap returns a 400 instead; the stem's 429 with that error code is the tier cap.)",
-      "whyWrong": {
-        "A": "Unlimited retries waste requests on the spend-cap case, which will not recover by itself for days, and they hide the operational problem instead of surfacing it.",
-        "B": "This mixes up the two codes. 529 is platform-wide overload, not your org's quota, so a higher tier does not address it.",
-        "D": "A spend-cap 429 is not temporary and is deliberately sent without `retry-after`. Retrying every minute just burns requests until the cap resets or is raised."
-      },
-      "difficulty": 3,
-      "mindset": "Classify errors before choosing a recovery: transient load gets backoff; a hard limit gets escalation, not retries.",
-      "tags": [
-        "error-handling",
-        "rate-limits",
-        "operations",
-        "retries"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/api/errors",
-        "https://platform.claude.com/docs/en/api/rate-limits"
-      ]
-    },
-    {
       "id": "p-d7-b1-011",
-      "taskStatementId": "7.3",
-      "stem": "A project CLAUDE.md says that modules under `legacy/` are deprecated and must never be recommended as patterns for new code. In the main conversation Claude follows this. When Claude hands codebase research to the built-in Explore subagent, though, the subagent's findings repeatedly recommend `legacy/` modules as examples to copy. `/context` confirms the project CLAUDE.md is loaded in the main session. What explains this, and what is the BEST fix?",
+      "taskStatementId": "7.2",
+      "stem": "A team's project CLAUDE.md says modules under `legacy/` are deprecated and must not be copied as patterns. The main conversation follows this, but research Claude delegates keeps recommending `legacy/` modules. An engineer captured this from one session:\n\n```text\n/context all  (main session)\n  Memory files: ./CLAUDE.md, .claude/rules/api.md\nDelegations this session\n  Explore  \"find examples of retry handling\"   -> recommends legacy/http_retry.py\n  Explore  \"how do we paginate API calls?\"      -> recommends legacy/pager.py\n```\n\nResearch tasks like these run several times a day for the whole team. Which change fixes it MOST durably?",
       "options": [
         {
           "id": "A",
-          "text": "The project CLAUDE.md has grown too long for the subagent to attend to; split it into several `.claude/rules/` files so each rule gets more weight."
+          "text": "Split the project CLAUDE.md into smaller `.claude/rules/` files so that the deprecation rule is shorter and gets more of the subagent's attention when it runs."
         },
         {
           "id": "B",
-          "text": "The built-in Explore and Plan subagents skip CLAUDE.md by design; restate the convention in the delegation prompt, or use a custom research subagent, which loads CLAUDE.md like the main conversation."
+          "text": "Commit a custom research subagent in `.claude/agents/` with read-only tools; unlike the built-in Explore and Plan agents, it loads the project CLAUDE.md."
         },
         {
           "id": "C",
-          "text": "Subagents read only the user-level `~/.claude/CLAUDE.md`, so each engineer should copy the convention into their own user file."
+          "text": "Ask each engineer to add the deprecation rule to their own `~/.claude/CLAUDE.md`, since subagents read user-level memory before project memory."
         },
         {
           "id": "D",
-          "text": "Set `omitClaudeMd: false` in the Explore subagent's frontmatter so that it starts loading the project CLAUDE.md."
+          "text": "Set `omitClaudeMd: false` in the Explore agent's frontmatter, so that the built-in research subagent starts reading the project CLAUDE.md."
         }
       ],
       "correct": [
         "B"
       ],
-      "explanation": "To keep research fast and cheap, the built-in Explore and Plan subagents skip CLAUDE.md files (and the git status snapshot). Every other built-in subagent, and any custom subagent, loads the same CLAUDE.md hierarchy as the main conversation unless its own definition opts out. The docs' fix for Explore or Plan is to restate the instruction in the delegating prompt; if the convention matters on every research task, a custom subagent that loads CLAUDE.md (or carries the rule in its own prompt) is the durable option.",
+      "explanation": "The built-in Explore and Plan subagents start **without** your CLAUDE.md files (and the git status snapshot) to keep research fast and cheap. That is why the main session, which `/context all` shows loading `./CLAUDE.md`, behaves while every Explore delegation does not. Other subagents, including custom ones, load the CLAUDE.md hierarchy unless their definition sets `omitClaudeMd`. For a one-off task the docs suggest restating the rule in the delegation prompt; because this happens daily across the team, a committed custom research subagent with read-only tools is the durable fix.",
       "whyWrong": {
-        "A": "Length is not the issue: Explore does not receive the project CLAUDE.md at all, so splitting it into rules files changes nothing for that subagent.",
-        "C": "This is false. Custom subagents load every level of the CLAUDE.md hierarchy, and Explore skips user-level CLAUDE.md as well, so copying the rule to personal files would not help.",
-        "D": "`omitClaudeMd` is a field for your own subagent definitions, and it only removes CLAUDE.md. Explore is built in, and skipping CLAUDE.md is how it is designed to work; there is no documented frontmatter to edit for it."
+        "A": "Length is not the cause. Explore never receives the project CLAUDE.md, so reorganising it changes nothing for that subagent.",
+        "C": "Explore skips user-level CLAUDE.md too, and copying a team rule into personal files makes it drift between engineers.",
+        "D": "`omitClaudeMd` is a field for your own agent definitions; Explore is built in and skipping CLAUDE.md is its designed behaviour."
       },
       "difficulty": 2,
-      "mindset": "Know what context each agent actually receives; a subagent that never got the instructions cannot follow them.",
+      "mindset": "Know which context a delegated agent actually starts with before you blame the instruction.",
       "tags": [
         "subagents",
         "claude-md",
-        "debugging",
+        "explore",
         "context"
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/sub-agents",
-        "https://code.claude.com/docs/en/debug-your-config"
-      ]
-    },
-    {
-      "id": "p-d7-b1-012",
-      "taskStatementId": "7.3",
-      "stem": "A team's committed `.claude/settings.json` allows `Bash(git *)`. One engineer wants a personal rule, in every project on her laptop, that stops Claude from running `git push`. She opens `~/.claude.json`, adds a `permissions` block containing `\"deny\": [\"Bash(git push *)\"]`, and saves. In new sessions Claude still pushes, and `/permissions` does not list her rule. `/status` shows that no managed settings are in effect. What should she do?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Move the `permissions` block into `~/.claude/settings.json`; `~/.claude.json` is Claude Code's own state file (sign-in, MCP servers, per-project state), not where permissions, hooks or env are read from."
-        },
-        {
-          "id": "B",
-          "text": "Add the deny rule to `.claude/settings.local.json` in every repository instead, because a user-level rule can never override a project-level allow rule."
-        },
-        {
-          "id": "C",
-          "text": "Rewrite the rule as `Bash(git push)` without the wildcard, because patterns with a space and `*` are not supported in deny rules."
-        },
-        {
-          "id": "D",
-          "text": "Add \"never run git push\" to her user-level `~/.claude/CLAUDE.md`, since that file loads in every project."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "`~/.claude.json` and `~/.claude/settings.json` are two different files. `~/.claude.json` is written by Claude Code for its own state: the sign-in session, MCP server configurations, per-project state such as trust decisions, and global config keys. User-level `permissions`, `hooks` and `env` belong in `~/.claude/settings.json`. Once the rule is there it applies in every project, and it wins over the team's `Bash(git *)` allow, because deny rules from any scope are evaluated before allow rules. `/permissions` will then list it along with the file it came from.",
-      "whyWrong": {
-        "B": "The premise is wrong: a user-level deny blocks a project-level allow, because deny rules from every scope are evaluated before allow rules. Copying the rule into each repository is also per-project busywork that misses new repositories.",
-        "C": "`Bash(git push *)` is valid permission syntax. The rule is not loaded at all, which is why `/permissions` does not show it, so changing the pattern does not help.",
-        "D": "CLAUDE.md is guidance the model reads, not enforcement. It does not override an allow rule, and it cannot guarantee that a push never runs."
-      },
-      "difficulty": 2,
-      "mindset": "When a setting seems ignored, first confirm it is in a file Claude Code actually reads for that key.",
-      "tags": [
-        "settings",
-        "permissions",
-        "debugging",
-        "configuration"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/debug-your-config",
-        "https://code.claude.com/docs/en/settings",
-        "https://code.claude.com/docs/en/permissions"
+        "https://code.claude.com/docs/en/memory"
       ]
     }
   ]

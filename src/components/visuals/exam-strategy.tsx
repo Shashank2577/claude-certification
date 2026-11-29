@@ -396,10 +396,11 @@ function Funnel({ step, remaining, reduce }: { step: number; remaining: number; 
   );
 }
 
-// Official exam guides: Foundations 60 items, Professional 63 items, both 120 minutes.
+// Official exam guides: Architect–Foundations 60 items; Associate, Developer and Architect–Professional
+// (7 Dec 2026 guides) 70 items, 60 of them scored. All 120 minutes.
 const EXAMS = [
   { id: "f", label: "Foundations", items: 60 },
-  { id: "p", label: "Professional", items: 63 },
+  { id: "p", label: "70-item exams", items: 70 },
 ] as const;
 const MINUTES = 120;
 const CHECKPOINTS = [15, 30, 45];

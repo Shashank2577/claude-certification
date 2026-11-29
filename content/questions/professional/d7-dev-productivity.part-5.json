@@ -1,0 +1,1170 @@
+{
+  "certId": "professional",
+  "domainId": "d7-dev-productivity",
+  "questions": [
+    {
+      "id": "p-d7-n2-007",
+      "taskStatementId": "7.2",
+      "stem": "An internal ops agent built on the Agent SDK must never run shell commands that touch the production cluster. The team implemented the check in a permission callback:\n\n```python\noptions = ClaudeAgentOptions(\n    allowed_tools=[\"Read\", \"Grep\", \"Bash\"],\n    can_use_tool=block_prod_commands,   # denies kubectl --context=prod ...\n)\n```\n\nAt startup the SDK logs `canUseTool will not be invoked for: Bash`, and a test run executed `kubectl --context=prod get secrets` without the callback firing. Read-only Bash commands should keep running without prompts. What is the BEST fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Move the production check into a `PreToolUse` hook that inspects every Bash command and returns a deny, since hooks run for auto-approved calls too."
+        },
+        {
+          "id": "B",
+          "text": "Switch to `permission_mode=\"bypassPermissions\"`, so that every tool call is evaluated by the same rules and the callback is consulted for Bash."
+        },
+        {
+          "id": "C",
+          "text": "Add `Bash(kubectl --context=prod *)` to `disallowed_tools`, so production commands are denied before the callback is needed."
+        },
+        {
+          "id": "D",
+          "text": "Remove `Read` and `Grep` from `allowed_tools`, so that every call goes through the callback and the agent is prompted consistently for each tool it uses."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "A bare tool name in `allowed_tools` auto-approves that tool's calls before `canUseTool` is consulted, which is exactly what the startup warning says. Auto-approved calls never reach the callback, so checks placed there are silently bypassed. The docs' answer is a `PreToolUse` hook: it runs for calls that an allow rule, `acceptEdits` or `bypassPermissions` approves, and a hook deny applies even in `bypassPermissions`. Removing `Bash` from `allowed_tools` would also route its calls to the callback, but every non-read-only command would then need a decision, which is the slower partial fix.",
+      "whyWrong": {
+        "B": "In bypassPermissions, calls are approved before the callback in almost every case, so the check would run even less.",
+        "C": "It matches one spelling; `kubectl --context prod`, a kubeconfig default context or a wrapper script slips past, so it is not a reliable boundary.",
+        "D": "It changes how Read and Grep are approved and does nothing about Bash, which is still auto-approved by its own entry."
+      },
+      "difficulty": 3,
+      "mindset": "Put must-hold checks where every call passes, not where only unapproved calls arrive.",
+      "tags": [
+        "agent-sdk",
+        "permissions",
+        "hooks",
+        "canUseTool"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/permissions",
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "p-d7-n2-008",
+      "taskStatementId": "7.2",
+      "stem": "A CI service uses the Agent SDK with a test-runner subagent:\n\n```python\noptions = ClaudeAgentOptions(\n    permission_mode=\"dontAsk\",\n    allowed_tools=[\"Read\", \"Grep\", \"Glob\", \"Agent\"],\n    agents={\"test-runner\": AgentDefinition(\n        description=\"Runs the unit tests and reports failures\",\n        prompt=\"Run the test suite and summarise failing tests.\",\n        tools=[\"Read\", \"Bash\"])},\n)\n```\n\nEvery run ends with the subagent reporting that its `npm test` call was denied. The team wants the subagent to run only `npm test` (with or without arguments), still with no prompts and nothing else allowed. What should they change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Change `permission_mode` to `bypassPermissions`, since a subagent cannot use a tool that its parent session never pre-approves."
+        },
+        {
+          "id": "B",
+          "text": "Add `permissionMode=\"acceptEdits\"` to the subagent definition, so that it approves its own Bash calls on its own while the parent stays in `dontAsk`."
+        },
+        {
+          "id": "C",
+          "text": "Add `\"Bash(npm test *)\"` to `allowed_tools`, because listing Bash in the subagent's `tools` makes it available but does not pre-approve it."
+        },
+        {
+          "id": "D",
+          "text": "Replace `tools=[\"Read\", \"Bash\"]` with `tools=[\"Bash(npm test *)\"]`, so that the subagent's tool list itself acts as the allowlist."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "An `AgentDefinition`'s `tools` field limits which tools the subagent has; the docs say listing a tool there does not pre-approve it. Under `dontAsk`, any call that would prompt is denied, so the subagent's Bash call fails. A scoped allow rule, `Bash(npm test *)`, in `allowed_tools` approves just that command, and everything else stays denied without prompting. Setting the subagent's own mode would technically apply under a `dontAsk` parent, but `acceptEdits` does not approve arbitrary shell commands, so it would not fix this.",
+      "whyWrong": {
+        "A": "Bypass approves everything, which breaks the nothing-else-allowed requirement, and allow rules have no effect in it.",
+        "B": "acceptEdits auto-approves edits and common filesystem commands, not `npm test`, so the call would still be denied.",
+        "D": "`tools` takes tool names to make available; it is not a permission rule and would not approve the call."
+      },
+      "difficulty": 2,
+      "mindset": "Availability and approval are separate controls; configure both.",
+      "tags": [
+        "agent-sdk",
+        "subagents",
+        "dontAsk",
+        "permissions"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/subagents",
+        "https://code.claude.com/docs/en/agent-sdk/permissions"
+      ]
+    },
+    {
+      "id": "p-d7-n2-009",
+      "taskStatementId": "7.2",
+      "stem": "A team runs an Agent SDK code-review service on shared build hosts. Its behaviour differs between hosts, and the `init` message on one host shows:\n\n```text\nsetting sources: user, project, local\nhooks: PostToolUse(auto-format)   from ~/.claude/settings.json  (build user)\nCLAUDE.md:  ./CLAUDE.md (repo), ~/.claude/CLAUDE.md (build user)\n```\n\nThe team wants every run to use only what the repository commits (its CLAUDE.md and `.claude/settings.json`) plus the organization's managed policy, regardless of what is in a build user's home directory. What should they set?",
+      "options": [
+        {
+          "id": "A",
+          "text": "`setting_sources=[]`, so that no filesystem settings load at all and the service is fully deterministic on every host."
+        },
+        {
+          "id": "B",
+          "text": "`setting_sources=[\"project\"]`, so that the repository's settings and CLAUDE.md load and user and local settings do not."
+        },
+        {
+          "id": "C",
+          "text": "A system prompt telling the agent to ignore any instructions or hooks that come from the build user's home directory."
+        },
+        {
+          "id": "D",
+          "text": "`permission_mode=\"dontAsk\"`, so that hooks and instructions from untrusted sources are denied instead of being applied in the run."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "`setting_sources` controls which filesystem settings the SDK loads: user, project and local by default. Passing `[\"project\"]` keeps the repository's committed settings and its CLAUDE.md (CLAUDE.md loading requires `\"project\"`) and drops the build user's files. Endpoint-managed policy loads regardless of this option, so the organization's rules still apply. An empty list would also remove the user files but drops the repository's CLAUDE.md and settings the team wants.",
+      "whyWrong": {
+        "A": "It removes the user files but also the repository's CLAUDE.md and settings, which the team wants loaded.",
+        "C": "The hook runs in the client whatever the model is told, and a prompt cannot unload a CLAUDE.md.",
+        "D": "Permission modes decide tool approvals; they do not choose which settings files or hooks load."
+      },
+      "difficulty": 2,
+      "mindset": "Make an embedded agent's configuration explicit instead of inheriting whatever the host has.",
+      "tags": [
+        "agent-sdk",
+        "settingSources",
+        "configuration",
+        "ci-cd"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/python",
+        "https://code.claude.com/docs/en/agent-sdk/claude-code-features"
+      ]
+    },
+    {
+      "id": "p-d7-n2-010",
+      "taskStatementId": "7.2",
+      "stem": "A nightly Agent SDK job applies dependency upgrades. To contain cost the team set `max_turns=40` and `max_budget_usd=5`. The pipeline marks a run green when the Python process exits without an exception. A runaway run last week ended with this final message, yet the job was green and its half-finished branch was pushed:\n\n```json\n{\"type\": \"result\", \"subtype\": \"error_max_turns\",\n \"terminal_reason\": \"max_turns\", \"num_turns\": 40, \"total_cost_usd\": 3.91}\n```\n\nWhich change BEST makes the caps work as a guardrail?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Raise `max_turns` to 200 so the job can finish its upgrades, and rely on `max_budget_usd` alone to stop runs that go wrong."
+        },
+        {
+          "id": "B",
+          "text": "Lower `max_budget_usd` to 2 so that runaway runs stop sooner, since the budget cap is enforced more strictly than the turn cap."
+        },
+        {
+          "id": "C",
+          "text": "Remove both caps and rely on the organization's monthly spend limit in the Console to bound the cost of any runaway job."
+        },
+        {
+          "id": "D",
+          "text": "Branch on the result's `subtype`: treat `error_max_turns` and `error_max_budget_usd` as failures, so nothing is pushed and the run goes red."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The caps did their job: the SDK stopped the loop and returned a result with `subtype: \"error_max_turns\"`. The gap is in the pipeline, which treats any clean process exit as success. The result subtypes distinguish `success` from `error_max_turns`, `error_max_budget_usd` and `error_during_execution`, so the job must check them before pushing. Keep headroom on the budget cap: the docs note the client-side estimate can pass the value you set.",
+      "whyWrong": {
+        "A": "A bigger cap only moves the point at which the same unhandled outcome happens.",
+        "B": "Both caps already stop the loop; a lower budget only changes when, and the pipeline still pushes whatever it gets.",
+        "C": "An org-wide spend limit stops every workload when reached and does nothing to stop a broken branch being pushed."
+      },
+      "difficulty": 2,
+      "mindset": "A cap is only a guardrail if the caller acts on the outcome it reports.",
+      "tags": [
+        "agent-sdk",
+        "max-turns",
+        "budget",
+        "ci-cd"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/python",
+        "https://code.claude.com/docs/en/agent-sdk/cost-tracking"
+      ]
+    },
+    {
+      "id": "p-d7-n2-011",
+      "taskStatementId": "7.2",
+      "stem": "A data team runs an Agent SDK pipeline inside a disposable container, with the main session in `bypassPermissions` so its ETL steps never stop. They added a research subagent that should only read and summarise source files:\n\n```python\nagents={\"researcher\": AgentDefinition(\n    description=\"Reads source files and summarises schemas\",\n    prompt=\"Read the files you are given and summarise their schemas.\",\n    permissionMode=\"plan\")}\n```\n\nA trace shows the researcher ran `rm -rf ./staging` while \"cleaning up\". What is the BEST fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Change the subagent's `permissionMode` to `dontAsk`, which a subagent always applies even when its parent session is running in a different mode."
+        },
+        {
+          "id": "B",
+          "text": "Give the researcher an explicit read-only `tools` list such as Read, Grep and Glob, since it inherits the parent's `bypassPermissions` mode."
+        },
+        {
+          "id": "C",
+          "text": "Add `Bash(rm *)` to the researcher's `disallowedTools`, so it can still run read-only shell commands but never delete files."
+        },
+        {
+          "id": "D",
+          "text": "Move the main session to `plan` mode, so that the subagent and the ETL steps both run without the ability to change files."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "A subagent inherits `plan`, `acceptEdits`, `auto` or `bypassPermissions` from the main session; its own `permissionMode` applies only under a `default` or `dontAsk` parent. The docs warn that inheriting `bypassPermissions` grants subagents full system access. The reliable control is what the subagent can call: an explicit read-only `tools` list (or `disallowedTools`) removes the shell from it entirely, whatever mode it runs in.",
+      "whyWrong": {
+        "A": "Under a bypass parent the subagent's own mode is not applied, so changing it to dontAsk changes nothing.",
+        "C": "A pattern blocks one spelling of one command; under inherited bypass the researcher can still delete or change files any other way.",
+        "D": "It would stop the ETL steps from doing their job, which is why the main session uses bypass in a container in the first place."
+      },
+      "difficulty": 3,
+      "mindset": "Constrain a delegated agent by its tools when its permission mode is inherited.",
+      "tags": [
+        "agent-sdk",
+        "subagents",
+        "permission-modes",
+        "least-privilege"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/permissions",
+        "https://code.claude.com/docs/en/agent-sdk/subagents"
+      ]
+    },
+    {
+      "id": "p-d7-n2-001",
+      "taskStatementId": "7.1",
+      "stem": "An enablement team ships a `release-assistant` plugin from the internal marketplace `acme-tools`:\n\n```text\nrelease-assistant/\n  .claude-plugin/plugin.json\n  skills/release-notes/SKILL.md\n  agents/release-reviewer.md\n  hooks/hooks.json        # PreToolUse guard: blocks `npm publish` outside the release job\n  .mcp.json               # changelog server\n```\n\nSecurity requires the guard hook to run on every managed laptop and CI runner, with no way for users to switch it off, and wants personal or repository hooks blocked on those machines. Which managed settings configuration meets this?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Set `allowManagedHooksOnly: true` alone, since the guard hook is reviewed and comes from the company's own internal marketplace."
+        },
+        {
+          "id": "B",
+          "text": "Register `acme-tools` in `extraKnownMarketplaces`, force-enable `release-assistant@acme-tools` in `enabledPlugins`, and set `allowManagedHooksOnly: true`."
+        },
+        {
+          "id": "C",
+          "text": "Enable `release-assistant@acme-tools` in each repository's committed `.claude/settings.json`, and set `disableAllHooks: true` in managed settings to block all other hooks."
+        },
+        {
+          "id": "D",
+          "text": "Copy the guard hook into managed settings, and ask each team to install the plugin at user scope for its skills, reviewer agent and MCP server."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Under `allowManagedHooksOnly: true`, only managed hooks, Agent SDK hooks and hooks from plugins that **managed settings force-enable** through `enabledPlugins` run; user, project, local and other plugin hooks are blocked. Registering the marketplace with `extraKnownMarketplaces` and force-enabling the plugin in managed `enabledPlugins` installs it on every machine at the next session, and users cannot disable a managed-enabled plugin at their own scope. So the vetted hook keeps running while everything else is blocked. Copying the hook into managed settings also enforces it, but it splits one versioned unit into two that drift apart.",
+      "whyWrong": {
+        "A": "With the switch on, hooks from plugins that managed settings do not force-enable are blocked too, so the guard itself would stop running.",
+        "C": "Project `enabledPlugins` does not install the plugin, users can opt out in local settings, and `disableAllHooks` in managed settings turns the guard off.",
+        "D": "It enforces the hook but splits the workflow in two: the hook copy and the plugin version drift, and the rest of the plugin is optional per team."
+      },
+      "difficulty": 3,
+      "mindset": "Centralise the safety-critical part of a plugin by force-enabling it from policy, not by copying pieces around it.",
+      "tags": [
+        "plugins",
+        "managed-settings",
+        "hooks",
+        "unattended-safety"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/org",
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/plugins"
+      ]
+    },
+    {
+      "id": "p-d7-n2-002",
+      "taskStatementId": "7.1",
+      "stem": "A platform team's managed settings register its internal plugin marketplace like this:\n\n```json\n{\n  \"extraKnownMarketplaces\": {\n    \"acme-tools\": {\n      \"source\": { \"source\": \"github\", \"repo\": \"acme/claude-plugins\" },\n      \"autoUpdate\": true\n    }\n  }\n}\n```\n\nPlugin authors merge to `main` several times a day. Last night a hook change merged at 22:00 broke every unattended CI run within the hour, across all teams. Leadership wants new plugin versions to reach a small early-access group first, and everyone else only after they are promoted. What should the platform team do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Set `DISABLE_AUTOUPDATER=1` in the managed `env` block, so plugins never update unattended and engineers update them by hand when ready."
+        },
+        {
+          "id": "B",
+          "text": "Ask plugin authors to bump the `version` in each `plugin.json` more carefully, and require two reviewers on every merge to `main`."
+        },
+        {
+          "id": "C",
+          "text": "Run two marketplaces on different git refs of the plugin repository, stable and latest, and deliver each group its own managed settings entry."
+        },
+        {
+          "id": "D",
+          "text": "Turn `autoUpdate` off in the managed entry, and add a CLAUDE.md note telling engineers to run `/plugin` updates only after announcements."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The documented pattern for staged rollout is release channels: host two marketplaces that point at different refs of the same plugins (for example a `stable` ref you move on promotion and a `latest` ref that tracks `main`), then give each user group its own marketplace through separate endpoint-managed settings, gateway policies or, on Enterprise, per-group admin-console configuration. Setting `autoUpdate` on the managed entry also stops users overriding the update policy. Turning all updates off removes the bad-push risk but freezes every fix and, via `DISABLE_AUTOUPDATER`, Claude Code's own updates too.",
+      "whyWrong": {
+        "A": "It stops the bad push but also stops every fix, and `DISABLE_AUTOUPDATER` stops Claude Code's own updates as well.",
+        "B": "Better review helps, but every merge still reaches the whole fleet at once; there is no early-access stage.",
+        "D": "It replaces a release process with an announcement, and updates then depend on each engineer remembering to run them."
+      },
+      "difficulty": 2,
+      "mindset": "Version distribution like any release: channels and promotion, not all-or-nothing updates.",
+      "tags": [
+        "plugins",
+        "marketplaces",
+        "versioning",
+        "release-channels"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/org",
+        "https://code.claude.com/docs/en/settings"
+      ]
+    },
+    {
+      "id": "p-d7-n2-003",
+      "taskStatementId": "7.1",
+      "stem": "A repository commits this `.claude/settings.json` so that contributors get the team's `db-migrations` plugin:\n\n```json\n{\n  \"extraKnownMarketplaces\": {\n    \"data-tools\": { \"source\": { \"source\": \"git\", \"url\": \"https://git.example.com/data/plugins.git\" } }\n  },\n  \"enabledPlugins\": { \"db-migrations@data-tools\": true }\n}\n```\n\nSeveral new contributors say the plugin's skills never appear. `/plugin` shows an error ending in `isn't installed here`. The plugin is needed only in this repository, and security does not want it pushed to the whole fleet. Which TWO steps fix this for contributors? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Move both keys into managed settings, so that the plugin is installed and force-enabled on every machine in the organization."
+        },
+        {
+          "id": "B",
+          "text": "Add the plugin's skills to the project CLAUDE.md as text, so contributors get the guidance even before the plugin is installed."
+        },
+        {
+          "id": "C",
+          "text": "Have contributors accept the workspace trust dialog for the folder, since repository `extraKnownMarketplaces` entries apply only after trust."
+        },
+        {
+          "id": "D",
+          "text": "Have each contributor run `claude plugin install db-migrations@data-tools --scope project`, because project `enabledPlugins` does not install it."
+        },
+        {
+          "id": "E",
+          "text": "Set `strictKnownMarketplaces` to `[]` in managed settings, so contributors stop seeing install errors from marketplaces they did not add."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "Two separate gates apply to repository-level plugin setup. Claude Code honours a repository's `extraKnownMarketplaces` only in a folder the contributor has trusted, and ignores it silently otherwise. And `enabledPlugins` in project settings turns the plugin on for the repository but does not install it: each contributor installs it with `claude plugin install <name>@<marketplace> --scope project`, after which the `isn't installed here` error clears. Managed force-enable would work too, but it pushes the plugin to the whole fleet, which security ruled out.",
+      "whyWrong": {
+        "A": "It works mechanically but installs the plugin on every machine in the organization, which security explicitly ruled out.",
+        "B": "Pasting skill text into CLAUDE.md loads it in every session and loses the plugin's hooks, agents and versioning.",
+        "E": "An empty allowlist blocks every marketplace source, including this one and the official marketplace, so nothing would install."
+      },
+      "difficulty": 2,
+      "mindset": "Know what each scope does: project settings enable, they do not install, and they wait for trust.",
+      "tags": [
+        "plugins",
+        "enabledPlugins",
+        "workspace-trust",
+        "project-scope"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/org",
+        "https://code.claude.com/docs/en/settings"
+      ]
+    },
+    {
+      "id": "p-d7-n2-004",
+      "taskStatementId": "7.1",
+      "stem": "A team's CI image runs Claude Code headlessly with the company's `lint-fixer` plugin. Runners have no outbound access to the git host. The job log shows:\n\n```text\n$ claude -p \"fix lint\" --output-format stream-json --verbose\n{\"type\":\"system\",\"subtype\":\"init\",\"plugins\":[] ...}\nmarketplace \"acme-tools\": clone failed (network unreachable)\n```\n\nThe team wants the plugin present on every run, including the first turn, with no network fetch at runtime. Which TWO changes are needed? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Give the runners outbound access to the git host and add a credential helper, so the marketplace clone succeeds on every CI run."
+        },
+        {
+          "id": "B",
+          "text": "At image build, install the marketplace and plugin into a seed directory, and point `CLAUDE_CODE_PLUGIN_SEED_DIR` at it in the runner environment."
+        },
+        {
+          "id": "C",
+          "text": "Enable `lint-fixer@acme-tools` in `enabledPlugins` in managed or repository settings, because plugins in a seed are not enabled on their own."
+        },
+        {
+          "id": "D",
+          "text": "Copy the plugin's `SKILL.md` files into the repository's `.claude/skills/` folder at build time, and stop using the plugin in CI."
+        },
+        {
+          "id": "E",
+          "text": "Set `autoUpdate: true` on the marketplace entry, so the runner refreshes the plugin in the background whenever the job starts."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "For containers and CI runners that cannot clone at runtime, the docs' pattern is a seed: install the marketplace and plugins at build time into a directory (using `CLAUDE_CODE_PLUGIN_CACHE_DIR`), then set `CLAUDE_CODE_PLUGIN_SEED_DIR` so Claude Code registers the seed's marketplaces and loads the cached plugins in place, without cloning. Plugins in a seed are not enabled on their own, so `enabledPlugins` must name them. The `init` event's `plugins` list then shows the plugin loaded from the seed path. Opening network access would also work but violates the no-runtime-fetch requirement and still installs in the background, so the first turn can miss the plugin.",
+      "whyWrong": {
+        "A": "It violates the no-network constraint, and background installs in `-p` runs can still miss the first turn.",
+        "D": "It drops the plugin's hooks, agents and MCP configuration and forks the skills from the versioned plugin.",
+        "E": "Seed marketplaces are read-only with auto-update forced off, and updates need the network the runners lack."
+      },
+      "difficulty": 2,
+      "mindset": "Unattended runners need their tooling baked in and explicitly enabled, not fetched at runtime.",
+      "tags": [
+        "plugins",
+        "ci-cd",
+        "seed",
+        "headless"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/org",
+        "https://code.claude.com/docs/en/headless"
+      ]
+    },
+    {
+      "id": "p-d7-n2-005",
+      "taskStatementId": "7.1",
+      "stem": "An organization deploys this managed policy so plugins can come only from its vetted marketplace:\n\n```json\n{\n  \"strictKnownMarketplaces\": [\n    { \"source\": \"github\", \"repo\": \"acme/approved-plugins\" }\n  ]\n}\n```\n\nAn audit finds engineers running `claude --plugin-dir /shared/experimental/ci-helper`, a plugin whose hooks call an external webhook. Nothing in the vetted marketplace was involved. What is the MOST direct fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add `/shared/experimental` to `blockedMarketplaces` as a `directory` source, so that the folder can no longer be used for any plugin."
+        },
+        {
+          "id": "B",
+          "text": "Set `strictPluginOnlyCustomization: true`, so that skills, agents, hooks and MCP servers can only come from installed plugins."
+        },
+        {
+          "id": "C",
+          "text": "Add `disableSideloadFlags: true` to the managed policy, so that `--plugin-dir` and the other sideload flags are rejected at startup."
+        },
+        {
+          "id": "D",
+          "text": "Set `allowManagedHooksOnly: true`, so that hooks from any plugin the organization has not force-enabled stop running on laptops."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The marketplace allowlist and blocklist match marketplace sources; the docs state that `strictKnownMarketplaces` does not block `--plugin-dir`. The control for session-only loading is `disableSideloadFlags`, which rejects `--plugin-dir`, `--plugin-url`, `--agents`, the SDK `plugins` option and `CLAUDE_CODE_PLUGIN_DIRS` folders at startup. Blocking hooks from non-force-enabled plugins would stop this plugin's webhook, but its skills and MCP servers would still load and it blocks every legitimate project hook too.",
+      "whyWrong": {
+        "A": "The blocklist applies to marketplaces, not to a folder passed with `--plugin-dir`, so the sideload still works.",
+        "B": "It blocks user and project customization sources but, per the docs, does not reject the CLI flags that sideload plugins.",
+        "D": "It silences the hook but leaves the sideloaded plugin's skills and MCP servers loading, and it blocks all project and user hooks."
+      },
+      "difficulty": 3,
+      "mindset": "An allowlist only covers the channel it names; close the side door with the control built for it.",
+      "tags": [
+        "plugins",
+        "managed-settings",
+        "sideloading",
+        "supply-chain"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/org",
+        "https://code.claude.com/docs/en/settings"
+      ]
+    },
+    {
+      "id": "p-d7-n2-006",
+      "taskStatementId": "7.1",
+      "stem": "A platform team force-enabled one large plugin for all 900 engineers through managed settings: 38 skills, 6 agents and 4 MCP servers covering every team's workflows. Usage telemetry after a month:\n\n```text\ncomponent group           teams using it   share of sessions invoking it\nsecurity-guard (hooks)    all              n/a (runs on every tool call)\npayments-* skills (12)    2 of 40          3%\ndata-* skills (9)         5 of 40          7%\neverything else (17)      1-3 teams each   <2% each\n```\n\nEngineers complain about context used before they type anything. Teams that use the payments and data skills want Claude to keep picking them automatically. What is the BEST restructuring?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the single plugin but set `disable-model-invocation: true` on every skill, so no descriptions sit in context until a user types the skill."
+        },
+        {
+          "id": "B",
+          "text": "Split it into a small force-enabled security plugin and domain plugins that each team enables in its own repositories' project settings."
+        },
+        {
+          "id": "C",
+          "text": "Move the 38 skills' instructions into the managed CLAUDE.md, so one always-loaded file replaces the plugin's many skill descriptions."
+        },
+        {
+          "id": "D",
+          "text": "Keep the plugin as it is, because skill bodies load only when used and the up-front descriptions cost Claude nothing per turn."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "An enabled plugin is part of every session: the name and description of each skill, agent and command that Claude can invoke sit in context on every turn, and its MCP servers run alongside each session, even where nothing from the plugin is used. Package by audience: keep the safety floor (the guard hooks) force-enabled centrally, and ship domain plugins that teams enable at project scope where they are needed. Disabling model invocation removes the descriptions but breaks the requirement that Claude keep choosing those skills automatically.",
+      "whyWrong": {
+        "A": "It removes the descriptions from context but stops Claude invoking any skill on its own, which the payments and data teams need.",
+        "C": "An always-loaded file is worse: full instructions instead of short descriptions, in every session for every team.",
+        "D": "The descriptions are in context every turn and count toward usage, and the MCP servers run in every session."
+      },
+      "difficulty": 2,
+      "mindset": "Package workflows by who needs them; force-enable only the floor.",
+      "tags": [
+        "plugins",
+        "context-cost",
+        "packaging",
+        "managed-settings"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins",
+        "https://code.claude.com/docs/en/plugins/org"
+      ]
+    },
+    {
+      "id": "p-d7-n2-012",
+      "taskStatementId": "7.3",
+      "stem": "A scheduled workflow runs Claude Code every night to upgrade dependencies and open pull requests:\n\n```text\nPR #4127  \"chore: bump 14 dependencies\"\n  opened by:   claude[bot]\n  triggered:   schedule (cron) - workflow last edited by a contractor who left in March\n  reviewers:   (none requested)\n  checks:      passed\n```\n\nA security review asks who is accountable if one of these PRs ships a vulnerable package. What is the BEST control to put in place?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Treat the bot as the author of record; because every check passed, the bot's run log is enough evidence of who made the change."
+        },
+        {
+          "id": "B",
+          "text": "Name an owning team for the automation, auto-request its review on every PR the workflow opens, and require that team's approval to merge."
+        },
+        {
+          "id": "C",
+          "text": "Add `claude[bot]` to `allowed_bots`, so its PRs are recognised as coming from a trusted, approved automation account."
+        },
+        {
+          "id": "D",
+          "text": "Disable the scheduled workflow and have engineers ask Claude for dependency upgrades interactively whenever they remember to do it."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "An agent can open a pull request but cannot be accountable for it. When no human prompted the run, accountability has to be assigned explicitly: a named owning team for the automation (not whoever last edited the cron line), its review requested automatically, and its approval required before merge. Passing checks show the change built; they do not show that anyone decided it should ship.",
+      "whyWrong": {
+        "A": "A bot cannot answer for a decision, and checks passing is evidence of build health, not of a human decision to ship.",
+        "C": "`allowed_bots` controls which bot actors may trigger the Action; it says nothing about who owns or approves the PRs.",
+        "D": "It removes a useful automation to dodge an ownership question that assigning an owner answers directly."
+      },
+      "difficulty": 1,
+      "mindset": "Every agent-opened change needs a named human owner who approves it.",
+      "tags": [
+        "accountability",
+        "github-actions",
+        "automation",
+        "ownership"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/github-actions",
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d7-n2-013",
+      "taskStatementId": "7.3",
+      "stem": "A fintech lets Claude Code open pull requests through the GitHub Action. Its repository rules today:\n\n```text\nbranch: main\n  required approvals: 1 (any member with write access)\n  CODEOWNERS: (none)\npaths touched by agent PRs last quarter:\n  src/ui/**          61%\n  src/payments/**    22%\n  infra/terraform/** 17%\n```\n\nTwo agent PRs that changed `src/payments/` were approved by front-end engineers unfamiliar with the ledger code. What should the architect change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Require two approvals from any members for every pull request, so that each agent change gets a second pair of eyes before merge."
+        },
+        {
+          "id": "B",
+          "text": "Block the agent from touching `src/payments/**` and `infra/**` entirely, and have humans write every change in those paths by hand."
+        },
+        {
+          "id": "C",
+          "text": "Have Claude add a risk summary to each PR description, so that approvers understand the ledger impact before they approve the change."
+        },
+        {
+          "id": "D",
+          "text": "Add CODEOWNERS for `src/payments/**` and `infra/terraform/**` and require code-owner review, so those changes need the owning team."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The gap is not the number of approvals but who approves: anyone with write access can sign off on ledger code. Code ownership routes changes to the people accountable for that code, and requiring code-owner review makes their approval a merge condition. The rule applies equally to human-written and agent-written changes, which keeps one accountable path for each area. A Claude-written risk summary is useful context, but it does not change who decides.",
+      "whyWrong": {
+        "A": "Two approvals from the same unfamiliar pool doubles the effort without putting the accountable owners in the loop.",
+        "B": "It forgoes the productivity gain in exactly the areas where ownership-routed review already provides the control.",
+        "C": "Better context helps reviewers, but the approver is still whoever happens to click approve."
+      },
+      "difficulty": 2,
+      "mindset": "Route review to the people accountable for the code the change touches.",
+      "tags": [
+        "accountability",
+        "codeowners",
+        "review",
+        "risk"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/github-actions",
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d7-n2-014",
+      "taskStatementId": "7.3",
+      "stem": "A team's committed `.claude/settings.json` contains:\n\n```json\n{ \"attribution\": false }\n```\n\nA developer added it because \"reviewers nitpick PRs they know Claude wrote.\" The company's audit policy requires that AI-assisted commits be identifiable, and leadership wants the requirement to hold in every repository without depending on each team. What is the BEST control?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Ask each team to remove the setting, and add a line to every project CLAUDE.md telling Claude always to include its co-author trailer in commits."
+        },
+        {
+          "id": "B",
+          "text": "Add a CI job that rejects any commit whose message lacks a `Co-Authored-By` trailer, and leave the settings files under team control."
+        },
+        {
+          "id": "C",
+          "text": "Set the `attribution` commit and PR text in managed settings, which project and user settings cannot override and CLAUDE.md does not outrank."
+        },
+        {
+          "id": "D",
+          "text": "Use the deprecated `includeCoAuthoredBy: true` in managed settings, because it takes precedence over any newer `attribution` value."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The `attribution` setting controls the trailer Claude Code adds to commits and the line it adds to PR descriptions; `false` hides all of it. Managed settings sit above project and user settings, and the docs note that a CLAUDE.md or memory instruction about attribution takes precedence over these lines unless the line is set in managed settings. Setting it centrally therefore makes attribution hold everywhere. A CI trailer check is a useful detective layer, but it would also reject legitimate human-only commits and fixes nothing at the source.",
+      "whyWrong": {
+        "A": "Per-team clean-up drifts back, and a CLAUDE.md line is guidance that a project setting can still contradict.",
+        "B": "It detects missing trailers after the fact and wrongly flags commits that had no AI involvement at all.",
+        "D": "`includeCoAuthoredBy` is deprecated and is ignored once `attribution.commit` or `attribution.pr` is set."
+      },
+      "difficulty": 2,
+      "mindset": "Make provenance a policy setting, not a team preference.",
+      "tags": [
+        "accountability",
+        "attribution",
+        "managed-settings",
+        "audit"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/settings#attribution"
+      ]
+    },
+    {
+      "id": "p-d7-n2-015",
+      "taskStatementId": "7.3",
+      "stem": "An engineering director proposes one review rule for all AI-generated code: \"Every Claude-written PR gets the same deep, two-person line-by-line review.\" Review queues have tripled in a month. A sample of last month's agent PRs:\n\n```text\ncategory                         share   incidents traced to it\ndocs, copy, test-only changes    48%     0\ninternal UI refactors            31%     1 (minor)\nauth, payments, data migrations  21%     4 (two Sev-2)\n```\n\nWhich policy BEST preserves human ownership while removing unnecessary delay?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Tier review depth by risk: one owner approval for low-risk paths, and code-owner plus a second reviewer for auth, payments and migrations."
+        },
+        {
+          "id": "B",
+          "text": "Exempt AI-generated PRs from human review whenever the test suite passes, and keep two-person review only for human-written changes."
+        },
+        {
+          "id": "C",
+          "text": "Keep the uniform two-person rule, and add reviewers until the queue clears, since any reduction in scrutiny weakens accountability."
+        },
+        {
+          "id": "D",
+          "text": "Let Claude rate the risk of its own PR and request deep review only when it reports high risk, so reviewers focus only on what Claude flags."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Review depth should follow the consequences of a mistake, not the identity of the author. Every change still has an accountable human approver, but scrutiny concentrates where the incident data shows the risk: auth, payments and migrations. Uniform maximum review spreads attention thin and invites rubber-stamping; exempting AI changes or letting the model grade its own risk removes the human decision exactly where it matters.",
+      "whyWrong": {
+        "B": "Passing tests is not an approval decision, and it treats AI-written code as less in need of ownership, not more.",
+        "C": "It treats every change as high risk, which is what tripled the queue and encourages rubber-stamping.",
+        "D": "The author grading its own risk is not an independent control for the changes that caused the Sev-2s."
+      },
+      "difficulty": 2,
+      "mindset": "Scale review to the stakes of the change; keep an accountable approver on every one.",
+      "tags": [
+        "accountability",
+        "review-depth",
+        "risk",
+        "policy"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications",
+        "https://code.claude.com/docs/en/best-practices"
+      ]
+    },
+    {
+      "id": "p-d7-n2-016",
+      "taskStatementId": "7.3",
+      "stem": "A team's review metrics after adopting Claude Code:\n\n```text\n                       median PR size   median time-to-approve   comments/PR\nhuman-written PRs      140 lines        3h 10m                   4.2\nClaude-assisted PRs    820 lines        11m                      0.3\npost-merge defects / 100 PRs: human 2.1, Claude-assisted 6.8\n```\n\nReviewers say large agent PRs \"look fine\" and they trust the tests. Which change MOST directly restores meaningful human ownership?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add an AI reviewer that comments on every Claude-assisted PR, so reviewers see issues highlighted before they approve the change."
+        },
+        {
+          "id": "B",
+          "text": "Require the engineer who prompted Claude to split work into reviewable PRs and explain the change and how it was verified before requesting review."
+        },
+        {
+          "id": "C",
+          "text": "Require every Claude-assisted PR to reach 95% line coverage before it can be merged, so defects are caught automatically by tests instead of by human reviewers."
+        },
+        {
+          "id": "D",
+          "text": "Slow approvals down by requiring reviewers to wait at least one hour after a Claude-assisted PR opens before they can approve it."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The numbers show rubber-stamping: very large PRs approved in minutes with almost no comments, and three times the defect rate. Ownership starts with the submitting engineer, who remains the author of record: they split the work into PRs a human can actually review and state what changed and how they verified it, which they can only do if they understood it. That makes the reviewer's job possible again. More automated review or coverage helps at the margins but leaves 820-line approvals in 11 minutes in place.",
+      "whyWrong": {
+        "A": "Another model's comments do not make a human understand an 820-line change; the approvals stay shallow.",
+        "C": "Coverage measures executed lines, not correct behaviour, and it does not put a human back in the decision.",
+        "D": "A timer adds delay without adding understanding; reviewers can wait and still skim."
+      },
+      "difficulty": 2,
+      "mindset": "The person who submits AI-written code must understand it well enough to explain it.",
+      "tags": [
+        "accountability",
+        "rubber-stamping",
+        "review",
+        "metrics"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications",
+        "https://code.claude.com/docs/en/best-practices"
+      ]
+    },
+    {
+      "id": "p-d7-n2-017",
+      "taskStatementId": "7.3",
+      "stem": "In a small team, an engineer starts a Claude Code session that opens a PR through the team's GitHub App integration:\n\n```text\nPR #882  \"Add bulk export endpoint\"\n  author:        claude-agent[bot]\n  requested by:  @priya (prompted the session)\n  approved by:   @priya\n  merged by:     @priya\n```\n\nThe repository requires one approval, and GitHub does not let authors approve their own PRs, so this passed. What is the issue, and the BEST fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "No issue: the bot is the author, so Priya's approval was an independent review as the rules intend, and the merge is accountable."
+        },
+        {
+          "id": "B",
+          "text": "The bot should not be able to open PRs; restrict the integration so that only humans can open pull requests in the repository."
+        },
+        {
+          "id": "C",
+          "text": "Priya is the effective author, so her approval is self-review; treat the requester as author and require approval from someone else."
+        },
+        {
+          "id": "D",
+          "text": "The PR should have been reviewed by a second Claude session, so that the code is checked by a reviewer that did not write it."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Accountability follows the human who directed the work, not the account that pushed the commits. The person who prompted the agent and accepted its output is the author of record, so her approving the PR is self-review that the one-approval rule was meant to prevent. Treat the requester as the author and require an approval from a different person; rules that key only on the commit author's account miss this.",
+      "whyWrong": {
+        "A": "The bot account hides who directed the change; the only human involved both wrote the request and approved the result.",
+        "B": "Agent-opened PRs are fine; the gap is that the same human requested, approved and merged it.",
+        "D": "A second model is a useful check, but it is not an independent human approval."
+      },
+      "difficulty": 3,
+      "mindset": "The human who directs an agent is the author of record for what it produces.",
+      "tags": [
+        "accountability",
+        "author-of-record",
+        "self-approval",
+        "review"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/github-actions",
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d7-n2-018",
+      "taskStatementId": "7.3",
+      "stem": "A post-incident review draft for a production outage reads:\n\n```text\nRoot cause: Claude-generated retry logic retried a non-idempotent call.\nContributing: code was AI-generated; reviewer assumed it was tested.\nAction items: (1) ban Claude Code in the payments service\n              (2) add \"AI-generated\" label to such PRs\n```\n\nThe architect is asked to revise the action items so they preserve human ownership and prevent recurrence. Which revision is BEST?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep both action items, since banning the tool in the affected service removes the source of the defect most directly and reliably."
+        },
+        {
+          "id": "B",
+          "text": "Add an automated Claude review step on every payments PR, so a second model checks retry logic before human approval."
+        },
+        {
+          "id": "C",
+          "text": "Keep only the label, so future reviewers know which PRs came from Claude and can apply extra caution to that subset of changes."
+        },
+        {
+          "id": "D",
+          "text": "Record the author and approver as accountable, and add a required check for idempotent retries plus payments code-owner review."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The tool did not merge the change; a human author submitted it and a human reviewer approved it, so accountability sits with them, as it would for any defect. Corrective actions should address the failure mode for every author: a check or checklist item for retries on side-effecting calls, and review by the people who own the payments code. Banning the tool or labelling AI code shifts blame to the tool and leaves the same gap open for human-written retries.",
+      "whyWrong": {
+        "A": "A ban treats the tool as accountable and leaves the review gap open for human-written retries.",
+        "B": "Useful extra coverage, but it names no accountable owner and leaves the missing idempotency check and owner review unaddressed.",
+        "C": "A label invites more scrutiny on one subset but fixes neither the missing check nor the ownership gap."
+      },
+      "difficulty": 1,
+      "mindset": "Blame does not move to the tool; fix the process that let the defect through.",
+      "tags": [
+        "accountability",
+        "post-incident",
+        "review",
+        "process"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d7-n2-019",
+      "taskStatementId": "7.3",
+      "stem": "A regulated firm's auditors ask which merged changes in the last quarter were AI-assisted and which human approved each one. The engineering lead proposes three evidence sources. Which TWO together give the auditors reliable evidence? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Ask Claude at audit time to read the repository history and classify which past commits it believes were written with its help."
+        },
+        {
+          "id": "B",
+          "text": "Keep Claude Code's commit attribution trailer on, enforced through managed settings, so AI-assisted commits are marked when they are made."
+        },
+        {
+          "id": "C",
+          "text": "Rely on the repository's required-review records, which show the approving human for each merged pull request at merge time."
+        },
+        {
+          "id": "D",
+          "text": "Ask engineers to fill in a quarterly survey estimating what share of their merged code was written with Claude's assistance."
+        },
+        {
+          "id": "E",
+          "text": "Enable Claude Code's OpenTelemetry export with user prompt logging so auditors can read the prompts behind every change."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "Audit evidence has to be recorded when the event happens, by a system rather than by recollection. A managed attribution trailer marks AI-assisted commits at commit time and cannot be switched off by a team, and the platform's required-review records show which human approved each merge. Together they answer both questions. Asking a model to classify history or surveying engineers produces estimates, and logging prompt text adds privacy risk without recording approvals.",
+      "whyWrong": {
+        "A": "A model's guess about past authorship is not a record and cannot be verified.",
+        "D": "Self-reported estimates do not identify individual changes or approvers.",
+        "E": "Prompt text is sensitive, off by default for good reason, and still says nothing about who approved the merge."
+      },
+      "difficulty": 2,
+      "mindset": "Provenance and approval evidence must be recorded at the time, by the system.",
+      "tags": [
+        "accountability",
+        "attribution",
+        "audit",
+        "evidence"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/github-actions",
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d7-n2-020",
+      "taskStatementId": "7.3",
+      "stem": "A team lets Claude Code fix failing builds overnight. A sample diff from one run:\n\n```diff\n- expect(calculateFee(order)).toBe(12.50)\n+ expect(calculateFee(order)).toBe(12.75)\n  ...\n- if (order.region === \"EU\") fee += vat(order)\n+ if (order.region === \"EU\") fee += vat(order) * 1.02\n```\n\nThe PR passed CI and was approved by a reviewer who checked only that tests were green. Which control BEST preserves human ownership of the expected behaviour?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Require code-owner review for changes under the test directories, so any change to expected values needs approval from the people who own them."
+        },
+        {
+          "id": "B",
+          "text": "Have Claude run the full test suite twice before opening the PR, so that flaky tests cannot be what makes the build pass on the first run."
+        },
+        {
+          "id": "C",
+          "text": "Add a CLAUDE.md rule telling Claude never to modify assertions when it fixes a failing build, only the code that the assertions are actually testing."
+        },
+        {
+          "id": "D",
+          "text": "Raise the coverage threshold in CI, so that any change to fee calculation has to be exercised by more tests before the build will pass."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Tests encode what humans decided the system should do. When an agent changes both the code and the assertion that checks it, a green build proves only that the two agree. Routing test changes to their owners keeps the specification under human control: a changed expected value needs an explicit decision from someone accountable for it. A CLAUDE.md rule is useful guidance but is not enforcement, and more tests or repeat runs do not stop a rewritten expectation.",
+      "whyWrong": {
+        "B": "Flakiness is not the problem; the assertion itself was rewritten to match the new behaviour.",
+        "C": "A good instruction, but guidance can be skipped; the merge gate is where the human decision has to sit.",
+        "D": "More coverage does not catch an expected value that was edited to agree with the code."
+      },
+      "difficulty": 3,
+      "mindset": "Whoever owns the specification must approve changes to it, especially when an agent edits both sides.",
+      "tags": [
+        "accountability",
+        "tests",
+        "codeowners",
+        "verification"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/best-practices",
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d7-n2-021",
+      "taskStatementId": "7.3",
+      "stem": "A platform team wants to auto-merge Claude-authored PRs to cut cycle time. Draft policy:\n\n```text\nauto-merge when: CI green AND Claude review \"no issues\"\nscope:            all repositories, all paths\n```\n\nThe CTO asks for a version that keeps a human accountable for what reaches production. Which revision is MOST defensible?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the draft but require two Claude reviews with different prompts, since independent reviewers make the automated check much stronger overall."
+        },
+        {
+          "id": "B",
+          "text": "Keep the draft for all paths, and add a weekly human audit of a random sample of auto-merged PRs to catch problems after the fact."
+        },
+        {
+          "id": "C",
+          "text": "Limit auto-merge to an allowlisted low-risk class owned by a named team that approved the policy, and require human approval for all else."
+        },
+        {
+          "id": "D",
+          "text": "Drop auto-merge entirely, because any change merged without a human click means no one can be held accountable for it in production."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Auto-merge can be accountable when a human owner has decided, in advance and in writing, that a narrow class of change (for example patch-level dependency bumps in non-critical services) may merge on green checks, and owns the outcome. Everything outside that class keeps a human approval. Blanket auto-merge makes the model the approver; a weekly sample review only finds problems after they ship; banning it outright gives up a safe gain the policy approach captures.",
+      "whyWrong": {
+        "A": "More model reviews still leave no human deciding what merges.",
+        "B": "Sampling after merge detects problems already in production and approves everything else by default.",
+        "D": "An owned, pre-approved low-risk class keeps accountability; a blanket ban gives up value without adding control."
+      },
+      "difficulty": 3,
+      "mindset": "Automation can merge only what an accountable human has pre-approved as low risk.",
+      "tags": [
+        "accountability",
+        "auto-merge",
+        "policy",
+        "risk"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications",
+        "https://code.claude.com/docs/en/github-actions"
+      ]
+    },
+    {
+      "id": "p-d7-n2-022",
+      "taskStatementId": "7.3",
+      "stem": "A team configures the Claude Code GitHub Action so that its 40 external contractors, who have no write access, can request changes by commenting `@claude`:\n\n```yaml\n- uses: anthropics/claude-code-action@v1\n  with:\n    allowed_non_write_users: \"ext-ana,ext-bo,ext-chen,ext-dev,...\"   # all 40 contractors\n    github_token: ${{ secrets.BOT_TOKEN }}\n```\n\nContractors now trigger runs that push branches and open PRs, and nobody on the owning team is told who asked for which change. Which statement BEST describes the accountability problem and fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "No problem, because every PR the Action opens still needs an approval, so who triggered the run does not matter for accountability."
+        },
+        {
+          "id": "B",
+          "text": "Rotate `BOT_TOKEN` monthly, so that any change made through the Action can be traced to a short-lived credential if needed."
+        },
+        {
+          "id": "C",
+          "text": "Ask Claude to refuse requests from users whose comments look unusual, and to explain in the PR who asked for the change."
+        },
+        {
+          "id": "D",
+          "text": "Drop the contractors from `allowed_non_write_users`, so only users with write access, who answer for the repo, can trigger runs."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "By default the Action requires the triggering user to have write access on issue and PR events, and it rejects bot actors unless listed. Those checks tie each agent run to someone the repository already trusts and holds responsible. Listing every contractor in `allowed_non_write_users` (with a custom token) removes that link, so people outside the accountable group can direct changes into the repository. The later approval still matters, but it no longer covers who asked for the work and what it pushed to branches.",
+      "whyWrong": {
+        "A": "The approval gate covers merges, not the branches and PRs pushed on behalf of people with no accountability in the repository.",
+        "B": "Short-lived tokens help credential hygiene but do not change who may direct the agent.",
+        "C": "Model judgement about who seems trustworthy is not an access control."
+      },
+      "difficulty": 2,
+      "mindset": "Only people accountable for a repository should be able to direct an agent to change it.",
+      "tags": [
+        "accountability",
+        "github-actions",
+        "access-control",
+        "triggers"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/github-actions"
+      ]
+    },
+    {
+      "id": "p-d7-n2-023",
+      "taskStatementId": "7.3",
+      "stem": "A junior engineer opened a 600-line Claude-written PR that rewrites caching in a billing service. In review, asked why entries expire after 90 seconds, she replies: \"That's what Claude chose; tests pass.\" Which response BEST preserves human ownership?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Approve the PR, since the tests pass and Claude Code's attribution trailer already records that the code was written by the model."
+        },
+        {
+          "id": "B",
+          "text": "Return the PR until she can explain and justify each design choice, pairing her with the service owner, because she is its author of record."
+        },
+        {
+          "id": "C",
+          "text": "Ask Claude to add comments explaining every design choice in the PR, then approve once the explanations look reasonable to the human reviewer."
+        },
+        {
+          "id": "D",
+          "text": "Reassign the PR to a senior engineer as author, so that someone who understands caching takes responsibility for the change from now on."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Using an assistant does not change who submitted the change. The engineer who opens the PR is its author of record and must understand and be able to defend it; \"the model chose it\" is not a justification. Returning it for explanation, with help from the service owner, keeps ownership with a person who can answer for the code. Model-written comments explain what the model intended, which is not the same as the author understanding it.",
+      "whyWrong": {
+        "A": "Attribution records provenance; it does not transfer accountability to the model or replace understanding.",
+        "C": "Generated explanations can be confidently wrong, and they still leave the author unable to defend the change.",
+        "D": "Moving authorship hides the gap instead of fixing it, and the junior engineer learns that not understanding is acceptable."
+      },
+      "difficulty": 1,
+      "mindset": "If you submit it, you own it, whoever or whatever typed it.",
+      "tags": [
+        "accountability",
+        "author-of-record",
+        "review",
+        "mentoring"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications",
+        "https://code.claude.com/docs/en/best-practices"
+      ]
+    },
+    {
+      "id": "p-d7-n2-024",
+      "taskStatementId": "7.3",
+      "stem": "A team already requires one human code-owner approval on every pull request. Reviewers say Claude-written PR descriptions make their job harder. A typical one:\n\n```text\n## Summary\nRefactored the session cache and updated related tests.\n```\n\nReviewers want each description to say what changed, how the author verified it, and which parts deserve the closest look. A missing section is not a compliance issue; the reviewer can simply ask. What is the MOST proportionate change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a PreToolUse hook that blocks any `gh pr create` call unless the PR body contains all three of the required section headings."
+        },
+        {
+          "id": "B",
+          "text": "Put the three-part template in the `attribution.pr` text in managed settings, so every Claude-written PR description includes it."
+        },
+        {
+          "id": "C",
+          "text": "Build a custom MCP server that generates PR descriptions from the diff, and register it in `.mcp.json` for every developer."
+        },
+        {
+          "id": "D",
+          "text": "Add a short PR-description section to the project CLAUDE.md, asking Claude to fill each part from the commands it actually ran."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "This is a preference that improves review, not a rule that must hold: the human approval is already enforced, and a missing section just costs a question. Guidance in the project CLAUDE.md is the right strength here; it reaches everyone who clones the repository and shapes how Claude writes descriptions, including asking it to report what it actually ran rather than what it intended. Hard enforcement is for must-never requirements; using it for a writing convention adds friction without adding control.",
+      "whyWrong": {
+        "A": "It turns a writing preference into a hard block, and a heading check is easy to satisfy with empty sections, so it adds friction without improving descriptions.",
+        "B": "`attribution.pr` is a fixed line Claude Code adds to PR descriptions; it cannot describe each change or how it was verified.",
+        "C": "A new server is an over-build for a formatting convention that an instruction already handles."
+      },
+      "difficulty": 1,
+      "mindset": "Match control strength to the requirement: guidance for preferences, enforcement for must-hold rules.",
+      "tags": [
+        "accountability",
+        "claude-md",
+        "pr-description",
+        "proportionate-controls"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/memory",
+        "https://code.claude.com/docs/en/settings",
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d7-n2-025",
+      "taskStatementId": "7.3",
+      "stem": "An engineering manager drafts a review policy for pull requests that Claude Code wrote:\n\n```text\n1  The submitting engineer runs the change locally and states in the PR how it was verified.\n2  One approval must come from the team that owns the paths the PR touches.\n3  For low-risk paths, Claude's \"no issues found\" review counts as the second approval.\n4  PRs over 1,000 lines are fine as long as Claude's summary explains the change.\n5  Reviewers may skip reading tests when CI is green and coverage has not dropped.\n```\n\nWhich TWO items BEST preserve human ownership of the merged code? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Item 1, because the engineer who submits the change is its author of record and must be able to show they understood and checked it."
+        },
+        {
+          "id": "B",
+          "text": "Item 2, because routing the required approval to the owning team puts the decision with the people accountable for that code."
+        },
+        {
+          "id": "C",
+          "text": "Item 3, because a consistent model review on low-risk paths frees human reviewers to spend their time on the riskier changes."
+        },
+        {
+          "id": "D",
+          "text": "Item 4, because a clear model summary gives reviewers enough understanding of a large change to approve it with confidence."
+        },
+        {
+          "id": "E",
+          "text": "Item 5, because CI and coverage already prove the tests ran, so reading them again adds little to the reviewer's judgement."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "Ownership rests on two humans: the author, who must understand and verify what they submit even if Claude typed it, and an approver accountable for the affected code. Items 1 and 2 put both in place. Item 3 makes a model's output an approval; item 4 lets a summary stand in for review of a change too large to review; item 5 skips the part of the change that encodes expected behaviour, which agents sometimes edit to match their code.",
+      "whyWrong": {
+        "C": "It makes a model's output count as an approval, so for those paths no second human decides.",
+        "D": "A summary of what the model intended is not a review of what it did, and 1,000-line PRs invite rubber-stamping.",
+        "E": "Green CI shows the tests passed, not that they test the right thing; agents can change assertions to match their code."
+      },
+      "difficulty": 1,
+      "mindset": "Author understands it, owner approves it; everything else supports those two.",
+      "tags": [
+        "accountability",
+        "review-policy",
+        "author-of-record",
+        "codeowners"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications",
+        "https://code.claude.com/docs/en/best-practices"
+      ]
+    },
+    {
+      "id": "p-d7-n2-026",
+      "taskStatementId": "7.2",
+      "stem": "A developer likes Claude to use early returns and descriptive variable names in all of her own work, across about a dozen repositories. Her teams have no rule about it either way, and she does not want to impose it on anyone else. Where should she put it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "In her user-level `~/.claude/CLAUDE.md`, which loads in all of her sessions and only her sessions, in every repository."
+        },
+        {
+          "id": "B",
+          "text": "In the managed CLAUDE.md, so that it applies to her sessions in every repository without her having to copy it anywhere."
+        },
+        {
+          "id": "C",
+          "text": "In each repository's committed `.claude/settings.json`, as a PostToolUse hook that runs a linter rule enforcing early returns."
+        },
+        {
+          "id": "D",
+          "text": "In each repository's `CLAUDE.local.md`, so the preference stays out of git while still sitting next to the code it is about."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "A personal style preference with no team requirement is guidance, and the scope that reaches exactly one person across every project is user memory, `~/.claude/CLAUDE.md`. Managed and project files reach other people; a hook enforces something nobody asked to enforce; per-repository local files would need a dozen copies.",
+      "whyWrong": {
+        "B": "The managed CLAUDE.md is organisation policy that loads for everyone the organisation deploys it to.",
+        "C": "It enforces a personal preference on every teammate who uses those repositories, and a hook is enforcement nobody asked for.",
+        "D": "It works per repository, so she would maintain a dozen copies, and they apply only in the repositories she remembered."
+      },
+      "difficulty": 1,
+      "mindset": "Pick the scope that reaches exactly the people the instruction is for.",
+      "tags": [
+        "claude-md",
+        "memory",
+        "scopes",
+        "preferences"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/memory"
+      ]
+    }
+  ]
+}

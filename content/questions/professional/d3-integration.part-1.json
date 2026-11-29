@@ -50,92 +50,94 @@
     {
       "id": "p-d3-b1-002",
       "taskStatementId": "3.1",
-      "stem": "A nightly, unattended Agent SDK job summarizes yesterday's log files. To stop it hanging on permission prompts, the team configured `allowed_tools=[\"Read\", \"Grep\", \"Glob\"]` together with `permission_mode=\"bypassPermissions\"`, and believes the job is now limited to those three read-only tools. A reviewer says this belief is wrong. What is the MOST appropriate correction that keeps the job fully unattended?",
+      "stem": "A nightly, unattended Agent SDK job summarizes yesterday's log files. Early runs failed because tool calls that needed approval were denied, so the team changed the options to the ones below and believes the job is now limited to three read-only tools. Last night's trace shows otherwise.\n\n```python\noptions = ClaudeAgentOptions(\n    allowed_tools=[\"Read\", \"Grep\", \"Glob\"],\n    permission_mode=\"bypassPermissions\",\n)\n```\n\n```text\n02:14:07 tool_use Read   path=/var/log/app/2026-11-28.log   -> approved\n02:14:31 tool_use Bash   cmd=\"gzip -9 /var/log/app/*.log\"     -> approved\n02:14:33 tool_use Write  path=/tmp/summary.md                 -> approved\n```\n\nThe job must keep running with no human present, and it must not be able to run anything except reading and searching. Which change BEST meets both requirements?",
       "options": [
         {
           "id": "A",
-          "text": "Add the tools the job never needs (Bash, Write, Edit, WebFetch) to `disallowed_tools`; `allowed_tools` only pre-approves what it lists, while a bare-name deny removes a tool in every mode."
+          "text": "Keep `bypassPermissions` and add `Bash`, `Write` and `Edit` to `disallowed_tools`, since the trace shows those were the only extra tools the job reached last night."
         },
         {
           "id": "B",
-          "text": "Keep `bypassPermissions`, but move the three tool names from `allowed_tools` into a `.claude/settings.json` allow rule, because allow rules in settings files are enforced as a strict allowlist."
+          "text": "Keep `bypassPermissions`, but move the three tool names into a `.claude/settings.json` allow rule, which the SDK enforces as a strict allowlist when it loads the file."
         },
         {
           "id": "C",
-          "text": "Keep the configuration as it is, but add a sentence to the system prompt saying that only Read, Grep and Glob may be used, because the model treats the allowlist as guidance."
+          "text": "Switch to `permission_mode=\"dontAsk\"` and keep `allowed_tools`, so the three listed tools run and any call that would otherwise need approval is denied."
         },
         {
           "id": "D",
-          "text": "Switch from `bypassPermissions` to `acceptEdits`, because that mode auto-approves only read-only tools and so turns the existing allowlist into a hard limit on the agent."
+          "text": "Switch to `permission_mode=\"acceptEdits\"`, since that mode auto-approves only read-only tools and so turns the existing list into a hard limit on the agent."
         }
       ],
       "correct": [
-        "A"
+        "C"
       ],
-      "explanation": "In the Agent SDK, `allowed_tools` is an **auto-approve list, not a restriction**. Tools you don't list still exist and fall through to the permission mode, and `bypassPermissions` approves them, so Bash, Write and Edit can all run. To actually remove a tool, put its bare name in `disallowed_tools`: the tool definition is taken out of the request, and that deny holds in every mode, including `bypassPermissions`. For a locked-down headless agent the docs also suggest pairing `allowedTools` with `dontAsk`, where anything that would prompt is denied instead; but only a deny rule removes a capability.",
+      "explanation": "`allowed_tools` **pre-approves** what it lists; it does not restrict. The SDK docs say it plainly: `allowed_tools` does not constrain `bypassPermissions`, and in that mode calls to unlisted tools such as Bash, Write and Edit are approved too. That is exactly what the trace shows.\n\nThe documented lock-down for an unattended agent is to pair `allowed_tools` with `permission_mode=\"dontAsk\"`: listed tools run, calls that need no approval in default mode (such as reads inside the working directory) run, and **anything that would prompt is denied** instead of waiting for a human. The job stays unattended and can no longer compress, write or delete files.\n\nAdding a few bare names to `disallowed_tools` under `bypassPermissions` is a partial fix: it removes the tools you thought of, but every tool you did not list (NotebookEdit, MCP tools, WebFetch, new built-ins) is still auto-approved. A deny list is the right tool to remove a specific capability; it is the wrong shape for \"only these three\".",
       "whyWrong": {
-        "B": "Allow rules from settings files behave like `allowed_tools`: they approve, they don't restrict. In `bypassPermissions` mode, unlisted tools are still approved.",
-        "C": "A prompt sentence is guidance, not enforcement, and the premise is wrong. The allowlist was never limiting the tools in the first place.",
-        "D": "`acceptEdits` auto-approves file edits and filesystem commands, not read-only tools. Unlisted tools still fall through to the permission mode, so nothing is removed, and the job could now hit prompts or denials for calls that used to run."
+        "A": "Partial fix. Bare-name denies do remove Bash, Write and Edit in every mode, but `bypassPermissions` still auto-approves every tool you did not list, so the job is not limited to reading and searching.",
+        "B": "Settings-file allow rules behave like `allowed_tools`: they approve, they never restrict. Under `bypassPermissions`, unlisted tools are still approved.",
+        "D": "`acceptEdits` auto-approves file edits and common filesystem commands, not read-only tools. Unlisted tools still fall through to the permission mode, so nothing limits the job to reading and searching."
       },
       "difficulty": 3,
-      "mindset": "Know which control removes a capability (deny/disallow) versus which merely pre-approves it (allow).",
+      "mindset": "Allow lists pre-approve; only a mode that turns prompts into denials (dontAsk) or a deny rule restricts. Pick the one that matches \"only these\".",
       "tags": [
         "least-privilege",
-        "allowed_tools",
-        "disallowed_tools",
-        "permission-modes",
         "agent-sdk",
-        "trap"
+        "permission-modes",
+        "dontAsk",
+        "headless",
+        "artifact"
       ],
       "sourceRefs": [
-        "https://code.claude.com/docs/en/agent-sdk/permissions"
+        "https://code.claude.com/docs/en/agent-sdk/permissions",
+        "https://code.claude.com/docs/en/permission-modes"
       ]
     },
     {
       "id": "p-d3-b1-003",
       "taskStatementId": "3.1",
-      "stem": "A platform team's shared Claude Code project config connects nine MCP servers (ticketing, CRM, billing, two databases, analytics, chat, docs and a deployment server). Telemetry shows engineers on this repository use only the ticketing and docs servers. Engineers report that the agent sometimes picks a CRM or billing tool when they meant a ticketing tool, and the security team is uneasy that a coding session can reach billing and deployment at all. Which TWO changes MOST directly address both concerns? Choose TWO.",
+      "stem": "A platform team's shared Claude Code project config connects nine MCP servers. Security is uneasy that coding sessions on this repository can reach billing and deployment at all, and engineers report that Claude sometimes picks a CRM tool when they meant a ticketing tool. 90-day usage for this repository:\n\n```text\nserver       tools  calls (90 d)  who uses it\nticketing      14       8,210     every engineer, daily\ndocs            6       5,940     every engineer, daily\nanalytics      22          31     release manager, monthly report\nchat            9          12     on-call, incident write-ups\ndb-replica     11          27     data engineers, schema checks\ncrm            18           0     -\nbilling        12           0     -\ndeploy          8           0     - (deploys run from CI only)\ndb-primary     10           0     -\n```\n\nWhich TWO changes BEST address both concerns without breaking anyone's work? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "Remove the seven unused servers from this repository's shared MCP configuration, so that only ticketing and docs are connected for sessions on this repository."
+          "text": "Keep all nine servers but load every tool through tool search on demand, so no definitions sit in context and selection mistakes stop on their own."
         },
         {
           "id": "B",
-          "text": "Add a CLAUDE.md section that lists which servers are relevant to this repository and tells Claude to ignore the billing, CRM and deployment tools."
+          "text": "Remove crm, billing, deploy and db-primary from this repository's shared MCP configuration, since nobody here has used them in 90 days."
         },
         {
           "id": "C",
-          "text": "Move the team to a model with a larger context window, so that all nine servers' tool definitions fit comfortably and selection improves."
+          "text": "Keep analytics, chat and db-replica connected but have their tools load on demand through tool search instead of loading up front."
         },
         {
           "id": "D",
-          "text": "Give each project subagent an explicit `tools` list scoped to its role, so that each one sees only the few tools it needs and cannot reach CRM, billing or deployment tools."
+          "text": "Remove every server except ticketing and docs, since those two account for over 99% of the calls made from this repository."
         },
         {
           "id": "E",
-          "text": "Add a hook that logs every billing and deployment tool call to the SIEM, so that the security team can review any access after the fact."
+          "text": "Add a CLAUDE.md section listing which servers matter for this repository and telling Claude to ignore crm, billing and deploy tools."
         }
       ],
       "correct": [
-        "A",
-        "D"
+        "B",
+        "C"
       ],
-      "explanation": "Both concerns come from **capability bloat**: tools that are available but not needed. Removing unused servers (A) takes billing and deployment off the attack surface and removes the overlapping tools that cause mis-selection. Scoping each subagent's `tools` (D) applies least privilege per role, so each agent can only reach a small, relevant set. Tool-search docs note that selection accuracy degrades as the number of available tools grows, and tools that stay connected remain discoverable and callable whether or not their schemas are loaded up front.",
+      "explanation": "The table separates three kinds of server, and the skill asks you to choose among remove, scope down and replace with a context-efficient access pattern.\n\n- **Never used (crm, billing, deploy, db-primary):** remove them. That takes billing and deployment off the attack surface and removes the overlapping CRM tools behind the mis-selection.\n- **Rarely but legitimately used (analytics, chat, db-replica):** removing them would break real monthly and incident work. Loading their tools on demand keeps them reachable while their 42 definitions stop crowding context.\n\nDeferral alone is not a security control, because deferred tools can still be found and called.",
       "whyWrong": {
-        "B": "CLAUDE.md is advisory context. The tools stay connected and reachable, so the security concern remains, and Claude can still discover and pick the overlapping tools.",
-        "C": "A bigger window doesn't change what the agent is authorized to do. Selection errors come from too many overlapping tools, not from running out of room.",
-        "E": "Logging is detective. It records access after the fact and doesn't stop the agent reaching billing or deployment."
+        "A": "Deferred tools stay discoverable and callable, so billing and deployment remain reachable. Deferral addresses context and selection, not the security concern.",
+        "D": "This breaks the release manager's monthly report, on-call write-ups and schema checks, all of which use servers that are rarely called but needed.",
+        "E": "CLAUDE.md is guidance. The tools stay connected and callable, so the security concern remains and the overlapping tools still compete for selection."
       },
       "difficulty": 2,
-      "mindset": "Fewer, role-scoped tools improve both safety and selection accuracy.",
+      "mindset": "Remove what nobody uses, defer what is rarely used, and never mistake deferral for access control.",
       "tags": [
         "capability-bloat",
         "mcp",
         "claude-code",
         "subagents",
-        "tool-selection"
+        "tool-selection",
+        "artifact"
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/mcp",
@@ -190,7 +192,7 @@
     {
       "id": "p-d3-b1-005",
       "taskStatementId": "3.1",
-      "stem": "An enterprise assistant aggregates six MCP servers, about 180 tools in total, for staff across finance, HR, IT and sales. Product leadership has decided that every tool must stay available, because one conversation can span departments. Telemetry now shows tool definitions using a large share of each request's input tokens, and evals show the model more often picks a similar but wrong tool. Which approach BEST addresses the problem while respecting the product decision?",
+      "stem": "An enterprise assistant aggregates six MCP servers, about 180 tools, for staff across finance, HR, IT and sales. Product leadership has decided every tool must stay available, because one conversation can span departments. Telemetry and eval results:\n\n```text\navg input tokens per request        71,400\n  of which tool definitions         58,900\ntool-selection accuracy (eval)      81%  (was 94% at 40 tools)\nmost common error                   similar tool from another server (e.g. hr_get_employee vs it_get_user)\ntop 5 tools share of calls          63%\n```\n\nWhich approach BEST addresses the problem while respecting the product decision?",
       "options": [
         {
           "id": "A",
@@ -206,7 +208,7 @@
         },
         {
           "id": "D",
-          "text": "Move to the model with the largest available context window, so that all 180 definitions fit with plenty of room left over for the conversation."
+          "text": "Put a cache breakpoint after the 180 tool definitions, so that on repeated requests they are read from the cache at a fraction of the normal input price."
         }
       ],
       "correct": [
@@ -216,7 +218,7 @@
       "whyWrong": {
         "A": "This is tempting because it looks like least privilege, but it breaks the stated requirement. Least privilege removes what the role doesn't need. Here the role needs every tool, so the right lever is how tools are loaded, not whether they exist.",
         "C": "Per-department routing adds a classifier and four agents to maintain, and it breaks the cross-department conversations the product requires. That is over-engineering when deferred loading solves the problem directly.",
-        "D": "A bigger window fits more tokens but doesn't stop selection accuracy falling across many similar tools, and you still pay for every definition on every request."
+        "D": "Caching cuts what the definitions cost, but all 180 are still in context on every request, so the 81% selection accuracy does not change."
       },
       "difficulty": 3,
       "mindset": "When every tool is genuinely needed, fix how tools are loaded (progressive discovery), not whether they exist.",
@@ -225,7 +227,8 @@
         "tool-search",
         "defer_loading",
         "progressive-discovery",
-        "mcp"
+        "mcp",
+        "artifact"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool",
@@ -263,7 +266,7 @@
         "B": "Full prompts and responses are bulky, raise privacy concerns, and still lack per-call timing and parent/child structure, so you can't pinpoint the slow step.",
         "D": "Daily aggregate usage can show that something changed, but it can't attribute latency to a specific subagent or tool call in a specific run."
       },
-      "difficulty": 2,
+      "difficulty": 1,
       "mindset": "Trace every decision and tool call as structured, correlated spans; don't infer from final outputs or self-reports.",
       "tags": [
         "observability",
@@ -347,7 +350,7 @@
         },
         {
           "id": "D",
-          "text": "Export OpenTelemetry log events with end-user and tenant IDs injected as resource attributes on each query, leaving prompt, tool-content and raw-body logging off."
+          "text": "Export OpenTelemetry log events with end-user and tenant IDs added as resource attributes per query, with prompt, tool-content and raw-body logging off."
         }
       ],
       "correct": [
@@ -377,7 +380,7 @@
     {
       "id": "p-d3-b1-009",
       "taskStatementId": "3.4",
-      "stem": "A sales-assistant agent built on the Agent SDK uses a remote CRM MCP server authenticated with an OAuth token passed in headers. After a routine credential rotation, the agent started answering account questions with generic, plausible-sounding text instead of CRM data. No exception was raised and the error dashboards stayed green for two days, until a sales manager noticed. Which monitoring change would have caught this EARLIEST?",
+      "stem": "A sales-assistant agent built on the Agent SDK uses a remote CRM MCP server authenticated with an OAuth token passed in headers. After a routine credential rotation, the agent answered account questions with generic, plausible text for two days, with no exception and green dashboards, until a sales manager noticed. The first message of an affected run:\n\n```json\n{\"type\":\"system\",\"subtype\":\"init\",\n \"mcp_servers\":[{\"name\":\"crm\",\"status\":\"needs-auth\"},\n                {\"name\":\"docs\",\"status\":\"connected\"}]}\n```\n\nWhich monitoring change would have caught this EARLIEST?",
       "options": [
         {
           "id": "A",
@@ -385,7 +388,7 @@
         },
         {
           "id": "B",
-          "text": "Check the MCP server statuses from the `init` system message (and later status checks), and alert when a server is `failed` or `needs-auth`."
+          "text": "Read the MCP server statuses in the `init` system message (and in later status checks), and alert when one is `failed` or `needs-auth`."
         },
         {
           "id": "C",
@@ -412,7 +415,8 @@
         "mcp",
         "silent-failure",
         "agent-sdk",
-        "health-checks"
+        "health-checks",
+        "artifact"
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/agent-sdk/mcp"
@@ -420,7 +424,7 @@
     },
     {
       "id": "p-d3-b1-010",
-      "taskStatementId": "3.7",
+      "taskStatementId": "3.6",
       "stem": "A company's internal incident-tracking system has a REST API. Three groups want Claude to search and update incidents: developers in Claude Code, support staff in Claude Desktop, and a platform team building an Agent SDK service. Security wants one place to enforce authentication and decide which operations are exposed. Which integration approach is MOST appropriate?",
       "options": [
         {
@@ -465,7 +469,7 @@
     },
     {
       "id": "p-d3-b1-011",
-      "taskStatementId": "3.7",
+      "taskStatementId": "3.6",
       "stem": "A team's CI pipeline is written in Go and runs in an existing container image. They want Claude to review each pull request's diff and emit findings as JSON that matches a fixed schema, which a later step posts to their dashboard. They want to do this with minimal changes to the pipeline and no new long-running services. A team member proposes building and hosting an MCP server that exposes the CI system to Claude. What should the architect recommend instead?",
       "options": [
         {
@@ -482,7 +486,7 @@
         },
         {
           "id": "D",
-          "text": "Add a step that runs Claude Code in non-interactive mode (`claude -p`) with `--output-format json` and `--json-schema`, then reads the structured output."
+          "text": "Add a step that runs Claude Code non-interactively (`claude -p`) with `--output-format json` and `--json-schema`, then reads the structured output."
         }
       ],
       "correct": [
@@ -509,7 +513,7 @@
     },
     {
       "id": "p-d3-b1-012",
-      "taskStatementId": "3.7",
+      "taskStatementId": "3.6",
       "stem": "A backend service calls the Messages API directly. The team wants Claude to use a vendor's MCP server, which the vendor ships only as a local package that runs over stdio. An engineer plans to pass the server's launch command in the Messages API's MCP connector configuration (`mcp_servers`) so the service needs no MCP client code. Security requires that the vendor's tools never be reachable from the public internet. What is the BEST course of action?",
       "options": [
         {
@@ -522,7 +526,7 @@
         },
         {
           "id": "C",
-          "text": "Run the server through an MCP client inside the service, such as the Agent SDK's stdio configuration, since the connector only reaches public remote HTTP servers."
+          "text": "Run the server through an MCP client inside the service, such as the Agent SDK's stdio configuration; the connector reaches only remote HTTP servers."
         },
         {
           "id": "D",
@@ -555,57 +559,53 @@
     },
     {
       "id": "p-d3-b1-013",
-      "taskStatementId": "3.7",
-      "stem": "A finance agent connects to an MCP server whose tools return entire spreadsheets. A typical task reads a 40,000-row ledger export, keeps the rows for one cost center, and writes a summary to another system. Each run passes the whole ledger through the model's context twice (once when read, once when written onward), which makes runs slow and expensive and occasionally introduces copying errors. Which TWO changes BEST address the root cause? Choose TWO.",
+      "taskStatementId": "3.6",
+      "stem": "A data team lets Claude Code help with production data fixes through Bash and the `psql` CLI. Each fix must run inside one database transaction that a human reviews before commit. Trace from a session:\n\n```text\nBash: psql \"$DB\" -c \"BEGIN; UPDATE invoices SET status='void' WHERE id IN (...);\"\n  -> UPDATE 14\nBash: psql \"$DB\" -c \"SELECT count(*) FROM invoices WHERE status='void' AND batch='B7';\"\n  -> 0          # expected 14\nBash: psql \"$DB\" -c \"ROLLBACK;\"\n  -> WARNING: there is no transaction in progress\n```\n\nThe team also wants every statement attributed to the engineer running the session. Which connection mechanism BEST fits these constraints?",
       "options": [
         {
           "id": "A",
-          "text": "Let the agent write and run code in a sandbox that calls the MCP tools, filters the rows there, and returns only the summary to the model."
+          "text": "Keep the `psql` CLI but have Claude put the whole fix, including COMMIT, into one long `-c` string, so each fix runs as a single statement batch."
         },
         {
           "id": "B",
-          "text": "Switch to the model with the largest available context window, so that the full ledger fits into context with room to spare and no run has to truncate the data."
+          "text": "Hand each fix to a separate database agent through an agent-to-agent protocol, which returns a summary of what it changed once it has finished."
         },
         {
           "id": "C",
-          "text": "Redesign the server's read tool to accept filter parameters and return paginated, concise results instead of the entire spreadsheet every time."
+          "text": "A database MCP server that holds one connection and open transaction per session, authenticates as the engineer, and exposes begin, query, commit and rollback tools."
         },
         {
           "id": "D",
-          "text": "Add a system-prompt instruction asking the agent to copy rows carefully and double-check its totals before it writes them into the other system."
-        },
-        {
-          "id": "E",
-          "text": "Add a subagent that reads the ledger in chunks and sends every row back to the coordinator, so that each model call sees a smaller slice of it."
+          "text": "A stateless REST endpoint that runs each SQL statement in its own transaction and returns the result, called through a generic `http_request` tool."
         }
       ],
       "correct": [
-        "A",
         "C"
       ],
-      "explanation": "The root cause is **large intermediate data flowing through the model's context**. Anthropic's \"code execution with MCP\" pattern has the agent call MCP tools from code and filter data in the execution environment, so only the result comes back; their example cut one workflow from about 150,000 to about 2,000 tokens (A). Tool-design guidance also says to return high-signal, filtered, paginated results instead of dumping whole datasets (C). Both stop the bulk data from entering context at all.",
+      "explanation": "Every `psql -c` call opens a new connection, so the transaction ends when the command does: the second query cannot see the uncommitted update, and the rollback finds nothing to roll back. The workload is **stateful**: a transaction must span several tool calls and stay open for human review. An MCP server keeps state across calls in a session, so it can hold the connection and transaction for the conversation, expose explicit commit and rollback tools, and act as the authenticated engineer, which provides the attribution.",
       "whyWrong": {
-        "B": "A bigger window lets more data through but still makes every run pay to process it, and it doesn't remove the copying-error risk.",
-        "D": "Asking the model to be careful doesn't change the data flow. Cost, latency and error risk all stay.",
-        "E": "Chunking in a subagent only isolates context if just a summary comes back. Sending every row to the coordinator moves the bloat rather than removing it, and adds an extra agent hop."
+        "A": "One batch with COMMIT removes the human review between the change and the commit, which is the control the team requires.",
+        "B": "An agent-to-agent handoff returns a finished result. The reviewing human never sees the open transaction, and the delegate's identity replaces the engineer's in the audit trail.",
+        "D": "A stateless endpoint has the same flaw as the CLI: each statement commits on its own, so there is no transaction to review or roll back."
       },
-      "difficulty": 2,
-      "mindset": "Keep bulk data out of the model's context: filter at the tool or in code, and pass back only what the model needs to reason about.",
+      "difficulty": 3,
+      "mindset": "When work must span calls (a transaction, a session), choose the mechanism that holds state; stateless calls cannot.",
       "tags": [
-        "code-execution",
+        "connection-mechanism",
         "mcp",
-        "context-efficiency",
-        "tool-design",
-        "integration-mechanism"
+        "statefulness",
+        "cli",
+        "artifact"
       ],
       "sourceRefs": [
-        "https://www.anthropic.com/engineering/code-execution-with-mcp",
-        "https://www.anthropic.com/engineering/writing-tools-for-agents"
+        "https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle",
+        "https://modelcontextprotocol.io/specification/2025-11-25/basic/transports",
+        "https://code.claude.com/docs/en/mcp"
       ]
     },
     {
       "id": "p-d3-b1-014",
-      "taskStatementId": "3.7",
+      "taskStatementId": "3.6",
       "stem": "A procurement team is building an agent that drafts supplier contracts. Before a draft is sent, it needs a legal-risk judgment. The legal department already runs its own contract-review agent, which has access to privileged legal data the procurement team may not see, and the legal team changes its prompts and policies often. Which integration approach is MOST appropriate?",
       "options": [
         {

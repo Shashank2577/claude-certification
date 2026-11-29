@@ -185,46 +185,46 @@
     {
       "id": "f-d2-b3-005",
       "taskStatementId": "2.3",
-      "scenario": "Scenario: Structured Data Extraction. You are building a system that uses Claude to extract information from unstructured documents, validates the output against JSON schemas, and passes the results to downstream systems. It must handle edge cases gracefully.",
-      "stem": "After the extraction and validation turns finish, the pipeline sends one last request in the same conversation asking Claude for a short plain-English summary of the extracted fields for a human reviewer. Now and then Claude calls an extraction tool again instead of writing the summary. The requests use prompt caching, and the team wants the cached tool definitions and system prompt to stay valid on this final request. Which change BEST meets both goals?",
+      "scenario": "Scenario: Structured Data Extraction. Your system uses Claude to extract fields from unstructured supplier documents, validates each result against a JSON schema, and loads the validated records into downstream finance systems.",
+      "stem": "The extraction agent was set up with every tool the pipeline owns, 15 in all, including `post_to_erp` and `email_vendor`. Traces show it sometimes emails a vendor about a missing PO number in the middle of an extraction, and twice it posted a record to the ERP before validation had run. Validation and posting are meant to happen in application code after extraction. What is the BEST fix?",
       "options": [
         {
           "id": "A",
-          "text": "Drop the tools array from the final request so that Claude has no tools available and can only reply with text."
+          "text": "Keep all 15 tools but add \"Never email vendors or post to the ERP during extraction\" to the system prompt, so that the agent knows those tools are out of bounds."
         },
         {
           "id": "B",
-          "text": "Keep the same tools array and set tool_choice to {\"type\": \"none\"} on the final request so Claude cannot call any tool."
+          "text": "Set `tool_choice` to `\"any\"` on every request, so that the agent is always required to call one of its tools and can no longer act outside the defined steps."
         },
         {
           "id": "C",
-          "text": "Keep tool_choice at \"auto\" and add a line to the final user message telling Claude to reply in text without calling tools."
+          "text": "Limit the extraction agent to the extraction tools plus the vendor lookup it needs on most documents, and leave ERP posting and vendor email to code after validation."
         },
         {
           "id": "D",
-          "text": "Add a write_summary tool to the tools array and force it on the final request so the summary comes back as a tool call."
+          "text": "Put a human approval step in front of `post_to_erp` and `email_vendor`, so that a reviewer confirms each call the extraction agent makes before it takes effect."
         }
       ],
       "correct": [
-        "B"
+        "C"
       ],
-      "explanation": "`tool_choice: {\"type\": \"none\"}` **prevents Claude from using any tools** on that request while the tool definitions stay in place. The prompt caching docs list what each change invalidates: a change to `tool_choice` affects only the cached message blocks, so the tool definitions and system prompt stay cached. Changing the tool definitions themselves, by removing or adding tools, invalidates the entire cache, because the cache prefix is built in the order `tools`, `system`, `messages`. `none` also works on models and settings where forced tool use (`any` or `tool`) is not supported.",
+      "explanation": "Give each agent **only the tools its role needs**. Agents that hold tools outside their specialization tend to misuse them, and a large tool set makes selection less reliable. Extraction needs the extraction tools and, as a **scoped cross-role tool for a high-frequency need**, the vendor lookup. Posting and emailing happen after validation, in code, so they shouldn't be in the extraction agent's tool set at all.",
       "whyWrong": {
-        "A": "This does stop tool calls, but it changes the `tools` level of the cache prefix, which invalidates the whole cache (tools, system and messages). It fails the caching goal.",
-        "C": "A text instruction lowers the odds of a tool call but does not guarantee it. `auto` still lets Claude call a tool.",
-        "D": "Adding a tool changes the tool definitions and invalidates the entire cache. It also forces a tool call when the reviewer just needs text, and forced tool use is not available on every model."
+        "A": "A prompt rule is guidance, not enforcement: the tools stay available and the misuse can recur. Fifteen tools also keep tool selection harder than it needs to be.",
+        "B": "`any` forces a tool call but lets the agent pick any of its tools, including `post_to_erp` and `email_vendor`. It doesn't scope anything.",
+        "D": "This adds a human to block calls that shouldn't be possible in the first place, and leaves the agent choosing among 15 tools."
       },
       "difficulty": 2,
-      "mindset": "To stop tool calls on one step, change tool_choice to none rather than changing the tool list.",
+      "mindset": "Scope tools to the role; keep side-effecting tools away from agents that shouldn't use them.",
       "tags": [
-        "tool_choice",
-        "none",
-        "prompt-caching",
+        "scoped-tools",
+        "tool-distribution",
         "extraction"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
-        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+        "https://www.anthropic.com/engineering/multi-agent-research-system",
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
       ]
     },
     {
@@ -267,7 +267,8 @@
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
-      ]
+      ],
+      "scenario": "Scenario: Structured Data Extraction. You are building a structured data extraction system using Claude. The system extracts information from unstructured documents, validates the output using JavaScript Object Notation (JSON) schemas, and maintains high accuracy. It must handle edge cases gracefully and integrate with downstream systems."
     },
     {
       "id": "f-d2-b3-007",
@@ -390,7 +391,7 @@
       "correct": [
         "C"
       ],
-      "explanation": "In the Agent SDK, `allowed_tools` is an **auto-approve list, not a restriction**. Tools not on it still exist and fall through to the permission mode, so a permissive mode such as `bypassPermissions` lets them run (the docs warn that `allowed_tools` does not constrain that mode). A subagent's `tools` field in its definition is an allowlist: a tool left out is not in the subagent's session at all, and omitting the field inherits every tool. That is the way to scope a subagent deterministically. `disallowedTools` is the complementary way to remove specific tools.",
+      "explanation": "In the Agent SDK, `allowed_tools` is an **auto-approve list, not a restriction**. Tools not on it still exist and fall through to the permission mode, so a permissive mode such as `bypassPermissions` lets them run (the docs warn that `allowed_tools` does not constrain that mode). A subagent's `tools` field in its definition is an allowlist: a tool left out is not in the subagent's session at all, and omitting the field inherits every tool. That is the way to scope a subagent deterministically. `disallowedTools` is the complementary way to remove specific tools.\n\n*Docs vs guide:* current Agent SDK docs say `allowedTools` pre-approves tools rather than restricting them, which is why it doesn't stop Bash here. The exam guide (1.3) treats `allowedTools` as the restriction mechanism. Either way, the subagent definition's own `tools` list is the reliable way to scope one subagent. Lesson f-subagent-context covers the difference.",
       "whyWrong": {
         "A": "A prompt statement is guidance, not enforcement. The tools stay available.",
         "B": "Order in `allowed_tools` means nothing, and the list does not hide other tools in the first place.",
@@ -456,7 +457,8 @@
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
-      ]
+      ],
+      "scenario": "Scenario: Structured Data Extraction. You are building a structured data extraction system using Claude. The system extracts information from unstructured documents, validates the output using JavaScript Object Notation (JSON) schemas, and maintains high accuracy. It must handle edge cases gracefully and integrate with downstream systems."
     },
     {
       "id": "f-d2-b3-011",
@@ -549,7 +551,8 @@
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
-      ]
+      ],
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a customer support resolution agent using the Claude Agent SDK. The agent handles high-ambiguity requests like returns, billing disputes, and account issues. It has access to your backend systems through custom Model Context Protocol (MCP) tools (get_customer, lookup_order, process_refund, escalate_to_human). Your target is 80%+ first-contact resolution while knowing when to escalate."
     },
     {
       "id": "f-d2-b3-013",
@@ -558,7 +561,7 @@
       "options": [
         {
           "id": "A",
-          "text": "The Messages API rejects any request that defines more than a handful of tools, so large tool sets fail outright."
+          "text": "Agents that hold tools outside their specialty tend to misuse them, like a synthesis agent starting web searches."
         },
         {
           "id": "B",
@@ -570,7 +573,7 @@
         },
         {
           "id": "D",
-          "text": "Agents that hold tools outside their specialty tend to misuse them, like a synthesis agent starting web searches."
+          "text": "The Messages API rejects any request that defines more than a handful of tools, so large tool sets fail outright."
         },
         {
           "id": "E",
@@ -578,13 +581,13 @@
         }
       ],
       "correct": [
-        "B",
-        "D"
+        "A",
+        "B"
       ],
       "explanation": "The exam guide gives two reasons. **Too many tools degrades selection reliability** by increasing decision complexity, and **agents with tools outside their specialization tend to misuse them**. Scoping fixes both.",
       "whyWrong": {
-        "A": "The motivation is not a small hard API limit. Large tool sets are accepted by the API, but they hurt selection quality.",
         "C": "Tool definitions are part of the model's input and consume tokens, so they do add context cost.",
+        "D": "The motivation is not a small hard API limit. Large tool sets are accepted by the API, but they hurt selection quality.",
         "E": "Scoping and good descriptions work together. Clear descriptions are still the main way the model chooses among the tools it has."
       },
       "difficulty": 1,
@@ -597,7 +600,8 @@
       "sourceRefs": [
         "https://www.anthropic.com/engineering/writing-tools-for-agents",
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
-      ]
+      ],
+      "scenario": "Scenario: Multi-Agent Research System. You are building a multi-agent research system using the Claude Agent SDK. A coordinator agent delegates to specialized subagents: one searches the web, one analyzes documents, one synthesizes findings, and one generates reports. The system researches topics and produces comprehensive, cited reports."
     },
     {
       "id": "f-d2-b3-014",
@@ -639,7 +643,8 @@
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
-      ]
+      ],
+      "scenario": "Scenario: Structured Data Extraction. You are building a structured data extraction system using Claude. The system extracts information from unstructured documents, validates the output using JavaScript Object Notation (JSON) schemas, and maintains high accuracy. It must handle edge cases gracefully and integrate with downstream systems."
     }
   ]
 }

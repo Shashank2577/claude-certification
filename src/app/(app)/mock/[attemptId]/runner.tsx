@@ -25,7 +25,6 @@ export function MockRunner({
   attemptId,
   certName,
   questions,
-  domainNames,
   initialState,
   endsAt,
   serverNow,
@@ -33,7 +32,6 @@ export function MockRunner({
   attemptId: string;
   certName: string;
   questions: PublicQuestion[];
-  domainNames: Record<string, string>;
   initialState: MockState;
   endsAt: number;
   serverNow: number;
@@ -271,7 +269,7 @@ export function MockRunner({
                 onFlag={setFlag}
                 keyboard={!confirmOpen && !navOpen}
                 label={`Question ${index + 1} of ${questions.length}`}
-                domainName={domainNames[q.domainId]}
+                showMeta={false}
               />
             </motion.div>
           </AnimatePresence>

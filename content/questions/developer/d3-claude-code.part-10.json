@@ -1,0 +1,708 @@
+{
+  "certId": "developer",
+  "domainId": "d3-claude-code",
+  "questions": [
+    {
+      "id": "v-d3-n1-001",
+      "taskStatementId": "3.2",
+      "stem": "The repository has 40 contributors, and the CI lint job fails whenever a file is not formatted. A Python team wants every file Claude Code edits to be formatted with `ruff format` immediately after the edit, in every session and for every developer, with no exceptions. Today the instruction sits in CLAUDE.md, and reviewers still find unformatted files in about one pull request in five. Which extension mechanism fits this requirement?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A Skill named `format-python` whose description says to run `ruff format` after editing, so Claude loads it whenever it touches Python files."
+        },
+        {
+          "id": "B",
+          "text": "A PostToolUse hook matching `Edit|Write` in the committed `.claude/settings.json` that runs `ruff format` on each edited file."
+        },
+        {
+          "id": "C",
+          "text": "A path-scoped Rules file in `.claude/rules/python.md` with `paths: [\"**/*.py\"]` that tells Claude to run the formatter after each edit."
+        },
+        {
+          "id": "D",
+          "text": "A `formatter` subagent that the main conversation delegates to after each batch of edits, so formatting runs in an isolated context."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The requirement is deterministic: formatting must happen after **every** edit, not when Claude remembers. Hooks are commands that Claude Code itself runs at lifecycle events; a `PostToolUse` hook with matcher `Edit|Write` fires after each file edit regardless of what the model decides. Committing it in `.claude/settings.json` shares it with the whole team. CLAUDE.md, Skills and Rules files are all context: they guide the model and can be skipped, which is exactly the one-in-five failure the team already sees.",
+      "whyWrong": {
+        "A": "A Skill is instructions the model chooses to load and follow; it improves the odds but still leaves formatting at the model's discretion.",
+        "C": "A path-scoped rule loads the instruction at the right moment, but it is still advisory context, so the same occasional misses remain.",
+        "D": "Delegation to a subagent is again a model decision, adds latency and cost, and does not guarantee the formatter runs after each edit."
+      },
+      "difficulty": 1,
+      "mindset": "If it must happen every time, make Claude Code run it (hook), not Claude remember it.",
+      "tags": [
+        "hooks",
+        "extension-choice",
+        "posttooluse"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/memory"
+      ]
+    },
+    {
+      "id": "v-d3-n1-002",
+      "taskStatementId": "3.2",
+      "stem": "A team added API conventions as a Rules file, `.claude/rules/api.md`, so they would load only when Claude works on API code:\n\n```markdown\n---\nglobs:\n  - \"src/api/**/*.ts\"\n---\n# API rules\n- Validate every request body with zod\n- Return errors in the standard envelope\n```\n\n`/context` shows the rule loaded at launch in every session, including sessions that only touch the frontend. What is the cause, and what is the fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Rules files always load at launch with the same priority as CLAUDE.md; to load guidance on demand, the content has to move into a Skill."
+        },
+        {
+          "id": "B",
+          "text": "Glob patterns in a rule are matched against the working directory, so the rule must be moved into `src/api/.claude/rules/` to scope it."
+        },
+        {
+          "id": "C",
+          "text": "Path patterns must be given as a comma-separated string; the YAML list form is not parsed, so Claude Code loads the rule everywhere instead."
+        },
+        {
+          "id": "D",
+          "text": "`paths` is the only frontmatter field Claude Code reads from a rule; other keys are ignored, so the rule has no scope until `globs` is renamed to `paths`."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "For Rules files, `paths` is the **only** frontmatter field Claude Code reads; any other field is ignored without an error. A rule without `paths` loads at launch with the same priority as `.claude/CLAUDE.md`. Because this file uses `globs`, Claude Code sees no scope and loads it everywhere. Renaming the key to `paths` makes it a path-specific rule that loads only when Claude reads, writes or edits a matching file.",
+      "whyWrong": {
+        "A": "Only rules *without* `paths` load at launch. Path-scoped rules load on demand when a matching file is used; a Skill is not required for that.",
+        "B": "Project rule patterns are relative to the directory that contains the `.claude` folder, so `src/api/**/*.ts` is already correct from the repo root.",
+        "C": "`paths` accepts either a YAML list or a comma-separated string, so the list form is fine; the problem is the field name."
+      },
+      "difficulty": 2,
+      "mindset": "Read config keys literally: an unknown key is silently ignored, not interpreted.",
+      "tags": [
+        "rules-files",
+        "paths",
+        "memory"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/memory"
+      ]
+    },
+    {
+      "id": "v-d3-n1-003",
+      "taskStatementId": "3.2",
+      "stem": "A platform team wants a reusable security review that reads many files in a pull request and reports findings. Two constraints come from the security lead: the reviewer must be technically unable to edit files or run shell commands, and its file-by-file exploration must not fill the developer's main conversation, which should receive only the findings. Claude should also be able to delegate to it automatically when a developer asks for a security check. Which mechanism and configuration fit BEST?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A subagent in `.claude/agents/security-reviewer.md` with a clear description and `tools: Read, Grep, Glob`, running in its own context."
+        },
+        {
+          "id": "B",
+          "text": "A Skill with `context: fork` and `allowed-tools: Read Grep Glob`, so it runs in a forked subagent and can use only the three read-only tools."
+        },
+        {
+          "id": "C",
+          "text": "A section in the project CLAUDE.md describing the security checklist, with an instruction never to edit files while reviewing."
+        },
+        {
+          "id": "D",
+          "text": "A PreToolUse hook that blocks Edit and Bash for the whole session whenever the developer's prompt contains the words \"security review\"."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Subagents run in their **own context window** and return only their final message to the parent, which keeps the exploration out of the main conversation. Their `tools` field is an allowlist: a subagent with `tools: Read, Grep, Glob` simply has no Edit or Bash tool. A good `description` lets Claude delegate automatically.\n\nThe Skill option is the tempting trap: `context: fork` does isolate the context, but `allowed-tools` only **pre-approves** the listed tools for the turn; it does not remove other tools, so it fails the \"technically unable\" constraint.",
+      "whyWrong": {
+        "B": "`allowed-tools` grants permission-free use of the listed tools; it does not restrict the tool pool, so Edit and Bash stay available (removing them needs `disallowed-tools` or a subagent tool allowlist).",
+        "C": "CLAUDE.md is advisory context loaded into every session. It neither isolates the exploration nor makes editing technically impossible.",
+        "D": "Keyword-triggered hooks are brittle, block tools for unrelated work in the same session, and do nothing to keep the review's exploration out of the main context."
+      },
+      "difficulty": 2,
+      "mindset": "Isolation plus a hard tool allowlist is a subagent's job; pre-approval is not restriction.",
+      "tags": [
+        "subagents",
+        "skills",
+        "allowed-tools",
+        "extension-choice"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/sub-agents",
+        "https://code.claude.com/docs/en/skills"
+      ]
+    },
+    {
+      "id": "v-d3-n1-004",
+      "taskStatementId": "3.2",
+      "stem": "A team keeps a `/standup` prompt in `.claude/commands/standup.md`. It summarizes yesterday's merged pull requests and posts the summary to the team channel through an MCP tool. Twice this week Claude ran it on its own in the middle of unrelated work, after a developer mentioned \"standup\" in passing, and posted half-finished summaries. The team wants it to run only when someone types `/standup`. What should they change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Nothing in the file: command files in `.claude/commands/` can only be triggered by a user typing them, so the runs must have come from a hook."
+        },
+        {
+          "id": "B",
+          "text": "Rename the file to `.claude/commands/_standup.md`, because a leading underscore hides a command from Claude's automatic invocation."
+        },
+        {
+          "id": "C",
+          "text": "Add `disable-model-invocation: true` to the command's frontmatter, or move it to a skill with that field, so only a typed `/standup` runs it."
+        },
+        {
+          "id": "D",
+          "text": "Move it to `~/.claude/commands/standup.md` on each developer's machine, since personal commands are invoked only by their owner."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Custom commands have been merged into Skills. Files in `.claude/commands/` still work, but Claude **can** invoke them on its own, just like a skill with a matching description. To make a workflow manual-only, set `disable-model-invocation: true` in its frontmatter; command files support the same frontmatter as skills except `name` and `paths`. Converting it to `.claude/skills/standup/SKILL.md` keeps the `/standup` name and also allows supporting files.",
+      "whyWrong": {
+        "A": "This was true of older versions only. Command files are now treated like skills, and Claude can invoke them without the user typing the command.",
+        "B": "There is no underscore convention for hiding commands; invocation control is the `disable-model-invocation` frontmatter field.",
+        "D": "Moving it to the user scope changes who has it, not who can invoke it, and it would stop being shared with the team through the repo."
+      },
+      "difficulty": 3,
+      "mindset": "Commands are skills now: control who can invoke them with frontmatter, not file location.",
+      "tags": [
+        "skills",
+        "slash-commands",
+        "disable-model-invocation"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/skills"
+      ]
+    },
+    {
+      "id": "v-d3-n1-005",
+      "taskStatementId": "3.2",
+      "stem": "A developer-experience team maintains three skills, a PostToolUse formatting hook and an internal MCP server configuration. Twelve repositories need the same set. Today each repository has its own copy under `.claude/`, and the copies have drifted; a fix made in one repository takes weeks to reach the others. The team wants one versioned source that repositories can install and update. Which approach fits BEST?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Package the skills, hook and MCP configuration as a plugin, list it in a team marketplace, and have each repository enable it."
+        },
+        {
+          "id": "B",
+          "text": "Keep a canonical `.claude/` folder in a template repository and copy it into the twelve repositories whenever any part of it changes."
+        },
+        {
+          "id": "C",
+          "text": "Ask every developer to install the skills and hook in `~/.claude/` and the MCP server at user scope, so every repository on their machine has them."
+        },
+        {
+          "id": "D",
+          "text": "Merge the three skills into one large CLAUDE.md section and import it with `@path` from a shared directory that every repository can reach."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "A plugin packages several skills, hooks, agents and MCP servers as **one unit** with a manifest (`.claude-plugin/plugin.json`) and versioned releases. A marketplace (`.claude-plugin/marketplace.json`) lists it, and teams install it by name and receive updates from that one source. That is exactly what the docs recommend when several components must be shared and kept in sync across many projects.",
+      "whyWrong": {
+        "B": "Copying keeps the same drift problem: every change still has to be propagated by hand to twelve repositories.",
+        "C": "User-scope installs are per machine and unversioned; they do not reach cloud sessions or new team members automatically, and copies still drift.",
+        "D": "Imports load at launch in every session and do nothing for hooks or MCP servers; skills turned into CLAUDE.md text also lose on-demand loading."
+      },
+      "difficulty": 1,
+      "mindset": "Several components, many consumers, versioned updates: that is a plugin in a marketplace.",
+      "tags": [
+        "plugins",
+        "marketplaces",
+        "extension-choice"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/overview",
+        "https://code.claude.com/docs/en/plugins/create-marketplace"
+      ]
+    },
+    {
+      "id": "v-d3-n1-006",
+      "taskStatementId": "3.2",
+      "stem": "It is meant to be shared with three other teams through the company marketplace once it works locally. A developer packages a plugin and loads it with `claude --plugin-dir ./acme-tools`. The plugin name appears in `/plugin`, but none of its skills or hooks are available. The directory looks like this:\n\n```text\nacme-tools/\n└── .claude-plugin/\n    ├── plugin.json        {\"name\": \"acme-tools\", \"version\": \"0.1.0\"}\n    ├── skills/\n    │   └── review/SKILL.md\n    └── hooks/\n        └── hooks.json\n```\n\nWhat is the fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add `\"skills\": \"./skills\"` and `\"hooks\": \"./hooks/hooks.json\"` to plugin.json, because components load only when the manifest lists them."
+        },
+        {
+          "id": "B",
+          "text": "Rename `.claude-plugin/` to `.claude/`, because a plugin loaded with `--plugin-dir` is read like a project's own configuration folder."
+        },
+        {
+          "id": "C",
+          "text": "Move `skills/` and `hooks/` up to the plugin root, next to `.claude-plugin/`; only `plugin.json` belongs inside that folder."
+        },
+        {
+          "id": "D",
+          "text": "Publish the plugin to a marketplace first, because skills and hooks are not loaded from plugins that are side-loaded with `--plugin-dir`."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The manifest lives at `.claude-plugin/plugin.json`, and **every other plugin file goes at the plugin root**, not inside `.claude-plugin/`: `skills/`, `commands/`, `agents/`, `hooks/hooks.json`, `.mcp.json`. Claude Code scans those default locations at the root, which is why the plugin name loads but its components do not. The manifest is even optional when the standard layout is used.",
+      "whyWrong": {
+        "A": "Default directories at the plugin root are scanned without being listed. Pointing the manifest at paths inside `.claude-plugin/` works against the documented layout; the fix is the location.",
+        "B": "`.claude-plugin/` is the required manifest folder for plugins; `.claude/` is a project configuration folder and is not how plugins are recognized.",
+        "D": "`--plugin-dir` is the documented way to load a plugin from a folder during development, with its components."
+      },
+      "difficulty": 2,
+      "mindset": "Plugin layout: manifest in .claude-plugin/, everything else at the root.",
+      "tags": [
+        "plugins",
+        "plugin-json",
+        "layout"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/manifest-reference",
+        "https://code.claude.com/docs/en/plugins/create"
+      ]
+    },
+    {
+      "id": "v-d3-n1-007",
+      "taskStatementId": "3.2",
+      "stem": "A team's plugin is installed from their GitHub-hosted marketplace. The author has pushed six commits of fixes since last week, but developers still have the old behaviour. Running the update prints:\n\n```text\n$ claude plugin update release-helper\nrelease-helper is already at the latest version (1.0.0).\n```\n\nThe manifest contains `\"version\": \"1.0.0\"`. What explains this, and what should the author do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The marketplace caches plugins for seven days; the author should wait for the cache to expire or ask users to clear `~/.claude/plugins/`."
+        },
+        {
+          "id": "B",
+          "text": "Auto-update is off for third-party marketplaces, so each developer must remove the plugin and install it again to fetch the new commits."
+        },
+        {
+          "id": "C",
+          "text": "GitHub sources update only on tagged releases, so the author must create a git tag for each commit before the update command can see it."
+        },
+        {
+          "id": "D",
+          "text": "The manifest `version` wins, so an unchanged string keeps users on the cached copy; bump it per release or remove it so commits are tracked."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Claude Code computes a version for each installed plugin and only replaces the cached copy when that version changes. The `version` field in the plugin's manifest comes first, then the marketplace entry's `version`, and only when neither is set does it fall back to the source's commit SHA. A manifest that pins `\"version\": \"1.0.0\"` therefore keeps every user on the cached copy however many commits are pushed. Bump the version on each release, or leave `version` out of both the manifest and the entry so users track commits.",
+      "whyWrong": {
+        "A": "There is no seven-day cache rule; the update compares the computed version and finds it unchanged.",
+        "B": "Reinstalling is not the fix: the computed version is still 1.0.0, so the same cached copy would be used. The root cause is the pinned version string.",
+        "C": "Git tags matter for resolving *dependency* version ranges. A plugin's own installed version comes from the manifest first, then the entry, then the commit SHA."
+      },
+      "difficulty": 2,
+      "mindset": "If the version string does not change, the plugin does not change.",
+      "tags": [
+        "plugins",
+        "versioning",
+        "updates"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/loading",
+        "https://code.claude.com/docs/en/plugins/manifest-reference"
+      ]
+    },
+    {
+      "id": "v-d3-n1-008",
+      "taskStatementId": "3.2",
+      "stem": "A `deploy-kit` plugin calls an MCP tool provided by another plugin, `secrets-vault`. Its manifest declares:\n\n```json\n{\n  \"name\": \"deploy-kit\",\n  \"version\": \"3.1.0\",\n  \"dependencies\": [\"secrets-vault\"]\n}\n```\n\nYesterday `secrets-vault` 3.0 shipped and renamed the tool. Every user who updated now has a broken `deploy-kit`. The team wants users to keep receiving `secrets-vault` 2.1.x patches but never move to a new minor or major version until `deploy-kit` has been tested against it. Which TWO steps are needed? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add `secrets-vault` to `enabledPlugins` in each repository's settings with the value `\"2.1\"`, which pins the installed version for that project."
+        },
+        {
+          "id": "B",
+          "text": "Set `\"version\": \"2.1.0\"` in `deploy-kit`'s own manifest so users stay on the release that worked with the older dependency."
+        },
+        {
+          "id": "C",
+          "text": "Replace the string with `{ \"name\": \"secrets-vault\", \"version\": \"~2.1.0\" }` in the `dependencies` array of `deploy-kit`."
+        },
+        {
+          "id": "D",
+          "text": "Make sure the `secrets-vault` maintainers tag their releases, because a range installs at the highest git tag that satisfies it."
+        },
+        {
+          "id": "E",
+          "text": "Move `secrets-vault` into a different marketplace and list it under `allowCrossMarketplaceDependenciesOn` so its updates are held back."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "A bare dependency string tracks whatever version its marketplace provides, so a breaking release reaches everyone on their next update. A dependency **object** with a semantic-version range pins it: `~2.1.0` accepts 2.1.x patches and never moves to 2.2 or 3.0. The range is resolved against git tags: the dependency installs at the highest tag that satisfies it, so its maintainers must tag releases for the constraint to resolve. To upgrade later, test against the new release and publish `deploy-kit` with a wider range.",
+      "whyWrong": {
+        "A": "`enabledPlugins` maps a plugin id to `true`/`false`; it does not take a version string or pin a dependency.",
+        "B": "`deploy-kit`'s own version string controls when *deploy-kit* updates, not which `secrets-vault` version its users receive.",
+        "E": "The cross-marketplace allowlist only permits a dependency from another marketplace; it is not a version-holding mechanism."
+      },
+      "difficulty": 3,
+      "mindset": "Unversioned dependencies follow upstream; a tested range plus tagged releases is how you hold them.",
+      "tags": [
+        "plugins",
+        "dependencies",
+        "versioning"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/dependencies"
+      ]
+    },
+    {
+      "id": "v-d3-n1-009",
+      "taskStatementId": "3.2",
+      "stem": "It will hold four plugins used by the platform team. A team is creating its first marketplace. The repository looks like `team-tools/.claude-plugin/marketplace.json` with plugins under `team-tools/plugins/`. Validation fails:\n\n```text\n$ claude plugin validate ./team-tools\n✘ plugins[0].source: Path contains \"..\": ./../plugins/lint-kit\n```\n\nThe entry was written as `\"source\": \"./../plugins/lint-kit\"` because the author assumed paths start from the folder that holds `marketplace.json`. What is the correct entry?",
+      "options": [
+        {
+          "id": "A",
+          "text": "`\"source\": \"/plugins/lint-kit\"`, an absolute path from the repository root, because marketplace sources must be absolute."
+        },
+        {
+          "id": "B",
+          "text": "`\"source\": \"./plugins/lint-kit\"`, because relative paths are written from the marketplace root, the folder that contains `.claude-plugin/`."
+        },
+        {
+          "id": "C",
+          "text": "`\"source\": \"lint-kit\"`, because Claude Code looks up a bare plugin name in the marketplace's `plugins/` folder automatically."
+        },
+        {
+          "id": "D",
+          "text": "`\"source\": { \"source\": \"github\", \"repo\": \"team/team-tools\" }`, because local relative paths are rejected once a marketplace is hosted on GitHub."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Relative `source` paths in `marketplace.json` are written from the **marketplace root**: the directory that contains `.claude-plugin/` (here `team-tools/`), not from inside `.claude-plugin/`. So the entry is `./plugins/lint-kit`. A path containing `..` is reported as invalid by `claude plugin validate`; a path to a missing directory passes validation but fails at install with `Source path does not exist`.",
+      "whyWrong": {
+        "A": "Relative paths inside a Git-hosted marketplace are the documented pattern; a leading `/` would not be resolved from the marketplace root.",
+        "C": "An entry's `source` is a path or a source object; a bare name is not resolved by convention.",
+        "D": "Relative paths work for plugins that live inside a Git-hosted marketplace; a `github` source object is for a plugin that lives in another repository."
+      },
+      "difficulty": 2,
+      "mindset": "Marketplace paths start at the folder that contains .claude-plugin/.",
+      "tags": [
+        "marketplaces",
+        "marketplace-json",
+        "validation"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/create-marketplace"
+      ]
+    },
+    {
+      "id": "v-d3-n1-010",
+      "taskStatementId": "3.2",
+      "stem": "A team added a new plugin, `schema-guard`, to its internal marketplace `team-tools` this morning. A developer who registered the marketplace last month runs `claude plugin install schema-guard` in a shell and gets a not-found error, while a colleague who typed `/plugin install schema-guard@team-tools` in a session installed it fine. Auto-update is off for this marketplace. What explains the difference, and what should the developer run?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Plugins can be installed only from inside a session; the shell command reads a read-only catalog, so the developer must use `/plugin` instead."
+        },
+        {
+          "id": "B",
+          "text": "The marketplace must be re-added with `claude plugin marketplace add` after any new plugin is listed, because the catalog is fixed at registration time."
+        },
+        {
+          "id": "C",
+          "text": "With a bare name the shell command reads the cached catalog without refreshing; `claude plugin install schema-guard@team-tools` refreshes that marketplace first."
+        },
+        {
+          "id": "D",
+          "text": "Plugin names must be namespaced in the shell; `claude plugin install team-tools:schema-guard` is the shell form of the session command."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "When you install with `name@marketplace`, Claude Code refreshes the named marketplace before the lookup, from the shell or in a session. With a bare `name`, `claude plugin install` reads the cached catalogs **without refreshing**, and `/plugin install` refreshes only marketplaces with auto-update on, and only after the lookup misses. The developer's cached catalog predates `schema-guard`, so the fix is `claude plugin install schema-guard@team-tools`.",
+      "whyWrong": {
+        "A": "`claude plugin install` is a supported shell command; it simply did not refresh the catalog for a bare name.",
+        "B": "Re-adding is unnecessary: an install with the `@marketplace` suffix refreshes that marketplace's catalog first.",
+        "D": "The install id is `plugin@marketplace`; `plugin:skill` is the form used to invoke a plugin's skills, not to install plugins."
+      },
+      "difficulty": 3,
+      "mindset": "Name the marketplace when you install, and you get a fresh catalog.",
+      "tags": [
+        "plugins",
+        "install",
+        "marketplaces"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/loading",
+        "https://code.claude.com/docs/en/plugins/install"
+      ]
+    },
+    {
+      "id": "v-d3-n1-011",
+      "taskStatementId": "3.2",
+      "stem": "An administrator wants developers to use only the company marketplace and to have two of its plugins on every machine. This managed settings file was deployed a week ago:\n\n```json\n{\n  \"strictKnownMarketplaces\": [\n    { \"source\": \"github\", \"repo\": \"acme/claude-plugins\" }\n  ]\n}\n```\n\nNo developer has the plugins, and `/plugin` lists no marketplace at all. Which TWO additions to the managed settings deliver the plugins while keeping the allowlist? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "An `extraKnownMarketplaces` entry for the company marketplace with source `{ \"source\": \"github\", \"repo\": \"acme/claude-plugins\" }`, which registers it."
+        },
+        {
+          "id": "B",
+          "text": "`enabledPlugins` entries such as `\"code-formatter@acme-plugins\": true` for the two plugins, which installs and force-enables them."
+        },
+        {
+          "id": "C",
+          "text": "`\"strictKnownMarketplaces\": []` alongside the existing entry, so that every source other than the company repository is explicitly blocked."
+        },
+        {
+          "id": "D",
+          "text": "`strictPluginOnlyCustomization: true`, which installs every plugin from the allowed marketplaces the next time each developer starts a session."
+        },
+        {
+          "id": "E",
+          "text": "A `blockedMarketplaces` entry for `claude-plugins-official`, which makes Claude Code fall back to the only marketplace left on the allowlist."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "The allowlist only decides which marketplace sources plugins **may** come from; it does not register anything. Registration needs an `extraKnownMarketplaces` entry (keyed by the marketplace's own `name`, with a `source` that itself passes the allowlist), and delivery needs `enabledPlugins` entries in `plugin@marketplace` form set to `true`. In managed settings, those entries force-enable the plugins at every scope, and Claude Code installs them at the start of each user's next session.",
+      "whyWrong": {
+        "C": "`[]` is the lockdown value that blocks every source, including the official marketplace. It adds no plugins, and it conflicts with allowing the company repository.",
+        "D": "`strictPluginOnlyCustomization` blocks skills, agents, hooks and MCP servers from user and project sources; it does not install or register anything.",
+        "E": "Blocking another marketplace does not register the company marketplace or install its plugins; the allowlist already excludes other sources."
+      },
+      "difficulty": 3,
+      "mindset": "Allowlists permit; only extraKnownMarketplaces registers and enabledPlugins installs.",
+      "tags": [
+        "plugins",
+        "managed-settings",
+        "marketplaces",
+        "strictKnownMarketplaces"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/org"
+      ]
+    },
+    {
+      "id": "v-d3-n1-012",
+      "taskStatementId": "3.2",
+      "stem": "Contributors rotate onto this repository from other teams every few weeks. A payments repository depends on a `pci-checks` plugin from the company marketplace `acme-plugins`. The tech lead wants it enabled for everyone who works in this repository, but not forced on developers' other projects, and without asking IT for a fleet-wide managed setting. New contributors should get it with as little setup as possible. Where should the configuration go?",
+      "options": [
+        {
+          "id": "A",
+          "text": "In each contributor's `~/.claude/settings.json`, adding `enabledPlugins` for `pci-checks@acme-plugins` during onboarding so it is on for them."
+        },
+        {
+          "id": "B",
+          "text": "In the committed `.claude/settings.json`: `extraKnownMarketplaces` for `acme-plugins` and `enabledPlugins` for `pci-checks@acme-plugins`."
+        },
+        {
+          "id": "C",
+          "text": "In the repository's `.claude/settings.local.json`, committed so the plugin is enabled locally for every person who clones the repo."
+        },
+        {
+          "id": "D",
+          "text": "In the root CLAUDE.md, with an instruction telling Claude to install `pci-checks` with `/plugin install` at the start of each session."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Project scope is the committed `.claude/settings.json`. Declaring the marketplace in `extraKnownMarketplaces` and the plugin in `enabledPlugins` there enables it for everyone working in this repository and nowhere else. The marketplace entry applies once the contributor trusts the folder, and each collaborator's machine still installs the plugin itself when they start a session, which is the minimum setup available without managed settings.",
+      "whyWrong": {
+        "A": "User settings enable the plugin in every project on that machine, which the lead did not want, and they rely on each person editing their own file.",
+        "C": "`settings.local.json` is the personal, git-ignored scope; committing it misuses the file and overrides personal settings for everyone.",
+        "D": "CLAUDE.md is model guidance, not configuration; asking Claude to install plugins each session is unreliable and slow."
+      },
+      "difficulty": 2,
+      "mindset": "Project-wide but not fleet-wide: put plugin keys in the committed project settings.",
+      "tags": [
+        "plugins",
+        "settings",
+        "project-scope",
+        "enabledPlugins"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/org",
+        "https://code.claude.com/docs/en/plugins/overview"
+      ]
+    },
+    {
+      "id": "v-d3-n1-013",
+      "taskStatementId": "3.2",
+      "stem": "Over the last quarter, several of these instructions were skipped in a few sessions each. A team reviews five Claude Code needs and wants to move the right ones out of CLAUDE.md and into hooks. They define a hook as a fit only when Claude Code itself must run something deterministically at a lifecycle event. Which TWO needs are the best fit for a hook? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Before Claude ends a turn, run the unit tests and, if they fail, keep it working with the failing output as the reason."
+        },
+        {
+          "id": "B",
+          "text": "Explain the team's naming conventions for React components so Claude follows them when it writes new files."
+        },
+        {
+          "id": "C",
+          "text": "Teach Claude the 14-step release procedure, with its helper scripts, for the few days each month when a release is cut."
+        },
+        {
+          "id": "D",
+          "text": "At session start, add the current branch name and the linked ticket's title to the conversation context automatically."
+        },
+        {
+          "id": "E",
+          "text": "Give Claude a second opinion on risky refactors from a reviewer that works in its own context and returns only findings."
+        }
+      ],
+      "correct": [
+        "A",
+        "D"
+      ],
+      "explanation": "Hooks are for actions that must happen deterministically at a lifecycle point. A `Stop` hook can run the tests and return `decision: \"block\"` with a reason so Claude keeps working; a `SessionStart` hook can inject dynamic context such as the branch and ticket each time a session starts. Stable conventions belong in CLAUDE.md or Rules files, an occasional multi-step procedure with scripts is a Skill, and an isolated reviewer is a subagent.",
+      "whyWrong": {
+        "B": "Stable conventions are standing guidance: CLAUDE.md or a path-scoped Rules file, not a lifecycle command.",
+        "C": "An occasional procedure with helper scripts is the classic Skill: its body loads only when needed.",
+        "E": "A reviewer that works in its own context and returns findings is a subagent; a hook cannot reason about a refactor."
+      },
+      "difficulty": 2,
+      "mindset": "Hooks run code at events; knowledge goes in context; procedures go in skills; isolated work goes in subagents.",
+      "tags": [
+        "hooks",
+        "extension-choice",
+        "stop-hook",
+        "sessionstart"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/skills",
+        "https://code.claude.com/docs/en/sub-agents"
+      ]
+    },
+    {
+      "id": "v-d3-n1-014",
+      "taskStatementId": "3.2",
+      "stem": "A `deploy-prod` skill is supposed to be manual-only, but Claude started it on its own after a developer asked \"is prod healthy?\". The file begins:\n\n```markdown\n\n---\nname: deploy-prod\ndescription: Deploys the main branch to production\ndisable-model-invocation: true\n---\n1. Run ./scripts/preflight.sh\n2. ...\n```\n\nThe YAML is valid when checked on its own. What is the MOST likely cause?",
+      "options": [
+        {
+          "id": "A",
+          "text": "`disable-model-invocation` only affects subagents that preload the skill; to block Claude itself the field must be `user-invocable: true`."
+        },
+        {
+          "id": "B",
+          "text": "The `name` field overrides the directory name, and renamed skills fall back to default frontmatter values until the session restarts."
+        },
+        {
+          "id": "C",
+          "text": "Skills under `.claude/skills/` are always model-invocable; only skills installed from a plugin honour `disable-model-invocation`."
+        },
+        {
+          "id": "D",
+          "text": "The file starts with a blank line, so the opening `---` is not on line 1; Claude Code then treats the block as content and applies none of its fields."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Claude Code reads a skill's frontmatter **only when the opening `---` is the file's first line**. Here line 1 is blank, so the whole block, markers included, is treated as skill content: `disable-model-invocation` is never applied and the skill is model-invocable by default, with a description inferred from the content. Removing the leading blank line restores the manual-only behaviour.",
+      "whyWrong": {
+        "A": "`disable-model-invocation: true` is exactly the field that stops Claude from loading a skill automatically; `user-invocable` controls the `/` menu.",
+        "B": "A frontmatter `name` sets the command name; it does not reset other fields or require a restart.",
+        "C": "Project skills honour `disable-model-invocation` like any other skill; the issue is that the frontmatter was never parsed."
+      },
+      "difficulty": 3,
+      "mindset": "When config seems ignored, check whether it was parsed at all.",
+      "tags": [
+        "skills",
+        "frontmatter",
+        "disable-model-invocation"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/skills"
+      ]
+    },
+    {
+      "id": "v-d3-n1-015",
+      "taskStatementId": "3.2",
+      "stem": "The plugin also contains two other skills and a hook, and it is installed from the team's marketplace at user scope by every developer who works on the frontend repositories. A team moved its `review` skill from `.claude/skills/review/` into a plugin named `acme-tools` and installed the plugin. Developers now type `/review` and get an unknown-command error, although `/plugin` shows `acme-tools` as enabled and its details list the skill. What should they type?",
+      "options": [
+        {
+          "id": "A",
+          "text": "`/acme-tools:review`, because skills from a plugin are namespaced under the plugin's name."
+        },
+        {
+          "id": "B",
+          "text": "`/review@acme-tools`, the same form used to install a plugin from a named marketplace."
+        },
+        {
+          "id": "C",
+          "text": "`/plugin run review`, because plugin skills are run through the plugin manager rather than as commands."
+        },
+        {
+          "id": "D",
+          "text": "`/review` after running `/reload-plugins`, because plugin skills keep their original names once reloaded."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Every plugin component is namespaced under the plugin's `name`: `skills/review/SKILL.md` in plugin `acme-tools` runs as `/acme-tools:review`. Namespacing prevents collisions between plugins and with project skills.",
+      "whyWrong": {
+        "B": "`name@marketplace` is the install id for a plugin, not how its skills are invoked.",
+        "C": "There is no `/plugin run` subcommand for skills; plugin skills run as namespaced slash commands.",
+        "D": "Reloading picks up changes, but it does not remove the namespace; the command is still `/acme-tools:review`."
+      },
+      "difficulty": 1,
+      "mindset": "Plugin components live under the plugin's namespace.",
+      "tags": [
+        "plugins",
+        "skills",
+        "namespacing"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/overview",
+        "https://code.claude.com/docs/en/plugins/components"
+      ]
+    },
+    {
+      "id": "v-d3-n1-016",
+      "taskStatementId": "3.2",
+      "stem": "A plugin bundles an MCP server that needs each developer's personal API token. The first draft hard-codes a shared token:\n\n```json\n// .mcp.json at the plugin root\n{ \"mcpServers\": { \"tickets\": {\n    \"command\": \"node\",\n    \"args\": [\"${CLAUDE_PLUGIN_ROOT}/server.js\"],\n    \"env\": { \"TICKETS_TOKEN\": \"tk_live_8f2a...\" } } } }\n```\n\nSecurity rejects it. The team wants each user to be prompted for their own token when the plugin is enabled, with the value kept out of settings files. What should they do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Move the token into the plugin's `hooks/hooks.json` as a SessionStart hook that exports `TICKETS_TOKEN` before the server is launched."
+        },
+        {
+          "id": "B",
+          "text": "Ask each developer to add `TICKETS_TOKEN` to the `env` block of their `~/.claude/settings.json` and remove it from the plugin."
+        },
+        {
+          "id": "C",
+          "text": "Declare a `userConfig` option in plugin.json with `\"sensitive\": true` and reference it in `env` as `${user_config.api_token}`."
+        },
+        {
+          "id": "D",
+          "text": "Commit the token to the marketplace repository as an encrypted file and have `server.js` decrypt it with a key from the plugin root."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "`userConfig` in `plugin.json` declares values Claude Code prompts for when the plugin is enabled, so users do not edit settings themselves. With `\"sensitive\": true` the input is masked and the value goes to the platform's secure credential store rather than `settings.json`. The MCP configuration references it with `${user_config.KEY}`, which `claude plugin validate` checks against the declared options.",
+      "whyWrong": {
+        "A": "A hook that exports a token still needs the secret to live somewhere in the plugin, which is the original problem.",
+        "B": "This works mechanically but stores the secret in plain text in a settings file and relies on manual edits, which the team wants to avoid.",
+        "D": "Shipping an encrypted secret with its key in the same plugin is not protection, and it is still one shared token rather than each user's own."
+      },
+      "difficulty": 2,
+      "mindset": "Per-user secrets for a plugin: prompt with userConfig, store sensitively.",
+      "tags": [
+        "plugins",
+        "userConfig",
+        "secrets",
+        "mcp"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins/manifest-reference"
+      ]
+    }
+  ]
+}

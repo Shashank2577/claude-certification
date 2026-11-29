@@ -60,7 +60,10 @@ export default async function MockResultsPage({ params }: PageProps<"/mock/[atte
   const unanswered = items.filter((x) => x.selected.length === 0).length;
   const score = attempt.score ?? 100;
   const gap = score - pass;
-  const weakest = [...attempt.breakdown].sort((a, b) => a.correct / a.total - b.correct / b.total)[0];
+  // Only offer practice for a domain the cert still has (ids can be retired by a content restructure).
+  const weakest = attempt.breakdown
+    .filter((d) => d.total > 0 && domainName.has(d.domainId))
+    .sort((a, b) => a.correct / a.total - b.correct / b.total)[0];
 
   return (
     <>
