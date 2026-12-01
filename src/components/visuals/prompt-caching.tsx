@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type KeyboardEvent } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { useHydratedReducedMotion } from "@/lib/use-reduced-motion";
 import { clsx } from "clsx";
 import { Bookmark, ChevronLeft, ChevronRight, PencilLine, RotateCcw } from "lucide-react";
 
@@ -73,7 +74,7 @@ function gapPos(min: number) {
 }
 
 export default function PromptCaching() {
-  const reduce = useReducedMotion();
+  const reduce = useHydratedReducedMotion();
   const [phase, setPhase] = useState(0);
   const [bps, setBps] = useState<number[]>([3]);
   const [changed, setChanged] = useState<number[]>([]);
@@ -438,7 +439,7 @@ function IconToggle(props: { label: string; on: boolean; tone: "accent" | "bad";
       aria-pressed={on}
       title={label}
       className={clsx(
-        "grid size-8 shrink-0 place-items-center rounded-lg border transition-colors active:scale-95 disabled:cursor-not-allowed",
+        "hit-44 grid size-8 shrink-0 place-items-center rounded-lg border transition-colors active:scale-95 disabled:cursor-not-allowed",
         on
           ? tone === "accent"
             ? "border-accent-strong bg-accent-soft text-accent-text"
@@ -498,7 +499,7 @@ function CtrlButton({ label, onClick, disabled, children }: { label: string; onC
       disabled={disabled}
       aria-label={label}
       title={label}
-      className="grid size-9 place-items-center rounded-xl border border-line-strong bg-surface text-ink transition-colors hover:border-ink active:scale-95 disabled:opacity-40"
+      className="hit-44 grid size-9 place-items-center rounded-xl border border-line-strong bg-surface text-ink transition-colors hover:border-ink active:scale-95 disabled:opacity-40"
     >
       {children}
     </button>

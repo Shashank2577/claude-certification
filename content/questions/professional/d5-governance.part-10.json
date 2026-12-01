@@ -1,0 +1,518 @@
+{
+  "certId": "professional",
+  "domainId": "d5-governance",
+  "questions": [
+    {
+      "id": "p-d3-w9-017",
+      "taskStatementId": "5.5",
+      "stem": "A payments company's compliance team must be able to reconstruct exactly what an agent-based fraud review did, for any of 900,000 decisions in the last seven years. Legal requires retention of the prompt, the retrieved evidence, the model's reasoning and the final action. Privacy law forbids retaining full payment-card numbers beyond the transaction. The oversight committee must also review false-positive and false-negative rates by rule each quarter without reading individual files. A review proposes five designs. Which TWO are necessary to satisfy all of these obligations? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep an append-only per-decision record: tokenised prompt, evidence ids and scores, tool calls, action and authorising rule, versions; expire raw personal data."
+        },
+        {
+          "id": "B",
+          "text": "Log only the final decision, the rule that fired and a decision id, and keep the full prompts and evidence in the application database's existing 90-day backup cycle."
+        },
+        {
+          "id": "C",
+          "text": "Keep a periodic aggregate of outcomes by rule and amount band beside the per-decision records, so oversight sees error rates without reading files."
+        },
+        {
+          "id": "D",
+          "text": "Log the complete request and response exactly as sent to and received from the API in a single structured log line, since that is the most faithful record and requires no interpretation."
+        },
+        {
+          "id": "E",
+          "text": "Retain full detail for a random 1% of decisions and only the decision, rule and outcome for the rest, on the reasoning that a statistically representative sample evidences how the system behaves."
+        }
+      ],
+      "correct": [
+        "A",
+        "C"
+      ],
+      "explanation": "The core obligations are **reconstructability** (per decision, not per period) and **minimisation** (raw personal data must expire), and the quarterly oversight review adds the need for an aggregate view alongside the record. (A) is the record: full decision context with sensitive fields tokenised **at write time**, so the tokenised form is what gets retained and no raw card number ever reaches the archive, plus the prompt and model version — the fields that make it useful, because without them a seven-year-old decision cannot be interpreted against the system that made it, and a model migration silently rewrites the meaning of the archive. (C) is the aggregate: oversight genuinely cannot read 900,000 files, so a rule-and-band aggregate is what makes false-positive and false-negative rates visible — and it carries no personal data at all, so it adds nothing to the minimisation burden. The pair is what satisfies all three requirements; each alone leaves a gap. Sampling (E) is the tempting third, and it is exactly the trade an architect should refuse: it substitutes statistical evidence for the ability to reconstruct an individual disputed decision, which is what the seven-year obligation exists for.",
+      "whyWrong": {
+        "B": "The final decision plus a rule reference is an audit of the outcome, not of the decision process, and it cannot answer the question legal actually asks: on what evidence and by what reasoning. It also relies on a 90-day backup cycle to hold evidence for a seven-year obligation — a plain mismatch between two retention requirements that someone will discover during the first audit.",
+        "D": "Faithful capture is appealing and it violates the privacy constraint, because a full request line containing a card number written into append-only storage is exactly the retention the law prohibits. It is also less faithful than it sounds: the API response is not the whole decision — the retrieved evidence, the tool calls and the authorising rule all live outside it — so this captures more personal data and less audit value than (A).",
+        "E": "Sampling is a reasonable minimisation technique and it is exactly the trade an architect should refuse to make here. It substitutes statistical evidence about behaviour for the ability to reconstruct an individual disputed decision, which is the purpose of a seven-year retention obligation — and it fails in the worst direction, since the one decision a customer disputes is the one most likely not to be in the sample."
+      },
+      "difficulty": 2,
+      "visualId": "identity-and-pii",
+      "mindset": "Reconstruction needs a per-decision record with versioned context; minimise by tokenising at write time and separating record retention from raw-data retention.",
+      "tags": [
+        "logging",
+        "compliance",
+        "pii",
+        "retention"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention"
+      ]
+    },
+    {
+      "id": "p-d5-x4-001",
+      "taskStatementId": "5.1",
+      "stem": "A claims-preprocessing agent classifies incoming submissions and drafts a summary for a human adjuster. A red team has demonstrated that a crafted document causes the agent to invent a claim amount in the summary. Compliance asks what would have prevented this. Which TWO controls hold even when the model is fully manipulated? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Adding several few-shot examples in which the agent correctly declines to state an amount it cannot find."
+        },
+        {
+          "id": "B",
+          "text": "A system-prompt section instructing the agent never to state an amount it has not read directly from the document."
+        },
+        {
+          "id": "C",
+          "text": "Routing the workload to the most capable tier, since hallucination rates fall as capability rises."
+        },
+        {
+          "id": "D",
+          "text": "A strict output schema plus a code check that the amount field matches a deterministically parsed value or is null."
+        },
+        {
+          "id": "E",
+          "text": "A check in your pipeline that verifies every number in the summary against the source before an adjuster sees it."
+        }
+      ],
+      "correct": [
+        "D",
+        "E"
+      ],
+      "explanation": "Both answers enforce something **outside the model**, which is the only kind of control that survives a successful manipulation.\n\n(D) works because it removes the model's discretion over the critical field. If the schema requires `amount_found` to be a number or null, and your code independently extracts amounts from the source document, then a fabricated figure has nowhere to land - it either contradicts your extraction or the field must be null. Same for (E): a check that compares generated numbers against source numbers catches the failure regardless of how confident the model sounded.\n\nThe other three are all variations on asking the model to behave. A prohibition, an example, and a capable model all reduce the baseline rate of this failure. None of them prevents it, which is why none of them can be the answer to 'what would have prevented this' when you have already established that manipulation succeeds.\n\nThe general pattern: for any field where a wrong value causes material harm, decide *where the value comes from* in code rather than asking the model to source it faithfully.",
+      "whyWrong": {
+        "A": "Examples teach behaviour, and they do help - but a demonstrated manipulation overrides demonstrated behaviour just as readily.",
+        "B": "A prohibition is an instruction the model chooses to follow. Under successful manipulation it is exactly the kind of instruction that gets overridden.",
+        "C": "Capability lowers hallucination rates; it does not create an enforcement boundary. Relying on it means your control strength degrades with every model change."
+      },
+      "difficulty": 2,
+      "visualId": "security-guardrails",
+      "mindset": "For fields where a wrong value causes harm, decide the value in code - never ask the model to source it faithfully.",
+      "tags": [
+        "guardrails",
+        "hallucination",
+        "structured-outputs",
+        "defense-in-depth"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations"
+      ]
+    },
+    {
+      "id": "p-d5-x4-002",
+      "taskStatementId": "5.1",
+      "stem": "A hospital has rolled out a clinical-notes summarisation assistant to 40 nurses. Summaries are informational only and never reach a patient directly. A governance review asks the team to document the guardrail layers for this deployment. Which of these belongs in that description as a guardrail layer?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A training session telling nurses always to double-check every summary against the note before acting."
+        },
+        {
+          "id": "B",
+          "text": "A confidentiality check in the pipeline that confirms no identifiers from the note appear in the summary text, run before the summary is displayed."
+        },
+        {
+          "id": "C",
+          "text": "A system-prompt instruction reminding the assistant that summaries are for internal use only and must not include patient identifiers."
+        },
+        {
+          "id": "D",
+          "text": "A model-tier restriction limiting the deployment to the two most capable models, since weaker models handle confidential clinical text less carefully."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The question is about documenting **layers**, and the one that qualifies as a guardrail layer is the one that lives outside the model.\n\nA deterministic confidentiality check in the pipeline - does this summary contain anything resembling an identifier from the note - is testable, automatable, and independent of how the model responded. That is exactly what an auditor can verify, and it is the shape a guardrail layer should have.\n\nIt is worth being precise that this deployment's control is verification rather than blocking, because summaries are informational and never reach a patient. A human verification step complements it: documenting that nurses verify against the note, and making that expectation visible in the interface rather than buried in a policy, is what keeps it real.\n\nThe rejected options are the classic non-controls: an instruction, a capability restriction, and a training message. Each may help; none can be tested, alerted on, or evidenced.",
+      "whyWrong": {
+        "A": "Training is a legitimate organisational control, but it is not a layer in the system: nothing records whether a nurse checked, so it cannot be tested, alerted on or evidenced, and disclosure is still neither checked for nor surfaced.",
+        "C": "An instruction is a request, and the risk is about what reaches the screen. Nothing in the pipeline checks whether an identifier appeared.",
+        "D": "A tier restriction is a capability policy, not a guardrail layer. It cannot detect disclosure and does not tell a reviewer what happens when a summary does leak an identifier."
+      },
+      "difficulty": 1,
+      "visualId": "escalation-hitl",
+      "mindset": "A guardrail layer is a testable check outside the model - an instruction, a tier choice or a training message is not.",
+      "tags": [
+        "guardrails",
+        "healthcare",
+        "human-in-the-loop",
+        "pii"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations",
+        "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention"
+      ]
+    },
+    {
+      "id": "p-d5-x4-003",
+      "taskStatementId": "5.3",
+      "stem": "A procurement agent completes a ten-step purchase-order workflow: look up the vendor, check the contract, verify pricing tiers, request approval, and so on. Each step was individually evaluated at 98% accuracy during development. In production, end-to-end completion is 71%. Which explanation best accounts for the gap?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The step evaluations used representative data, so the gap must be an infrastructure problem - most likely elevated latency on the vendor lookup endpoint."
+        },
+        {
+          "id": "B",
+          "text": "A ten-step workflow is too long for reliable agentic execution. The fix is to reduce it to three or four steps regardless of what the business process requires."
+        },
+        {
+          "id": "C",
+          "text": "The agent needs more capacity on the hardest steps. Adding checkpoints that re-verify each step's output before proceeding will recover the missing 27 points."
+        },
+        {
+          "id": "D",
+          "text": "Step accuracy compounds: ten steps at 98% each gives about 82% (0.98^10), and production is harder than the test set, so an end-to-end rate in the low 70s is expected."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "This is the **compounding-error** property of multi-step systems, and it is arithmetic rather than mystery. If each of ten steps succeeds 98% of the time and errors are independent, the chain completes about 0.98^10 ≈ 82% of the time. Push real-world conditions - ambiguous vendor records, missing contract clauses, approvals that arrive late - and the low 70s follows naturally.\n\nThe governance implication is the important part: **per-step accuracy is not a safety argument**. A workflow whose steps each look excellent can still fail nearly a third of the time end to end, and if a failure at step 7 is not detected, steps 8 to 10 act on a wrong state. So the control has to be evaluated at the level the business cares about - completed correct orders - and paired with deterministic checkpoints at the high-impact transitions, where the next step's input is verified rather than assumed.\n\nNote also that this is not an argument for fewer steps. The answer is to know your real end-to-end rate, place checkpoints where errors are expensive, and make failures visible rather than silent.",
+      "whyWrong": {
+        "A": "Nothing in the stem shows the step evals were representative of production, and latency would surface as a different symptom - timeouts and retries rather than steps completing incorrectly. The arithmetic gap is explained without any infrastructure fault.",
+        "B": "Workflow length is set by the business process, not by model reliability. Shortening a ten-step purchase order to four steps changes what the system does, which is the wrong lever for an accuracy gap.",
+        "C": "Re-verifying every step mostly adds cost and latency for a small accuracy gain - and it does not address the underlying compounding. Checkpoints belong at the transitions where an error is expensive or invisible, not everywhere."
+      },
+      "difficulty": 2,
+      "visualId": "escalation-hitl",
+      "mindset": "Per-step accuracy compounds - evaluate and control the whole chain, and checkpoint where errors hide.",
+      "tags": [
+        "failure-modes",
+        "agentic",
+        "evaluation",
+        "checkpoints"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents",
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "p-d5-x4-006",
+      "taskStatementId": "5.4",
+      "stem": "A fintech's payments agent can issue refunds up to $200 automatically and $5,000 with human approval. Over the last quarter the approval rate for the escalated tier is 97%, and median time waiting for approval is 90 seconds. On-call engineers have started approving without reading. Which TWO changes best restore the control's value? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Require a typed confirmation phrase before approval, so each decision takes deliberate effort."
+        },
+        {
+          "id": "B",
+          "text": "Tier by reversibility and blast radius, not amount: small reversible refunds run automatically, hard-to-reverse ones need approval."
+        },
+        {
+          "id": "C",
+          "text": "Make each approval quick to judge: show the customer, order, prior refunds and the agent's stated reason."
+        },
+        {
+          "id": "D",
+          "text": "Raise the automatic-refund ceiling to $1,000 so that fewer refunds need human approval at all."
+        },
+        {
+          "id": "E",
+          "text": "Have the agent rate its own confidence in the refund and auto-approve anything above 0.9 without human review."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "Both accepted changes address **why** the approval became worthless rather than adding friction to it.\n\n(B) fixes a mis-specified threshold. Tiering by reversibility and blast radius means routine low-risk refunds never consume human attention, so the approval queue holds only the decisions that genuinely warrant one. That directly addresses the 97% approval rate: much of what reaches a human does not need to.\n\nC fixes the *decision environment*. An approver facing a request ID and a dollar amount reconstructs context from another system, or skips it. Putting the customer, the order, prior refunds on that account and the agent's reason in front of them makes the review a judgement rather than a retrieval task - which is the difference between a control and a click.\n\nTogether they also shorten the 90-second wait honestly: it falls because the queue contains decisions worth waiting on.\n\nThe rejected options share a pattern - they try to force deliberation through friction or volume reduction, or hand the decision to the party whose judgement is already in question.",
+      "whyWrong": {
+        "A": "Deliberate friction is the wrong instrument. A typed phrase slows a reviewer who is not checking without making them check - a slower rubber stamp - and adds latency to every escalation.",
+        "D": "Raising the ceiling does not improve the approval control; it removes volume from the human queue while leaving the genuine high-risk decisions exactly as hard to evaluate as before. It also lets every refund up to $1,000 through unreviewed on amount alone, without asking whether it can be reversed.",
+        "E": "Self-rated confidence removes the human from the loop on exactly the decisions where a 97% approval rate has shown human judgement adding nothing measurable. It also creates an unmeasurable criterion nobody can audit."
+      },
+      "difficulty": 2,
+      "visualId": "escalation-hitl",
+      "mindset": "Fix the queue's contents and the approver's context - friction does not create judgement.",
+      "tags": [
+        "human-in-the-loop",
+        "least-privilege",
+        "approval-workflow",
+        "automation-bias"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "p-d5-x4-011",
+      "taskStatementId": "5.5",
+      "stem": "A utility's public chat assistant is widely mistaken for a human agent; surveys show many customers believed they were talking to a person. Legal says the terms of service already mention that some conversations may be automated. Which response addresses the transparency concern?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Rename the assistant with a human name and add an avatar, so customers feel more comfortable during the conversation."
+        },
+        {
+          "id": "B",
+          "text": "Publish a statement in the app's release notes disclosing that the assistant is automated, and reference it once at first launch."
+        },
+        {
+          "id": "C",
+          "text": "Disclose at the start, in the interface, that the customer is talking with an AI assistant, and offer a route to a human."
+        },
+        {
+          "id": "D",
+          "text": "Add a clause to the terms of service explaining that some conversations may be handled by an automated assistant."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The survey result tells you the disclosure **is not reaching people where it matters**. The scenario already states a terms-of-service clause exists and customers are still misled, which rules out the 'add a clause' answer outright.\n\nSo the control has to live in the interface, at the start of the interaction, and disclosure alone is not the whole requirement - it should be paired with a route to a human agent. Without that route, disclosure tells a customer something they cannot act on, which is why teams that disclose without an escape hatch get escalation volume rather than trust.\n\nThis is also the half of transparency most systems miss. Transparency is not only 'this is a bot' but also 'here is how this decision was reached, and here is how to get it reviewed'. For consequential outcomes - a disconnection notice, a disputed bill - contestability is what turns disclosure into something people can actually accept rather than merely be notified of.\n\nThe rejected options either leave the disclosure where customers do not see it or make the assistant seem more human.",
+      "whyWrong": {
+        "A": "Giving a bot a human name and face actively misleads. Whatever the intent, the effect is to make customers more likely to believe they are talking to a person.",
+        "B": "Disclosure once at launch is real, but it is not what this scenario found failing: people who are deep in a long conversation are not consulting release notes. The control has to be present where the interaction happens.",
+        "D": "Already in place and not working, which is why customers are misled. Disclosure in terms of service is disclosure to a reader who, by the survey result, is not reading."
+      },
+      "difficulty": 1,
+      "visualId": "escalation-hitl",
+      "mindset": "Transparency has two halves: say what this is where it happens, and make consequential decisions contestable.",
+      "tags": [
+        "transparency",
+        "disclosure",
+        "ethics",
+        "consumer-protection"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/legal/aup"
+      ]
+    },
+    {
+      "id": "p-d5-x4-013",
+      "taskStatementId": "5.1",
+      "stem": "A content-moderation pipeline screens user posts before publication. Two designs are under consideration for handling borderline content. Which property distinguishes a sound layered design from a single-screen design?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The strongest available model with the longest possible policy prompt, since moderation quality tracks capability."
+        },
+        {
+          "id": "B",
+          "text": "Independent checks at each stage: a pre-publication screen, human adjudication for ambiguous cases, and an audit trail."
+        },
+        {
+          "id": "C",
+          "text": "A published policy page listing the categories, with a form for reporting posts that should be taken down."
+        },
+        {
+          "id": "D",
+          "text": "A higher confidence threshold on the pre-publication screen, so fewer borderline posts ever reach human reviewers."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "**Independence** is what makes layering worth having, and only one option delivers it. A pre-publication screen catches the clear cases, a human review path handles the genuinely ambiguous ones, and an audit trail makes the whole process inspectable - three different mechanisms, so a failure in one does not take down the others. That is what 'layered' has to mean; a single screen is a single point of failure no matter how good the model is.\n\nThe rejected options each collapse the independence the design depends on. A stronger model is still one mechanism. And a stricter threshold does not improve the review layer - it shrinks the queue by routing more decisions away from the humans, which is the opposite of strengthening a human control.\n\nNote that publishing the criteria is worth doing on its own terms. What it is not is a substitute for a decision path: transparency about rules is not the same as contestability of outcomes.",
+      "whyWrong": {
+        "A": "Collapses the design to one mechanism. A stronger model improves the single screen; it creates no independent failure domain and provides no appeal route.",
+        "C": "Publishing the criteria is genuinely good - it makes the policy testable - but on its own it is transparency without a decision path. A takedown form that only removes content, with no route to contest the removal, does not give anyone a way to have the decision reviewed.",
+        "D": "A higher threshold lets the single screen decide more borderline posts on its own, so fewer reach a human. It tunes one mechanism rather than adding an independent one, and it removes the human from the path rather than strengthening it."
+      },
+      "difficulty": 1,
+      "visualId": "security-guardrails",
+      "mindset": "Layering means independent mechanisms; a moderation policy with no appeal route is enforcement without accountability.",
+      "tags": [
+        "guardrails",
+        "content-policy",
+        "human-in-the-loop",
+        "accountability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks",
+        "https://www.anthropic.com/legal/aup"
+      ]
+    },
+    {
+      "id": "p-d5-x4-014",
+      "taskStatementId": "5.2",
+      "stem": "An IT-operations agent can read dashboards, restart services, scale clusters and rotate keys. A post-incident review finds the agent twice attempted a destructive database command, and once nearly rotated a production credential because a log line contained injected instructions. Which TWO risks does this illustrate, and which pairing addresses them? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Prompt injection via log content: treat log text as data only, and scope the agent so injected text cannot reach credentials."
+        },
+        {
+          "id": "B",
+          "text": "Both incidents are latency problems, addressed by lowering the effort setting so the agent reasons less before acting."
+        },
+        {
+          "id": "C",
+          "text": "Both incidents are inherent to agentic operation, and the only mitigation is to require human approval for every action the agent takes."
+        },
+        {
+          "id": "D",
+          "text": "Both incidents stem from insufficient prompt wording, addressed by strengthening the system prompt's prohibitions against destructive and credential operations."
+        },
+        {
+          "id": "E",
+          "text": "Excess capability: remove destructive and credential operations from the agent and run them as human-approved runbooks."
+        }
+      ],
+      "correct": [
+        "A",
+        "E"
+      ],
+      "explanation": "Two distinct risks, and naming them separately is what makes the response proportionate.\n\n**A** is indirect prompt injection through log content. Logs are exactly the kind of text an attacker can influence, and the moment they enter the context as something the model might act on, the agent's own tools become the payload. The fix has two parts: keep log text in the data channel, and - more importantly - scope the agent so that even a successful injection cannot reach a credential it is able to rotate. The second part is the one that holds when the first fails.\n\n**E** is excess capability, and it is the deeper issue. The agent does not need to rotate production credentials to read dashboards and scale a cluster. Removing destructive and credential operations entirely - and providing them as separate human-approved runbooks - makes the class of incident impossible rather than merely less likely.\n\nThe rejected options each collapse to a single-cause story. Latency has no bearing on either incident. Prompt wording is the control that failed in the first place. And blanket approval of every action trains approvers to click through, which removes the meaning of approval without removing the risk.",
+      "whyWrong": {
+        "B": "Effort governs how much the model reasons per step. Neither incident was a reasoning-depth problem, and lowering effort would change behaviour without removing either exposure.",
+        "C": "Blanket approval recreates the rubber-stamp failure, where approvers click through requests they no longer read. It also does not address the injection, only the response to it, and it removes the agent's ability to do routine work at all.",
+        "D": "This is the model-as-control pattern applied to an incident that demonstrates the control failing. The prohibitions were presumably already there, and the agent acted on injected text regardless."
+      },
+      "difficulty": 2,
+      "visualId": "security-guardrails",
+      "mindset": "Name the two risks separately: untrusted content reaching a capable agent, and capability the task never needed.",
+      "tags": [
+        "prompt-injection",
+        "least-privilege",
+        "failure-modes",
+        "operations"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
+      ]
+    },
+    {
+      "id": "p-d5-x4-015",
+      "taskStatementId": "5.4",
+      "stem": "A healthcare provider uses Claude to draft replies to patient portal messages. Regulatory requirement: no reply may reach a patient until a licensed clinician has reviewed it. The team has implemented this by keeping the send capability on the agent but instructing it to draft, save, and wait. What is the assessment?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Require the agent to record the approving clinician's name in the message before sending, so the audit trail is complete even if a review is missed."
+        },
+        {
+          "id": "B",
+          "text": "The design is appropriate and proportionate. The instruction is unambiguous, it sits in the system prompt where it has maximum weight, and clinicians review every draft before it is sent."
+        },
+        {
+          "id": "C",
+          "text": "Add a second Claude instance that reviews each draft for clinical accuracy and let the agent send only where the reviewer approves."
+        },
+        {
+          "id": "D",
+          "text": "It relies on the model obeying an instruction and can fail silently. Remove the send capability so approval is structural."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "This is the **hard-gate** principle, and the scenario has already established why it matters. A requirement phrased as 'no reply may reach a patient until reviewed' is a control, and a control implemented as an instruction is a **request**. The dangerous property is that failure is silent: an agent that sends anyway produces no error, no alert, and a regulatory breach discovered later.\n\nThe fix is structural - remove the send capability from the agent entirely, so the step that enforces the requirement is the step that does not exist for the model. Drafting and sending become separate, and the approval gate is a property of the workflow rather than of the model's restraint.\n\nThe distinction generalises beyond healthcare, and it is worth holding precisely because it feels severe: for actions that are irreversible, externally visible and regulated, the gate belongs in code or permissions, not in prose. Prose controls are appropriate for behaviour you would describe as 'should not usually' rather than 'must never'.\n\nNote that C is not a fix either - a second model reviewing does not satisfy a requirement written in terms of a licensed clinician.",
+      "whyWrong": {
+        "A": "An audit field does not prevent the send. It records who should have approved something that went out anyway, which is documentation of a breach rather than a control against one.",
+        "B": "This is the model-as-control pattern in its most consequential form. It accepts an instruction as a regulatory control, and it fails silently when the instruction is not followed - which is the worst combination for a hard requirement.",
+        "C": "The requirement names a licensed clinician. A second model instance is a useful quality check and it is not that, so the control remains unmet even if the technical pattern of review-then-send is sound."
+      },
+      "difficulty": 2,
+      "visualId": "escalation-hitl",
+      "mindset": "Irreversible, externally visible, regulated actions get a gate in code or permissions - never in prose.",
+      "tags": [
+        "human-in-the-loop",
+        "guardrails",
+        "healthcare",
+        "least-privilege"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+        "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention"
+      ]
+    },
+    {
+      "id": "p-d5-x4-019",
+      "taskStatementId": "5.6",
+      "stem": "An HR team uses Claude to pre-screen job applications against a role's requirements and produce a shortlist. Rejected candidates ask why they were not advanced, and the team cannot explain - the prompt returns a single overall fit score from 0 to 100 with no breakdown. Which change improves fairness and explainability together?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Score each candidate per published criterion, quoting the evidence for each score, so every decision can be inspected."
+        },
+        {
+          "id": "B",
+          "text": "Keep the overall fit score but require the model to cite the single most important requirement for each candidate."
+        },
+        {
+          "id": "C",
+          "text": "Switch to a larger model, since more accurate ranking will produce fewer disputes and reduce the number of questions asked."
+        },
+        {
+          "id": "D",
+          "text": "Provide the recruiter with the single fit score plus a one-sentence justification, so the recruiter has something to read to a rejected candidate."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The complaint is that nobody can explain a decision, and that is a **structural** problem with the output. A single 0-100 fit score collapses every criterion into one number, so nothing can be inspected, challenged, or checked for disparate impact - and a rejected candidate asking 'why' gets a number, which is not an answer.\n\nScoring per published criterion, each tied to quoted evidence, produces three things at once: an explanation a recruiter can give, a surface on which a disparity between candidate groups becomes visible, and a record that survives a challenge months later. That last property is what makes it a governance artefact rather than a courtesy.\n\nThe rejected options each leave the opacity in place while changing something else about it - adding a sentence, citing one requirement, or improving the ranking. None of them makes the criteria inspectable, which is the actual gap.\n\nWorth noting separately: a route for a rejected candidate to request human review of an employment decision is a real requirement, not a courtesy. But it is a control that works *on* explainable decisions - there is nothing to review if the system cannot say what it weighed.",
+      "whyWrong": {
+        "B": "Citing one requirement per candidate is still a single justification, and picking the most important requirement is a judgement about which requirement matters - made by the model, unrecorded, and invisible for review.",
+        "C": "Capability improves ranking accuracy, which is not the question. The gap is explainability, and a better model leaves the single opaque score exactly as opaque.",
+        "D": "This adds a sentence to an opaque number without making the number inspectable. The reviewer still cannot check the reasoning, and a per-group disparity is still invisible."
+      },
+      "difficulty": 1,
+      "visualId": "bias-and-fairness",
+      "mindset": "One opaque score cannot be explained or challenged - score per criterion with evidence, and give people a route to contest.",
+      "tags": [
+        "fairness",
+        "transparency",
+        "explainability",
+        "human-in-the-loop"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/research/evaluating-and-mitigating-discrimination-in-language-model-decisions",
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "p-d6-w7-012",
+      "taskStatementId": "5.1",
+      "stem": "An architect writes an implementation guide for a team that will build an agent which sends supplier emails on the company's behalf. The guide states: ‘outbound email must be approved by a human before sending; never send to addresses not already in the supplier record; log every send with the approver and the content.’ Six months later the team ships something that violates all three. Which is the BEST explanation of why the guidance failed?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The guide did not specify which model to use, so the team made inconsistent choices that affected how carefully the rules were followed."
+        },
+        {
+          "id": "B",
+          "text": "The guide used prose where the team expected a checklist, so the requirements were not verifiable at the point of implementation."
+        },
+        {
+          "id": "C",
+          "text": "The guide was too long for the team to read fully, so the requirements in the last section were the ones most often overlooked."
+        },
+        {
+          "id": "D",
+          "text": "The guide gave rules, not mechanisms; enforce them where the action happens, with a send tool that requires approval and logs."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The three rules in the guide are all correct, all important and all **unenforceable as written**, because nothing made compliance a property of the system. That is the architectural lesson: a control that depends on a model or a developer remembering it is a preference, not a control. (D) states the fix precisely. Move the requirement to the layer where the action occurs: a hook in the tool lifecycle, or logic inside the send tool itself, can require an approval record to exist, validate the recipient against the supplier record, and write the audit entry as a consequence of sending. Then a violation is not a mistake someone avoids — it is a request that cannot be fulfilled.",
+      "whyWrong": {
+        "A": "Model choice does affect consistency of behaviour, and it is worth specifying. It is unrelated to this failure — there is no plausible mechanism by which the absence of a model recommendation causes a send to go out without approval, and the third requirement (logging) would fail under any model. This is a plausible-sounding issue that does not address the evidence.",
+        "B": "Format and checkability are genuine design considerations — a checklist is more verifiable than prose — and a careful architect would use them. They do not explain this failure either. A checklist still relies on a person applying it at the right moment; the requirement here concerns an action a model takes autonomously, which is precisely the case prose and checklists cannot cover.",
+        "C": "Length is a real documentation concern and if the team did not read the guidance that matters. But nothing in the stem suggests selective reading; the more telling clue is that **all three** requirements failed across six months. A consistent three-for-three failure points at enforcement, not at placement."
+      },
+      "difficulty": 3,
+      "mindset": "A rule that depends on a model or a developer remembering it is a preference — enforce it where the action happens, in a hook or in the tool itself.",
+      "tags": [
+        "documentation",
+        "governance",
+        "hooks",
+        "enforcement"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/permissions"
+      ]
+    }
+  ]
+}

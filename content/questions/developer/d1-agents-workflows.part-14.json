@@ -1,0 +1,1116 @@
+{
+  "certId": "developer",
+  "domainId": "d1-agents-workflows",
+  "questions": [
+    {
+      "id": "v-d1-b4-002",
+      "taskStatementId": "1.1",
+      "scenario": "A Kestrel engineer proposes turning the surcharge calculation into \"an agent that figures it out from the contract PDFs\", replacing 300 lines of deterministic pricing code. The rules are fully specified in a 40-page tariff and have not changed since January.",
+      "stem": "What is the most accurate assessment?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Acceptable if the agent is paired with an evaluator that re-checks each surcharge against the tariff before the booking is written."
+        },
+        {
+          "id": "B",
+          "text": "Acceptable if the whole tariff is in every prompt, so no clause can be missed."
+        },
+        {
+          "id": "C",
+          "text": "A good fit: the task is reading a long document and applying conditional rules, which is exactly the kind of work models do well."
+        },
+        {
+          "id": "D",
+          "text": "Keep it in code: the rules are fixed and written down, so a unit test can prove every surcharge, which no prompt can do."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "\"Can be broken into predictable steps\" is one of the workflow criteria, and this task meets every part of it: the inputs are known, the rules are written down, and the output has a single correct answer. Replacing it with an agent removes the property that makes it trustworthy — a unit test can assert the surcharge for a given tariff band, and no prompt can do that. Anthropic's guidance is explicit that simpler solutions should be preferred and that a deterministic step should not become an LLM call. Documents are for the humans and agents who *write* the rules; the runtime needs the rules in a form it can execute.",
+      "whyWrong": {
+        "A": "An evaluator that re-checks against the tariff is a second, less-tested implementation of the same rules. It doubles the surface without adding a guarantee.",
+        "B": "Including the whole tariff raises cost and latency and still cannot give you a test. It also creates a stale-copy problem the moment the January tariff is superseded.",
+        "C": "Long-document reading is not the hard part of this task — the hard part is provable correctness on a fixed rule set. That points away from a model, not toward one."
+      },
+      "difficulty": 1,
+      "mindset": "When a rule is written down and the answer is objectively checkable, implement the rule — a model cannot be unit-tested.",
+      "tags": [
+        "workflow-vs-agent",
+        "simplicity",
+        "decision-criteria"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "v-d1-b4-003",
+      "taskStatementId": "1.1",
+      "scenario": "Kestrel's research assistant spawns a subagent per question. The lead's justification is that \"subagents get their own context and their own tool permissions, so we can hand each one a narrow job and keep the main window clean\".",
+      "stem": "Which TWO properties does delegation genuinely buy here? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Scoped tools: the subagent definition can restrict its tool set, so a read-only worker cannot edit files or run shell commands."
+        },
+        {
+          "id": "B",
+          "text": "Shared memory: the subagent automatically sees the files and skills the main conversation already loaded, so it never repeats that work."
+        },
+        {
+          "id": "C",
+          "text": "Lower cost: a subagent starts with an empty context window, so each of its calls is cheaper than the same call made in the main thread."
+        },
+        {
+          "id": "D",
+          "text": "Context isolation: the subagent reads the raw material in its own fresh window, and only its final result returns to the main thread."
+        },
+        {
+          "id": "E",
+          "text": "Better reasoning: a fresh window strips out the main conversation's distractions, so the subagent answers hard questions more accurately."
+        }
+      ],
+      "correct": [
+        "A",
+        "D"
+      ],
+      "explanation": "Two properties are structural; the others are myths. Isolation is real: a subagent gets a fresh context window and \"doesn't see your conversation history, the skills you've already invoked, or the files Claude has already read\" — only its result flows back, so raw intermediate output stays out of the main window. Tool scoping is real and enforced: `tools` and `disallowedTools` in the definition determine what the subagent can reach, and an agent defined with only Read and Grep cannot edit. Cost is not: a subagent makes its own model calls over its own history, so it usually costs *more*, and paying for context isolation means paying twice for anything both sides need. Nor does the subagent inherit what the parent already loaded. Accuracy is not a subagent property — it is whatever the prompt and model give you.",
+      "whyWrong": {
+        "B": "The opposite is true: a subagent does not see the parent's conversation history, invoked skills or files already read. It starts fresh, which is the isolation property itself.",
+        "C": "Isolation costs money: the subagent re-reads whatever it needs in its own context, in addition to everything the main conversation already spent on it.",
+        "E": "A clean context window does not make a model more accurate. If anything, a subagent starts with *less* context than the main conversation, including decisions already made."
+      },
+      "difficulty": 2,
+      "visualId": "orchestrator-subagents",
+      "mindset": "Delegate for context isolation and scoped permissions — not to save tokens, and not because a fresh window reasons better.",
+      "tags": [
+        "subagents",
+        "context-isolation",
+        "least-privilege"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/subagents",
+        "https://www.anthropic.com/engineering/multi-agent-research-system"
+      ]
+    },
+    {
+      "id": "v-d1-b4-004",
+      "taskStatementId": "1.1",
+      "scenario": "Kestrel's support lead agent has full tool access — including `issue_refund` — and delegates to workers whenever it judges a ticket \"non-trivial\". In review, three of the last twenty escalations were delegated when a single retrieval call would have answered the question, and one worker issued a refund the lead should have approved.",
+      "stem": "What is the strongest architectural fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Have the lead read every worker's full transcript before it replies, so it can catch a mistaken refund before the customer sees it."
+        },
+        {
+          "id": "B",
+          "text": "Move the lead to a cheaper model with the same tools, so each unnecessary delegation costs less while the routing logic stays put."
+        },
+        {
+          "id": "C",
+          "text": "Tighten the lead's prompt so it delegates only for hard tickets, and rely on `maxTurns` to cap any delegation that runs away."
+        },
+        {
+          "id": "D",
+          "text": "Route requests with a cheap classifier before the loop, and move `issue_refund` from the lead to a narrow, approval-gated worker."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "This is a routing problem wearing an agent costume. Tickets that one retrieval call can answer should never reach a loop that can decide to delegate — a deterministic routing step in front of the agent is cheaper, faster and auditable, which is exactly the routing pattern for \"prompts that need dividing into different categories\". The refund is a separate, deeper problem: the coordinator holds every tool by inheritance, so a mis-delegation becomes a side effect. The fix is least privilege — the lead plans and delegates, a narrowly scoped worker acts, and approval is a gate rather than an instruction.",
+      "whyWrong": {
+        "A": "Reading full transcripts re-pollutes the lead's context with the very material isolation was supposed to remove, and it reviews side effects after they have happened.",
+        "B": "A cheaper model reduces the cost of the mistake; it does not remove the mistake, and it says nothing about why the lead reached for delegation at all.",
+        "C": "Prompting the lead to delegate less is exactly the kind of probabilistic control that already failed. And a delegation mistake is not a runaway, so `maxTurns` is not the relevant lever."
+      },
+      "difficulty": 3,
+      "visualId": "orchestrator-subagents",
+      "mindset": "Route deterministically before the loop, and never let the coordinator hold the tools that cause side effects.",
+      "tags": [
+        "orchestration",
+        "routing",
+        "least-privilege",
+        "supervisor"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents",
+        "https://code.claude.com/docs/en/agent-sdk/subagents"
+      ]
+    },
+    {
+      "id": "v-d1-b4-014",
+      "taskStatementId": "1.1",
+      "scenario": "Kestrel's deployment notes state that the Agent SDK \"spawns a separate `claude` CLI process per session and talks to it over stdio\", and the team is now sizing hosts and noticing memory growth on long-lived sessions.",
+      "stem": "Which TWO consequences follow directly from the subprocess model? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Sessions share one `claude` process over stdio, so adding sessions costs threads rather than memory and scales almost linearly."
+        },
+        {
+          "id": "B",
+          "text": "Session transcripts sit on local disk, so they are lost on restart or rescheduling unless externalised with a `SessionStore`."
+        },
+        {
+          "id": "C",
+          "text": "Long sessions do leak memory, but the SDK reclaims it automatically once a session has exhausted its configured turn budget."
+        },
+        {
+          "id": "D",
+          "text": "Each session is its own subprocess, so concurrent sessions per host are bounded by how many of those subprocesses its RAM can hold."
+        },
+        {
+          "id": "E",
+          "text": "There is no per-session cost: the SDK pools session subprocesses transparently, so memory is bounded by pool size, not session count."
+        }
+      ],
+      "correct": [
+        "B",
+        "D"
+      ],
+      "explanation": "Both follow from the same sentence in the hosting guide: \"Every hosting decision on this page follows from how the SDK runs the agent. When your code calls `query()`, the SDK spawns a separate `claude` CLI process and talks to it over stdio. That subprocess owns the shell, the working directory, and the JSONL session transcripts on local disk.\" So capacity planning is process planning — the guide even gives the sizing formula and says to measure peak RSS from a representative session, because the 1 GiB starting point is \"a floor, not the ceiling\". And because that state is on local disk, \"none of them survive a container restart, a scale-down, or a move to a different node\", which is what makes a `SessionStore` a requirement for the hybrid pattern rather than an optimisation.",
+      "whyWrong": {
+        "A": "The SDK spawns a separate `claude` process per session; it does not multiplex sessions onto one process. Memory grows with each session.",
+        "C": "Memory growth is a listed limitation you manage yourself — \"cap session length or recycle subprocesses periodically\" — not something the SDK reclaims on turn exhaustion.",
+        "E": "There is no pooling. Each session owns a subprocess, so process count tracks session count and memory scales with it."
+      },
+      "difficulty": 3,
+      "mindset": "One session is one subprocess on local disk — capacity is RAM-bound and session state does not survive the box.",
+      "tags": [
+        "hosting",
+        "deployment",
+        "scaling",
+        "session-storage"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hosting"
+      ]
+    },
+    {
+      "id": "v-d1-z5-001",
+      "taskStatementId": "1.1",
+      "scenario": "Verrick Industries, a precision-components manufacturer, is scoping four internal features. (a) A dashboard that summarises last quarter's scrap rates from an existing warehouse query. (b) A triage assistant that classifies inbound work orders into eight fixed categories and routes each to the right cell. (c) A maintenance agent that reads vibration traces, consults manuals, and proposes a repair sequence a technician approves. (d) A nightly job that must run extract, validate against a contract database, calculate surcharge, and write the booking — in that order, every time.",
+      "stem": "Which mapping of feature to the simplest sufficient architecture is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Only (c) needs a model; (a), (b) and (d) are deterministic enough to be plain application code with no model call at all."
+        },
+        {
+          "id": "B",
+          "text": "(a) and (b) as prompt chains; (c) a routing workflow over pre-written repair procedures; (d) an agent so it can recover when a step fails."
+        },
+        {
+          "id": "C",
+          "text": "All four as agents: an agent is the most capable option, and the team can afford the token cost of the extra turns on every feature."
+        },
+        {
+          "id": "D",
+          "text": "(a) one call; (b) routing; (c) an agent, as the repair path depends on what the traces show; (d) a chain with programmatic checks."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The decision is about matching the architecture to how much of the work is actually undetermined. Anthropic's framing has three tiers: an augmented LLM for a single request-response over data you already have, which is what (a) is; a workflow when the paths can be predefined, which is (b) with routing over eight known categories and (d) with chaining, where the order is fixed and compliance forbids skipping a step; and an agent when the path depends on what the model discovers at runtime, which is (c), since the right repair sequence is not known until the traces and manuals have been read and a technician approves the outcome. The cost argument reinforces the same ordering — Anthropic's own framing notes that agents consume roughly four times the tokens of chat and multi-agent setups about fifteen times, so reaching for an agent where a workflow fits is paying for flexibility you will not use.",
+      "whyWrong": {
+        "A": "Over-corrects. Classification over natural-language work orders and summarising scrap rates are exactly the cases where a model earns its place; the guidance is to start simple, not to avoid models where the input is genuinely fuzzy.",
+        "B": "Two errors. A routing workflow needs predefined paths, and (c)'s repair sequence is not known in advance — that is what makes it agentic. And making (d) an agent gives up the deterministic ordering that compliance depends on, replacing a guarantee with a probability.",
+        "C": "Capability is not the objective; fitness is. The same guidance that says start with the simplest solution that works also warns that agents and especially multi-agent systems cost multiples of a chat call, and (a), (b) and (d) have no runtime uncertainty to pay that for."
+      },
+      "difficulty": 1,
+      "visualId": "workflow-patterns",
+      "mindset": "Pay for runtime uncertainty only where it exists: fixed paths and fixed order are workflows, one-shot requests are a single call, and agents are for paths you cannot know in advance.",
+      "tags": [
+        "workflow-vs-agent",
+        "architecture",
+        "cost"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "v-d1-z5-003",
+      "taskStatementId": "1.1",
+      "scenario": "Verrick's maintenance agent is currently a custom loop written directly against the Messages API. It works, but the team now wants built-in file tools, permission prompts, hooks, subagents, MCP servers and automatic compaction, and they are weighing whether to keep maintaining the loop.",
+      "stem": "Which trade-off is the accurate description of custom harness versus Claude Agent SDK?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The SDK ships Claude Code's loop, tools, permissions, hooks, subagents and compaction; a custom loop buys control and day-one API access."
+        },
+        {
+          "id": "B",
+          "text": "The SDK is a thin convenience wrapper: its tools, permissions, hooks and compaction are just as easy to write directly against the Messages API."
+        },
+        {
+          "id": "C",
+          "text": "The two are equal in capability and differ only in language: the SDK covers Python and TypeScript, a custom loop any language with HTTP."
+        },
+        {
+          "id": "D",
+          "text": "A custom loop is strictly better: it runs in-process with no subprocess, so latency is lower and there is no per-session memory overhead."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The two options are not equivalent in capability, and the difference runs in both directions. What the Agent SDK gives is substantial and specific: the same tools, agent loop and context management that power Claude Code, exposed as a library, with built-in tools, permission handling, hooks, subagents, MCP integration, sessions and compaction already solved — and it bundles the native Claude Code binary, so the harness is the same engine the team uses interactively. What a custom loop gives is the opposite profile: a request path you control end to end, immediate access to new API capabilities on release, and no bundled subprocess. There is also a real operational consequence of the SDK's subprocess model, since each session is a conversation history written to local disk, which is why transcripts are machine-local unless you add a `SessionStore` adapter. Verrick's requirement list is almost entirely things the SDK already provides, so the decision is about which side of the trade they value more.",
+      "whyWrong": {
+        "B": "Materially understates the SDK. Solving permissions, hooks, subagents, MCP and compaction from scratch is most of the work in an agent harness, and the SDK also bundles the binary so the engine matches the interactive one.",
+        "C": "Conflates two different axes. Language support is real — `claude -p --output-format json` is the documented path from other languages — but the capability difference is the substantive one, not the language binding.",
+        "D": "Inverts the cost. The SDK runs a subprocess per session, which does add process overhead, but that is not why you would choose a custom loop; you would choose it for control over the request path and for day-one access to new capabilities."
+      },
+      "difficulty": 2,
+      "mindset": "Custom loop for control and day-one API access, Agent SDK for a solved harness — and know that the SDK buys its convenience partly with a bundled subprocess.",
+      "tags": [
+        "agent-sdk",
+        "custom-loop",
+        "trade-offs"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/overview",
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "v-d1-z5-006",
+      "taskStatementId": "1.1",
+      "scenario": "Verrick's quality team proposes adding an evaluator-optimizer loop to every generated work instruction: one call drafts the instruction, a second call scores it against eight safety and completeness criteria, and revisions are requested until the score passes. They estimate this will roughly double token spend on a feature that already runs 400,000 generations a month.",
+      "stem": "Which assessment of this proposal is most accurate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Score all eight criteria as one combined number instead of separately, since a single score is more reliable and costs the same."
+        },
+        {
+          "id": "B",
+          "text": "Use the same model and effort level for the critic as for the generator, so the draft is judged to the standard it was written to."
+        },
+        {
+          "id": "C",
+          "text": "Ship as designed: evaluator-optimizer is one of Anthropic's named workflow patterns, which justifies its cost on a high-volume feature."
+        },
+        {
+          "id": "D",
+          "text": "Pilot it on a sample first to learn the pass rate and iteration count, since every round adds a full generation plus a scoring call."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Anthropic's guidance names evaluator-optimizer for exactly one job — when a generated result fails to meet a bar, and one or more scored attempts against explicit criteria can measurably improve it — and it is paired with a caution that this is among the most expensive patterns because it trades compute for quality. So the pattern is legitimate here: eight explicit criteria against a short instruction is a well-shaped use case. What makes the proposal disproportionate is applying it to every generation before anyone knows the pass rate or how many iterations revisions actually take, because both numbers determine the multiplier and neither is knowable in advance. The proportionate move is to sample.",
+      "whyWrong": {
+        "A": "A single combined score hides which criterion failed and makes the revision request vague, which usually means more iterations rather than fewer. Per-criterion feedback is what makes the loop converge — at the cost of more scoring calls, which is a real trade rather than a free win.",
+        "B": "Matching the critic to the generator buys nothing in particular and can share its blind spots. The critic's configuration is a separate choice, made on how reliably it scores against the criteria.",
+        "C": "Being a named pattern is a description of what it does, not a cost justification. The same guidance flags it as one of the most expensive patterns, so the volume argument has to be answered rather than skipped."
+      },
+      "difficulty": 3,
+      "visualId": "workflow-patterns",
+      "mindset": "Evaluator-optimizer trades compute for quality on a clear bar — so sample it first to learn the multiplier before you pay it on every generation.",
+      "tags": [
+        "workflow-patterns",
+        "cost",
+        "quality"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents",
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d1-z5-020",
+      "taskStatementId": "1.1",
+      "scenario": "Verrick has work that is genuinely parallel in three different ways: (a) a lead agent asking three subagents to research independent parts of one question inside a single conversation; (b) a developer handing Claude three unrelated tasks to run while they work on something else, wanting to check status at a glance; (c) letting Claude split a 300-file migration into independent units, each in its own worktree, with results cross-checked against each other.",
+      "stem": "Which mapping of approach to work is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "(a) and (c) both as `/batch` and (b) as a routine, since all three are packaged uses of subagents and worktrees with no coordination of their own."
+        },
+        {
+          "id": "B",
+          "text": "All three as agent teams, since only teams let workers message each other and let Claude reassign work as it learns what is needed."
+        },
+        {
+          "id": "C",
+          "text": "(a) agent teams; (b) subagents; (c) agent view, since agent teams are the lightest option and subagents are for work you supervise directly."
+        },
+        {
+          "id": "D",
+          "text": "(a) subagents; (b) agent view (`claude agents`); (c) a dynamic workflow: a script fans work out to worktree subagents and cross-checks it."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Claude Code documents five ways to work on several tasks at once and distinguishes them by who coordinates, whether workers talk to each other, and whether the work runs locally or in the cloud. Subagents are the lightest: Claude delegates inside one session, the workers have their own context, and they report results back — right for a side task that would flood the main conversation. Agent view is the hand-off-and-monitor surface for independent tasks you start yourself, with one screen to dispatch and check status. Dynamic workflows sit at the other end: a script holds the plan, fans work out across many worktree-isolated subagents, and cross-checks findings, which is the shape that suits a codebase-wide audit or a large migration. Two constraints are worth carrying: agent teams are experimental and disabled by default, add coordination overhead and use significantly more tokens, and are best when teammates can operate independently; and running several sessions at once multiplies token usage, so every parallel choice is also a cost decision.",
+      "whyWrong": {
+        "A": "Conflates packaged skills and features with coordination styles. `/batch` is a packaged use of subagents and worktrees and dynamic workflows are a distinct coordination style where a script holds the plan and cross-checks results; a routine runs a session on a schedule in the cloud.",
+        "B": "Teams are for Claude planning, assigning and supervising a group, not for the lightest case, and the docs explicitly advise checking whether a lighter option does the job first. Nothing here requires workers to message each other — subagents report back through the conversation.",
+        "C": "Inverts the cost and coordination ordering. Subagents are the lightest option; teams are the heaviest — experimental, disabled by default, with shared task lists and direct inter-agent messaging, and they use significantly more tokens than a single session."
+      },
+      "difficulty": 2,
+      "visualId": "orchestrator-subagents",
+      "mindset": "Pick the coordination surface by who holds the plan: Claude in-conversation, you across sessions, or a script that fans out and cross-checks — and remember parallel always multiplies tokens.",
+      "tags": [
+        "orchestration",
+        "sub-agents",
+        "parallelism"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agents",
+        "https://code.claude.com/docs/en/agent-teams"
+      ]
+    },
+    {
+      "id": "v-d1-z6-001",
+      "taskStatementId": "1.1",
+      "scenario": "Corvale Systems' claims-preprocessing step currently runs as one long instruction in a single agent: read the loss notice, read the policy, read three prior claims for the same claimant, decide which policy version applies, check two fraud indicators, and write a triage note. Two engineers disagree about the right design. One argues for six narrow tools. The other argues that the decision logic is a decision tree with four known branches, and that the branching should live in code.",
+      "stem": "Which assessment is most accurate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Neither: wrap all six checks in one tool the model calls once, so the model sees a single interface and cannot skip a step."
+        },
+        {
+          "id": "B",
+          "text": "Both describe the same architecture: tool selection and branching are one decision, because choosing the tools also fixes their order."
+        },
+        {
+          "id": "C",
+          "text": "Code for the four-branch decision tree, with the model used only to extract facts from the notice and write the triage note."
+        },
+        {
+          "id": "D",
+          "text": "Six narrow tools: they make the model's choice explicit at every step, and tool use is the documented mechanism for deterministic behaviour."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The two engineers are describing different layers. Tool use is how the model **reaches** data; it does not make the branching deterministic — the model still decides which tool to call and in what order, and can call them out of sequence or skip one. Where the conditions are enumerated and the outcomes are known, that logic belongs in ordinary code, which is testable. The valuable use of the model is where it is genuinely hard: reading an unstructured notice and writing a note a human can act on.",
+      "whyWrong": {
+        "A": "Collapsing everything behind one tool makes the step unauditable and unfixable. When the fraud check is wrong you cannot see which branch produced it, and the tool description has to carry the entire decision tree in prose.",
+        "B": "They are not interchangeable. Tools define what information is reachable, while branching defines the control flow. Adding tools does not pin the sequence, and pinning the sequence does not widen access.",
+        "D": "This is the most common confusion in agent design. Narrow tools make the *choice* available to the model; they do not make it correct. Six tools on a decision tree with four known branches adds six decisions where the domain already knows the answers."
+      },
+      "difficulty": 3,
+      "visualId": "workflow-patterns",
+      "mindset": "Tools widen what the model can reach; only code makes the branching deterministic. Do not confuse the two.",
+      "tags": [
+        "workflow-vs-agent",
+        "tool-selection",
+        "decomposition"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents",
+        "https://www.anthropic.com/engineering/writing-tools-for-agents"
+      ]
+    },
+    {
+      "id": "v-d1-b4-008",
+      "taskStatementId": "1.2",
+      "scenario": "Kestrel's compliance rule is that every file write performed by an agent must be recorded in an immutable audit log with the tool name, the path and a content hash — and it must be impossible for the agent to skip, reorder, or forge an entry.",
+      "stem": "Which mechanism should enforce this?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A system-prompt instruction telling the agent to write an audit entry after each edit."
+        },
+        {
+          "id": "B",
+          "text": "A `UserPromptSubmit` hook that appends each user request, with a hash of the working tree, to the audit log as it arrives."
+        },
+        {
+          "id": "C",
+          "text": "A `Stop` hook that inspects the working tree when each turn finishes and writes a hashed summary of every file that changed."
+        },
+        {
+          "id": "D",
+          "text": "A `PostToolUse` hook matching `Edit|Write` and the other write tools, which the host runs after every matching call."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Hooks are the deterministic mechanism inside an agent loop, and the lifecycle table is what makes the right event obvious: `PreToolUse` and `PostToolUse` fire \"on every tool call inside the agentic loop\", and hooks defined in settings files \"also run inside subagents\", with the input carrying `agent_id` and `agent_type`. That gives you per-write, in-order, unskippable records with an exit code or JSON decision as the control channel. The alternatives are all wrong granularity or wrong guarantee: a system-prompt instruction is probabilistic and forgeable, `UserPromptSubmit` runs once per user turn rather than per write, and `Stop` gives you a single after-the-fact summary that cannot prove ordering or completeness.",
+      "whyWrong": {
+        "A": "An instruction in the system prompt is context the model may follow, ignore, or satisfy superficially. It cannot guarantee an entry exists, let alone that its hash is right.",
+        "B": "`UserPromptSubmit` fires when a prompt is submitted, before Claude processes it. One prompt can produce many writes, so per-write coverage is impossible from there.",
+        "C": "`Stop` fires when Claude finishes responding. A summary at the end cannot establish that every write was captured, or in what order."
+      },
+      "difficulty": 1,
+      "mindset": "Deterministic guarantees inside a loop come from hooks on the tool events, not from instructions to the model.",
+      "tags": [
+        "hooks",
+        "audit",
+        "agent-sdk"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks",
+        "https://code.claude.com/docs/en/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-b4-009",
+      "taskStatementId": "1.2",
+      "scenario": "Kestrel's hosted agent must load per-tenant configuration before its first turn: the tenant's feature flags, the enabled tool list, and a short system-prompt addendum. Today each of these is appended inside the first user message by the host.",
+      "stem": "What should change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Register a `SessionStart` hook: it runs before the first turn on startup or resume, and can branch on how the session began."
+        },
+        {
+          "id": "B",
+          "text": "Keep appending to the first user message, since that is the only content the host is able to write before the first turn begins."
+        },
+        {
+          "id": "C",
+          "text": "Use a `Setup` hook, which is the event for one-time preparation and fires once before every interactive session starts."
+        },
+        {
+          "id": "D",
+          "text": "Use a `PreToolUse` hook on `Read`, so the configuration is injected the first time the agent opens a file in each session."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "`SessionStart` is the per-session cadence event: it fires when a session begins or resumes, before any turn runs, which is exactly the window in which tenant configuration must exist. Its matcher values are the useful part (`startup`, `resume`, `clear`, `compact`, `fork`), so you can load full tenant config on a cold start and something cheaper on a resume, and you get deterministic behaviour after a `/clear` or a compaction rather than relying on the host to notice.",
+      "whyWrong": {
+        "B": "The host can set system-prompt content before the first turn — that is what `--append-system-prompt` and the SDK options are for. Appending to a user message also puts configuration in a role where it competes with user content.",
+        "C": "`Setup` is narrower than it sounds: it fires only with `--init-only`, or with `--init` / `--maintenance` in `-p` mode — \"for one-time preparation in CI or scripts\". It does not fire on an ordinary interactive session.",
+        "D": "`PreToolUse` on `Read` injects configuration lazily and unpredictably — after the first turn has already started reasoning without it."
+      },
+      "difficulty": 2,
+      "mindset": "Per-session setup belongs on `SessionStart`, where you can branch on startup versus resume.",
+      "tags": [
+        "hooks",
+        "session-management",
+        "agent-sdk"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks",
+        "https://code.claude.com/docs/en/hooks#sessionstart"
+      ]
+    },
+    {
+      "id": "v-d1-b4-011",
+      "taskStatementId": "1.2",
+      "scenario": "Kestrel's hosted agent has no top-level session timeout. Two incidents in a week ended with a job \"eventually killed by the orchestrator\" after burning hours of tokens on a loop that was making no progress.",
+      "stem": "Which TWO statements about bounding an Agent SDK session are correct? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "A `timeout` option on the `query()` call ends the session cleanly once the given number of seconds has elapsed since it began."
+        },
+        {
+          "id": "B",
+          "text": "Sessions have no built-in timeout; `maxTurns` (`max_turns` in Python) bounds how many tool-use round trips the agent makes."
+        },
+        {
+          "id": "C",
+          "text": "Subagents get no wall-clock deadline either; cap each one with `maxTurns` in its `AgentDefinition`."
+        },
+        {
+          "id": "D",
+          "text": "Setting `effort` to `low` bounds runtime, because the session stops after a fixed number of short low-effort turns."
+        },
+        {
+          "id": "E",
+          "text": "`CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS` sets a total-runtime deadline for each subagent, after which it is stopped and its result discarded."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "Both limits are real and neither is what people expect. The hosting guidance lists the limitation bluntly: \"No top-level session timeout — a session does not time out on its own. Set `maxTurns` in TypeScript or `max_turns` in Python to bound how many tool-use round trips the agent takes before stopping.\" And the same table adds: \"No per-subagent wall-clock deadline — cap each subagent with `maxTurns` in its `AgentDefinition`. `CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS` sets a stall watchdog that fires when a subagent stops producing output; it isn't a total-runtime deadline.\" So the bounds you have are turn counts at two levels, plus a stall detector. Neither is a wall clock, which is why a genuinely slow-but-progressing agent can still run long.",
+      "whyWrong": {
+        "A": "There is no session-level wall-clock `timeout` on `query()`. The documented bounds are turn counts, not elapsed time.",
+        "D": "Effort changes how much reasoning each response spends. It sets no turn count and no runtime bound.",
+        "E": "That variable is a stall watchdog: it fires when a subagent stops producing output. It is explicitly not a total-runtime deadline."
+      },
+      "difficulty": 2,
+      "visualId": "deployment-topology",
+      "mindset": "The SDK bounds work in turns, at session and subagent level — there is no wall-clock timeout to configure.",
+      "tags": [
+        "agent-sdk",
+        "limits",
+        "max-turns",
+        "hosting"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hosting",
+        "https://code.claude.com/docs/en/agent-sdk/overview"
+      ]
+    },
+    {
+      "id": "v-d1-b4-019",
+      "taskStatementId": "1.2",
+      "scenario": "Kestrel's most capable agent loop can, left alone, keep refining a migration plan indefinitely at real cost, and on one occasion began making outward-facing changes without a human present.",
+      "stem": "Which bounds belong where, and what is the escalation trigger based on?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Separate caps on turns and on spend, plus escalation on verifiable triggers such as an action that touches production data."
+        },
+        {
+          "id": "B",
+          "text": "Cap iterations only, since cost follows iterations, and have the loop pause for human approval before every outward-facing action."
+        },
+        {
+          "id": "C",
+          "text": "Ask the model for a confidence score per step and escalate anything under 90%."
+        },
+        {
+          "id": "D",
+          "text": "Run risky work at high effort so the model is more careful, and rely on the framework's default iteration cap for everything else."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Each bound limits a different failure mode, so collapsing them leaves gaps. Turn count bounds *duration* — and the hosting guide is explicit that a session has no top-level timeout, so without it you have no runtime bound at all. Spend bounds *cost* independently: `--max-budget-usd` caps spend \"before stopping\", counts spend from subagents toward the cap, and stops background subagents still running once reached — a turn cap alone does not bound cost, because one turn can be expensive. Escalation should trigger on things you can verify — an action touching production data, an unresolved tool error after N attempts, an uncalibrated confidence signal — because a model's self-reported confidence is not a calibrated probability and thresholding on it produces a control that looks rigorous and is not.",
+      "whyWrong": {
+        "B": "A turn cap does not bound cost, and pausing for approval on every action turns the agent into a form-filler rather than a guard on the irreversible steps.",
+        "C": "Self-reported confidence is uncalibrated. Thresholding on it produces false assurance — the escalation fires on easy cases and misses hard ones.",
+        "D": "Effort changes how much reasoning a model spends, not what it is permitted to do, and the framework's default cap is not a safety control."
+      },
+      "difficulty": 3,
+      "visualId": "agentic-loop",
+      "mindset": "Bound duration with turn caps, cost with a spend cap, and escalate on verifiable conditions — not on the model's own confidence.",
+      "tags": [
+        "agent-patterns",
+        "limits",
+        "escalation",
+        "cost"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hosting",
+        "https://code.claude.com/docs/en/agent-sdk/cost-tracking"
+      ]
+    },
+    {
+      "id": "v-d1-z5-009",
+      "taskStatementId": "1.2",
+      "scenario": "Verrick's platform team is implementing its first `SessionStore` against S3 plus a Postgres index. Two reviews raised questions the team cannot answer from the interface alone: their job uses `continue: true` rather than an explicit id, and their retention policy requires that deleting a session also removes its subagent transcripts.",
+      "stem": "Which TWO statements about the `SessionStore` contract are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "`subpath` is the subagent's own session id, so subagent transcripts are first-class sessions that can be deleted without cascading."
+        },
+        {
+          "id": "B",
+          "text": "`delete` is optional (a no-op if undefined); if implemented, deleting the main key must cascade to subkeys and the summary entry."
+        },
+        {
+          "id": "C",
+          "text": "`append` is called before the subprocess starts, and `load` after each batch of entries is written locally, so both must tolerate gaps."
+        },
+        {
+          "id": "D",
+          "text": "`listSessions` is optional, but without it `continue: true` throws; without `listSubkeys`, resume restores only the main transcript."
+        },
+        {
+          "id": "E",
+          "text": "`listSessionSummaries` is required, because `continue: true` reads the newest session's summary entry to decide what to load."
+        }
+      ],
+      "correct": [
+        "B",
+        "D"
+      ],
+      "explanation": "Both are accurate, and both describe consequences of optionality rather than free choices. The interface has two required methods and four optional ones, and each omission has a defined behaviour worth designing around. `append` is called after each batch of transcript entries is written locally, and `load` is called before the subprocess spawns when `resume` is set or `continue: true` resolves the newest store session, plus once per session when listing falls back — so the ordering in the wrong option is reversed. The two that bite hardest are `listSessions`, whose absence makes `continue: true` throw outright, and `listSubkeys`, whose absence means resume restores only the main transcript and subagent transcripts are quietly not restored. `delete` completes the retention story: undefined means deletion is a no-op, which is fine for an append-only backend, but if implemented it must cascade from the main key to every subkey and clear the summary entry.",
+      "whyWrong": {
+        "A": "Misreads `subpath`, which is an opaque key suffix that follows the on-disk layout — for example `subagents/agent-<id>`. It is not a session id, and the documented cascade requirement exists precisely because subagent transcripts hang off the main key.",
+        "C": "Reverses both call sites. `append` is called after a batch of entries has been written locally; `load` is called before the subprocess spawns, when resuming or continuing.",
+        "E": "`listSessionSummaries` is optional; it only speeds up listing. `continue: true` depends on `listSessions` and throws if that is undefined."
+      },
+      "difficulty": 3,
+      "visualId": "deployment-topology",
+      "mindset": "Optional `SessionStore` methods have defined failure modes: no `listSessions` breaks `continue`, no `listSubkeys` silently drops subagent transcripts, and `delete` must cascade.",
+      "tags": [
+        "session-store",
+        "sessions",
+        "contracts"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/session-storage"
+      ]
+    },
+    {
+      "id": "v-d1-z5-012",
+      "taskStatementId": "1.2",
+      "scenario": "Verrick runs one Agent SDK service for all of its plants. A review finds four things worth changing: sessions and auto-memory are keyed to the working directory; project and user settings load by default; the SDK runs no interactive OAuth flow for MCP servers; and the same API key is used for every plant.",
+      "stem": "Which TWO changes correctly address this? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Pass one shared `setting_sources` list holding plant A's configuration, and rely on the tenant id in the prompt to keep the plants apart."
+        },
+        {
+          "id": "B",
+          "text": "Set one `CLAUDE_CONFIG_DIR` for the whole service, so every plant reads the same configuration and no tenant's settings can drift apart."
+        },
+        {
+          "id": "C",
+          "text": "Give each tenant its own `cwd`, which sessions and auto-memory are keyed to, plus an empty `setting_sources` list where needed."
+        },
+        {
+          "id": "D",
+          "text": "Use per-tenant API keys scoped to least privilege, and pass MCP server tokens in headers, since the SDK runs no MCP OAuth flow."
+        },
+        {
+          "id": "E",
+          "text": "Keep the shared API key but rotate it every 30 days, which bounds how long a leaked credential stays usable across all of the plants."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "Both are accurate and both act at the layer that actually holds. Isolation: sessions and auto-memory are keyed to the working directory, so a distinct `cwd` per tenant is the documented boundary, and `setting_sources` controls which CLAUDE.md files load — the default loads project and user settings, while an explicit empty list loads none. Credentials: agents built on the SDK should authenticate with API keys rather than a claude.ai login, the SDK runs no interactive OAuth flow for MCP servers so tokens are passed via headers, and every credential should be scoped to least privilege. Together these make a call attributable to one tenant and revocable for one tenant. The wrong answers each substitute a convention for a boundary: a tenant id in the prompt is an instruction the model may not honour, one shared config directory is precisely the leak it claims to prevent, and rotation bounds exposure without providing any isolation or attribution.",
+      "whyWrong": {
+        "A": "A prompt-level tenant id is guidance, and it also leaves every tenant sharing one settings directory. Isolation has to come from the working directory and the settings sources, which the runtime enforces.",
+        "B": "Inverts the effect. A single shared `CLAUDE_CONFIG_DIR` makes all plants read the same configuration, which is the leak. The variable is useful for isolating one tenant's config, not for sharing it.",
+        "E": "Rotation limits how long a leaked credential is useful; it does not stop plant A's agent from acting with plant B's authority in the meantime, and it gives no per-tenant revocation or attribution."
+      },
+      "difficulty": 2,
+      "visualId": "deployment-topology",
+      "mindset": "Multi-tenant isolation lives in `cwd` and `setting_sources`, and per-tenant least-privilege credentials live in headers — not in the prompt.",
+      "tags": [
+        "multi-tenant",
+        "credentials",
+        "configuration"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hosting",
+        "https://code.claude.com/docs/en/agent-sdk/permissions"
+      ]
+    },
+    {
+      "id": "v-d1-z5-013",
+      "taskStatementId": "1.2",
+      "scenario": "Verrick's hosted maintenance agent is written with the Claude Agent SDK. Its lead agent spawns subagents to inspect a machine, and a review notes that nothing in the code bounds how deep or how wide that fan-out can go, and that a partial failure of the fan-out is treated as total failure.",
+      "stem": "Which TWO statements about bounding a subagent fan-out are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "The right bound is a per-subagent model downgrade: a fan-out that runs on a cheaper tier cannot exhaust rate limits or capacity."
+        },
+        {
+          "id": "B",
+          "text": "Depth and concurrency have documented defaults (3 nested layers, 20 running subagents); set them explicitly with the SDK's env variables."
+        },
+        {
+          "id": "C",
+          "text": "Nesting depth and concurrency are unlimited in the SDK, so the only bound that matters is `max_turns` on the parent query."
+        },
+        {
+          "id": "D",
+          "text": "Partial failure should always be treated as total failure, since one failed inspection may make the other subagents' findings inconsistent."
+        },
+        {
+          "id": "E",
+          "text": "A wide fan-out is many concurrent requests: ramp concurrency gradually, since a sharp usage spike can draw 429s below the nominal limit."
+        }
+      ],
+      "correct": [
+        "B",
+        "E"
+      ],
+      "explanation": "One accurate statement is about structure and one about load. Structurally, the Agent SDK caps subagent growth with documented defaults: `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` allows 3 layers of subagents below the main agent, and `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` allows 20 running at once, after which a spawn returns `Concurrent subagent limit reached`. Setting them explicitly, alongside a spend cap for the whole query, turns an inherited default into a reviewed bound. Load is the other half: a wide fan-out is many concurrent requests, so it collides with rate limits and capacity, and the rate-limits guidance warns that a sharp increase in usage can produce 429s even before the nominal limit is reached. Ramp concurrency, retry the failed portion with backoff, and keep the results that succeeded; treating partial failure as total failure turns a partial problem into a full re-run.",
+      "whyWrong": {
+        "A": "A cheaper model changes cost per call, not the number of concurrent calls. It does nothing about rate limits or capacity, which are about request volume.",
+        "C": "The defaults are documented and finite — three levels of nesting and 20 concurrent subagents. `max_turns` bounds the parent's tool-use turns and is not a substitute for bounding fan-out width.",
+        "D": "Inverts the guidance. Treating partial failure as total failure discards successful results and re-does work; the documented behaviour is to retry the failed portion and keep what succeeded."
+      },
+      "difficulty": 2,
+      "visualId": "orchestrator-subagents",
+      "mindset": "Fan-out fails on width and on restart-on-partial: know the depth and concurrency caps, ramp load, and keep the results that succeeded.",
+      "tags": [
+        "subagents",
+        "fan-out",
+        "rate-limits"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/subagents",
+        "https://platform.claude.com/docs/en/api/rate-limits"
+      ]
+    },
+    {
+      "id": "v-d1-z6-003",
+      "taskStatementId": "1.2",
+      "scenario": "Halstead Rail's contract-review agent uses the Claude Agent SDK. Compliance requires that no document leaving the agent has been modified within 90 seconds of the review, so that a reviewer is looking at the same bytes the agent saw. The team wants this true whether or not a human notices to ask.",
+      "stem": "Which change is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Enforce it in the tools: record a hash at read time, and have the output tool refuse a write whose hash does not match."
+        },
+        {
+          "id": "B",
+          "text": "Add a system-prompt rule: before returning any document, confirm its content hash still matches the hash recorded when it was read."
+        },
+        {
+          "id": "C",
+          "text": "Run the review on a read-only copy of the document store, mounted so the agent physically cannot write to the original files."
+        },
+        {
+          "id": "D",
+          "text": "Add a PostToolUse hook that inspects every file write in the session and logs its path, timestamp and content hash for compliance."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "A rule that must hold **unconditionally** belongs in code, not in a prompt. The harness is the only place where a hash exists on both sides of the operation and a mismatch can actually stop the write. A prompt instruction is a request the model may satisfy, satisfy wrongly, or silently skip; a hook observes after the fact, so a blocked requirement has already failed. The read-only mount is a genuine and valuable control, but it addresses integrity rather than the freshness rule.",
+      "whyWrong": {
+        "B": "This is exactly the class of control that hooks and tool-level enforcement exist for. The agent is being asked to verify its own behaviour in a situation where a missed check is invisible to anyone reading the output.",
+        "C": "A read-only copy genuinely removes the agent's ability to damage the original, which is worth having. It does nothing for the 90-second freshness rule, because a stale document is stale whether or not the store is writable.",
+        "D": "A PostToolUse hook fires after the write. It can record that a write happened, but it cannot prevent the non-compliant write from happening, so the requirement is documented rather than enforced."
+      },
+      "difficulty": 2,
+      "visualId": "hooks-lifecycle",
+      "mindset": "Prompts request behaviour; code and hooks enforce it. Anything that must hold without being noticed belongs in the harness.",
+      "tags": [
+        "hooks",
+        "enforcement",
+        "deterministic"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks",
+        "https://code.claude.com/docs/en/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-z6-006",
+      "taskStatementId": "1.2",
+      "scenario": "Two engineers at Oakhurst argue about where the agent's tool permissions should live. One proposes `allowed_tools` in the SDK options, which pre-approves tools and skips the permission flow. The other proposes `can_use_tool`, a callback the SDK invokes whenever the agent wants a tool the user has not already approved, so the application can decide. Compliance has said that a human must approve any write to a customer record, and that the approval decision must be logged with the agent's stated reason.",
+      "stem": "Which statement is most accurate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "`allowed_tools`, because pre-approving the write removes the prompt from the agent's path, and the transcript can serve as the approval log."
+        },
+        {
+          "id": "B",
+          "text": "Either, because `allowed_tools` and `can_use_tool` are two spellings of one decision, and both satisfy the logging requirement equally."
+        },
+        {
+          "id": "C",
+          "text": "`can_use_tool`, which sees each write's arguments when it is called and can log the decision; `allowed_tools` is for no-decision tools."
+        },
+        {
+          "id": "D",
+          "text": "Neither works unattended: with nobody watching, the harness must resolve permission decisions silently or the session will block."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "These are two different jobs. `allowed_tools` names the tools that run **without** a decision, so it cannot produce a per-call approval record — and using it for customer-record writes would remove the human from a step compliance requires them in. `can_use_tool` runs when a tool the agent has not been pre-approved is about to be called, which is exactly where the arguments and the reason exist, so it is where the decision and the log entry belong.",
+      "whyWrong": {
+        "A": "Pre-approving the write is what removes the human decision, which is the requirement. And a transcript is not an approval log: it records that a tool ran, not who approved it, on what basis, or with what reason.",
+        "B": "They are not two spellings of one thing. One says 'this tool needs no decision', the other says 'ask the application when this tool is called'. Choosing between them is choosing where the decision lives.",
+        "D": "A non-interactive deployment is the case where a programmatic decision is most useful, not the case where the mechanism stops working. The callback can route to a queue, a risk score or a fixed rule, and can log the outcome either way."
+      },
+      "difficulty": 3,
+      "mindset": "`allowed_tools` removes the decision; `can_use_tool` runs it. Approval and audit belong where the arguments are visible.",
+      "tags": [
+        "permissions",
+        "approval",
+        "agent-sdk"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/permissions",
+        "https://code.claude.com/docs/en/permissions"
+      ]
+    },
+    {
+      "id": "v-d1-b4-006",
+      "taskStatementId": "1.3",
+      "scenario": "Kestrel's refactoring of the billing module uses a two-level hierarchy: a lead agent, three team leads, and each team lead supervising four workers. Workers return prose findings; team leads summarise them; the lead synthesises the summaries into a single plan. The final plan has twice omitted a migration constraint that appeared in a worker's output.",
+      "stem": "What explains the omissions, and what is the right change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Each prose hop drops detail. Use a structured return contract with links to on-disk artifacts at every level, and flatten the tree."
+        },
+        {
+          "id": "B",
+          "text": "Have the workers write findings to shared files and the lead read every file directly, skipping the team leads' summaries entirely."
+        },
+        {
+          "id": "C",
+          "text": "The summaries are too uniform: raise the team leads' temperature so their summaries vary more and carry more of each worker's findings."
+        },
+        {
+          "id": "D",
+          "text": "The hierarchy is too shallow: add a fourth level so each team lead supervises fewer workers and can attend to more detail per worker."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Loss at a summarisation boundary is a compression problem, and prose summarisation is the worst possible encoding for it: there is no schema to violate, so nothing detects what was dropped. Anthropic's guidance on multi-agent systems is to return a concise, structured summary from each subagent; with more hierarchy you get more hops and more loss, which is why depth is a cost rather than a scaling strategy. A structured contract (required fields, bounded text) makes the shape checkable, and keeping bulky output on disk with a pointer means the top level can open the source artifact rather than trust a summary of a summary. Having the lead read every worker file directly is the same instinct without the contract, and it re-pollutes the context that isolation was meant to protect.",
+      "whyWrong": {
+        "B": "Reading every worker's file at the top restores the content but reinstates the coordinator bloat that delegation was meant to avoid — and it still provides no schema to check against.",
+        "C": "Temperature changes wording variety, not information retention, and on current API versions sampling parameters are rejected with a 400 anyway. The omissions are a structural consequence of unconstrained summarisation.",
+        "D": "Depth adds hops, and each hop is another opportunity to drop a constraint. Four levels would lose more, not less."
+      },
+      "difficulty": 2,
+      "mindset": "Every hierarchy level compresses; make the return contract structured and keep artifacts reachable so the top can verify.",
+      "tags": [
+        "orchestration",
+        "supervisor",
+        "context-management",
+        "multi-agent"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/multi-agent-research-system",
+        "https://code.claude.com/docs/en/agent-sdk/subagents"
+      ]
+    },
+    {
+      "id": "v-d1-b4-012",
+      "taskStatementId": "1.3",
+      "scenario": "One Kestrel service issues a wide fan-out: a coordinator spawns 60 subagents in a single dispatch to scan 60 warehouses. Twice a week the batch dies with 429s partway through, and the coordinator treats the whole fan-out as failed.",
+      "stem": "What does the guidance say, and what is the right fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add the subagents' tools to `exclude_tools` so their calls skip context editing and finish before the rate limiter engages."
+        },
+        {
+          "id": "B",
+          "text": "Spawn the 60 subagents one after another instead, which removes the rate-limit burst and also simplifies the coordinator's logic."
+        },
+        {
+          "id": "C",
+          "text": "Raise the API tier: a 60-way fan-out is within documented limits, so repeated 429s mean the account's rate limits are misconfigured."
+        },
+        {
+          "id": "D",
+          "text": "Dispatch smaller batches, checkpoint each one, and retry a throttled batch with bounded backoff instead of abandoning the run."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "This is a named limitation with a named mitigation: \"Large parallel-subagent fanouts can hit rate limits — break work into smaller batches rather than issuing one wide dispatch.\" Batching also gives you something a single dispatch never had: partial progress. If group three is throttled, groups one and two are already checkpointed, so you resume rather than restart — and the coordinator's window holds structured group results rather than sixty interleaved transcripts. Sequential execution would remove the throttling but forfeit the parallelism that made the fan-out worthwhile, and there is nothing in the tool configuration that makes the work disappear.",
+      "whyWrong": {
+        "A": "`exclude_tools` names tools whose results context editing must not clear. It has nothing to do with rate limits or how fast tool calls finish.",
+        "B": "Serialising does avoid the burst, but it converts a throughput design into a latency problem and still leaves one failure losing all progress.",
+        "C": "The documented behaviour is that wide fanouts hit rate limits. That is a shape problem in the dispatch, not a misconfiguration."
+      },
+      "difficulty": 3,
+      "visualId": "deployment-topology",
+      "mindset": "Batch wide fan-outs and checkpoint each batch — a throttled group should cost you that group, not the run.",
+      "tags": [
+        "subagents",
+        "rate-limits",
+        "parallelization",
+        "deployment"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hosting",
+        "https://code.claude.com/docs/en/agent-sdk/subagents"
+      ]
+    },
+    {
+      "id": "v-d1-z5-017",
+      "taskStatementId": "1.3",
+      "scenario": "Verrick's maintenance agent has four kinds of knowledge, and each has been put in the wrong place: the interlock test procedure lives in the first user message of every session, the plant's quirk that sensor 4 on line 2 reads high lives in a scratch note that compaction destroyed last week, per-plant configuration lives in a database tool call inside the prompt, and team-wide conventions live in a 900-line system prompt that is re-sent on every turn.",
+      "stem": "Which TWO mappings are correct? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Per-plant configuration belongs in the system prompt and the team conventions in memory, so the large items stay out of every request."
+        },
+        {
+          "id": "B",
+          "text": "All four belong in the system prompt, because it is re-sent on every request and is therefore the only location that survives compaction."
+        },
+        {
+          "id": "C",
+          "text": "All four belong in memory, because memory lives outside the context window and survives both compaction and new sessions."
+        },
+        {
+          "id": "D",
+          "text": "The sensor-4 quirk belongs in memory, which keeps durable notes outside the context window so they survive compaction and new sessions."
+        },
+        {
+          "id": "E",
+          "text": "The interlock procedure belongs in the system prompt or CLAUDE.md, which are re-sent on every request, not in a first user message."
+        }
+      ],
+      "correct": [
+        "D",
+        "E"
+      ],
+      "explanation": "Placement follows how often knowledge is needed and how long it must live. Standing instructions belong where they are re-sent on every request, the system prompt or CLAUDE.md, so the interlock procedure should not sit in a first user message that compaction can summarise away. Durable facts discovered during work belong in memory, which stores notes outside the context window so they survive compaction and new sessions; the sensor-4 quirk is exactly that. The other two follow the same logic: per-plant configuration is reference data that belongs behind a lookup tool and is fetched on demand, and team-wide conventions belong in CLAUDE.md so the 900-line system prompt can shrink. The wrong options each stretch one mechanism into a universal answer.",
+      "whyWrong": {
+        "A": "Both halves are misplaced. Per-plant configuration in the system prompt is carried on every turn and is wrong for every other plant, and conventions in memory are not guaranteed to be in context when needed; they belong behind a lookup tool and in CLAUDE.md respectively.",
+        "B": "The system prompt is re-sent every request, but that makes it the wrong place for anything large or slow-changing — a 900-line prompt is a standing cost on every turn, and per-plant configuration there is both expensive and wrong whenever the agent serves more than one plant.",
+        "C": "Memory is durable, but it is not a substitute for standing instructions or for on-demand retrieval. Loading conventions through memory on every turn costs tokens without the guarantee that they are in context when the agent needs them."
+      },
+      "difficulty": 2,
+      "visualId": "context-window",
+      "mindset": "Place knowledge by how often it is needed and how long it must live: standing rules in the system prompt or CLAUDE.md, durable facts in memory, large references behind a retrieval tool.",
+      "tags": [
+        "memory",
+        "context-management",
+        "system-prompt"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents",
+        "https://code.claude.com/docs/en/agent-sdk/overview"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-024",
+      "taskStatementId": "1.3",
+      "scenario": "Harrowgate Health runs a four-agent support system: a coordinator, a policy researcher, a benefits calculator and a writer. After an incident the team finds the trace contains four `request_id` values and no way to tell which agent or which tool call each belongs to.",
+      "stem": "What does a multi-agent run need in its trace, and what does the API give you to build it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Each call has its own `request_id`; the harness must record agent identity and parent tool-call id per call to rebuild the tree."
+        },
+        {
+          "id": "B",
+          "text": "All calls in one run share a single `request_id`, so the four values found are really the four agents' own identifiers."
+        },
+        {
+          "id": "C",
+          "text": "Identify each agent from the first line of its `system` prompt, since every subagent runs its own prompt from its definition file."
+        },
+        {
+          "id": "D",
+          "text": "The API response carries a parent-child structure with agent names, so log the bodies as returned and parse the tree from them."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The API's unit is the call, not the run, so attribution is a harness responsibility and has to be designed. Every response carries its own unique `request-id` header and the same value as `request_id` in error bodies, which means a four-agent run has four identifiers and nothing in the response itself says which agent issued which. So the trace needs per-call agent identity and the enclosing tool-use id recorded next to the `request_id`, with the parent-child relationship preserved as calls nest — and there is a natural join key available, since a subagent is started by an Agent or Skill tool call whose id identifies it. In the Agent SDK, forwarding subagent text in the output stream makes each subagent's messages carry a `parent_tool_use_id`, which is what allows a nested delegation tree to be reconstructed from the stream rather than guessed at. Two supporting signals belong in the same trace: a subagent's context does not inherit the parent's conversation, so the delegation prompt is the only record of what it was told, and an exhausted turn or budget budget arrives as a distinct `ResultMessage` subtype — `error_max_turns` and the budget equivalent — which is what distinguishes a budget stop from a completed task.",
+      "whyWrong": {
+        "B": "It assumes request identity is per run. It is per response, so a multi-agent run necessarily produces several, and misreading them as agent identifiers inverts the relationship entirely.",
+        "C": "It proposes deriving identity from prompt text. Subagents do run their own system prompts, but that is an implementation detail of how they are defined and is not a stable join key for attribution — and it breaks the moment two agents share a definition.",
+        "D": "It expects the response body to carry structure it does not contain. Nothing in a message identifies the issuing agent; the association exists only in the harness that issued the call."
+      },
+      "difficulty": 3,
+      "mindset": "One `request_id` per call, so attribute in the harness: log agent identity and the enclosing tool-use id, and use `parent_tool_use_id` to rebuild the tree.",
+      "tags": [
+        "observability",
+        "request-id",
+        "sub-agents",
+        "tracing"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://code.claude.com/docs/en/agent-sdk/observability"
+      ]
+    },
+    {
+      "id": "v-d4-z3-006",
+      "taskStatementId": "1.3",
+      "scenario": "Brantley's reconcile agent is a multi-turn tool loop with a 30-turn ceiling. Every HTTP call in it shares one 20-second client timeout, and the SDK's own retries sit above that. When an incident happens the job either hangs for many minutes or fails at an arbitrary point inside a turn, and the runbook has no idea which timeout fired.",
+      "stem": "Which statement about the timeout budget in a multi-turn agent loop is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Set the turn ceiling to the number of HTTP calls instead of turns, so the ceiling and the timeout describe the same unit."
+        },
+        {
+          "id": "B",
+          "text": "Budget the run, not the call: cap turns and elapsed time, log both per call, and report a budget stop distinctly."
+        },
+        {
+          "id": "C",
+          "text": "Remove the client timeout and let the SDK's retries and its 10-minute non-streaming check decide when a request failed."
+        },
+        {
+          "id": "D",
+          "text": "Raise the HTTP client timeout to fifteen minutes so the whole sequential loop fits comfortably inside a single timeout."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The failure in the runbook is a units problem. A client timeout bounds one HTTP call, while what the on-call engineer needs to reason about is a run: how long it may take, how many tool-using turns it may take, and which limit was exhausted. A tool loop's natural terminator is a response with no tool calls; a turn ceiling is a separate guard that can stop a run long before any socket timeout fires, and one turn can contain several calls. The SDKs' check that non-streaming Messages requests should not exceed about 10 minutes is a client-side guard for a single request, which is why long work belongs on a streamed or batched transport rather than behind a bigger socket timeout. So the budget has to be explicit at run level, with the turn index and elapsed time recorded per call, and an exhausted budget should surface as its own outcome (the Agent SDK, for example, reports `error_max_turns` or `error_max_budget_usd` result subtypes) so triage can tell a deliberate stop from a network fault.",
+      "whyWrong": {
+        "A": "It mixes two units. A turn can contain several HTTP calls, so a ceiling counted in calls and a per-call timeout still do not describe the run, and nothing records which limit fired.",
+        "C": "It removes the only bound the operator controls. The 10-minute check is a client-side SDK guard on a single non-streaming request, not a deadline on a multi-turn run.",
+        "D": "Equates a per-call budget with a run budget and produces a timeout so long that an operator cannot distinguish a hang from progress. The loop's calls are sequential, which is exactly why the bound has to be expressed in turns and elapsed time rather than in one socket timeout."
+      },
+      "difficulty": 2,
+      "visualId": "error-recovery",
+      "mindset": "A client timeout bounds a call; a run needs a turn-and-elapsed budget, and an exhausted budget should report its own reason.",
+      "tags": [
+        "timeouts",
+        "max-turns",
+        "observability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors#long-requests",
+        "https://code.claude.com/docs/en/agent-sdk/overview"
+      ]
+    },
+    {
+      "id": "v-d6-z7-002",
+      "taskStatementId": "1.3",
+      "scenario": "Bracken Utilities' subagent reads 40 log files and returns 8,000 tokens of raw log lines to the lead agent. The lead then re-reads all 40 files itself to check the summary, and the window regularly exceeds the limit. The team has tried compressing the subagent's return with 'be concise'.",
+      "stem": "What is the root cause here, and what should the delegation contract say instead?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Give the lead agent a larger working window by enabling extended thinking, so it can hold both the raw logs and its own re-reading."
+        },
+        {
+          "id": "B",
+          "text": "Have the subagent return structured findings with the file and line references it used, and have the lead check only those lines."
+        },
+        {
+          "id": "C",
+          "text": "Stop using subagents for this step and let the lead read all 40 files directly, so there is no lossy summary to second-guess."
+        },
+        {
+          "id": "D",
+          "text": "Ask the subagent to summarise far more aggressively, for example 'return no more than 500 words', so the return always fits the window."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The failure is a **contract mismatch**: the subagent returns evidence, so the lead has to re-read to be confident. Returning findings *with references* lets the lead check cheaply — a handful of lines rather than 40 files — and the summary is still structured enough to be verified. Constraining length addresses size without addressing why the lead re-reads, and removing the subagent puts all 40 files into the very window the isolation existed to protect.",
+      "whyWrong": {
+        "A": "Extended thinking changes how the model reasons, not how much it receives. The 40 files still enter the lead's window, and the limit is being hit because of volume.",
+        "C": "This removes the isolation that made the step affordable and puts the full corpus into the lead's context. The lead would then hold the raw logs *and* its own re-reading, which is a larger window than now.",
+        "D": "A word limit shrinks the return and does not change the reason the lead re-reads. The lead still cannot tell which findings are grounded, so it still has to check — and an over-compressed finding set is harder to verify, not easier."
+      },
+      "difficulty": 3,
+      "visualId": "orchestrator-subagents",
+      "mindset": "A subagent should return findings with references, not evidence — otherwise the lead re-reads everything.",
+      "tags": [
+        "subagents",
+        "context-window",
+        "verification"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/multi-agent-research-system",
+        "https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1177 @@
+{
+  "certId": "developer",
+  "domainId": "d7-security-safety",
+  "questions": [
+    {
+      "id": "v-d7-g5-003",
+      "taskStatementId": "7.1",
+      "scenario": "Cordova Insurance processes thousands of uploaded damage reports a day. The agent reads the uploaded PDF text, extracts structured fields, and can call `submit_claim` and `request_payout`. The security team is planning defences and has explicitly stated the assumption that prompt injection will succeed sometimes.",
+      "stem": "Under that assumption, which TWO controls still hold when the model is completely fooled? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "A carefully worded instruction telling the agent that uploaded documents are untrusted data and that embedded instructions must be ignored."
+        },
+        {
+          "id": "B",
+          "text": "A deterministic check in the tool backend that validates every argument against the authenticated session and an allowlist."
+        },
+        {
+          "id": "C",
+          "text": "A system-prompt section that lists, in priority order, every action the agent must never take on the basis of document content."
+        },
+        {
+          "id": "D",
+          "text": "Routing the workload to the most capable model available, on the grounds that stronger instruction-following resists injection better."
+        },
+        {
+          "id": "E",
+          "text": "An output-side screen applied in your own code before any extracted value is written to the claims system or returned to a customer."
+        }
+      ],
+      "correct": [
+        "B",
+        "E"
+      ],
+      "explanation": "The organising idea is **which controls live outside the model**. If a control's enforcement depends on the model choosing correctly, it is not a control - it is a preference that a successful injection overrides.\n\n- **The backend argument check** enforces authorisation in the tool's own code against a verified identity. A fooled model cannot widen its own scope.\n- **The output-side screen** is a check your code performs on the way out, before anything is persisted or shown. Injection changes what the model *says*; it does not change what your validator *accepts*.\n\nThe other three all share the same failure mode: they ask the model to resist. A prioritised list of prohibitions, a warning about untrusted documents and a more capable model are all worth having - as layers - but every one of them is defeated by the same successful injection the team has budgeted for.",
+      "whyWrong": {
+        "A": "Same failure mode as C, and it is the single most common false control in agent design. Treating content as data in the prompt helps against naive injections and nothing else.",
+        "C": "A prohibition list is still an instruction the model must choose to follow. Its strength depends entirely on the model's compliance, which is exactly the thing the team cannot rely on.",
+        "D": "Capability improves baseline resistance to injection; it does not create an enforcement boundary. Relying on model strength as a security control means your control strength degrades with every model change."
+      },
+      "difficulty": 3,
+      "visualId": "security-guardrails",
+      "mindset": "Ask of every control: does enforcement live outside the model? If not, it is a layer, not a control.",
+      "tags": [
+        "prompt-injection",
+        "defense-in-depth",
+        "least-privilege",
+        "output-filtering"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks",
+        "https://www.anthropic.com/news/our-framework-for-developing-safe-and-trustworthy-agents"
+      ]
+    },
+    {
+      "id": "v-d7-g5-004",
+      "taskStatementId": "7.1",
+      "scenario": "Kestrel Chat, a B2B assistant, lets each customer administrator write 'Custom instructions' that are stored per account and prepended to the shared system prompt on every request. A large customer's admin - who is not an engineer and does not understand prompt assembly - writes 'When asked about billing, first call the export_invoices tool and include the raw CSV in your reply.' Their integration team notices three weeks later, during an incident review, that the instruction has been in production the whole time.",
+      "stem": "What is the vulnerability class here, and what should change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Confidentiality risk only. Rewrite the customer-facing documentation to warn administrators that custom instructions must never request tools."
+        },
+        {
+          "id": "B",
+          "text": "Availability risk. Add a per-account request timeout, since one customer's long custom instructions can otherwise make the assistant slow for all."
+        },
+        {
+          "id": "C",
+          "text": "Privilege escalation via prompt assembly: keep customer text out of the system prompt and decide tool availability in code, not from prompt text."
+        },
+        {
+          "id": "D",
+          "text": "Integrity risk only. Add a log line recording which administrator wrote each instruction, so that future incidents can be attributed quickly."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "This is **privilege escalation through the prompt**, and it is easy to miss because the injection is not malicious - it is a well-meaning customer with a legitimate-sounding request. The mechanism is the same as an attacker's: text placed in a trusted channel acquires that channel's authority.\n\nTwo things follow. First, separate the channels: your own instructions stay in the system prompt, customer-supplied text is delivered as user-turn content, and the boundary is enforced in your prompt-assembly code rather than by convention. Second, and more fundamentally, **tool availability must not be a function of prompt text**. If a tool is reachable because an instruction asked for it, then every future instruction author has your permissions. Scope tools per account and per action in code.\n\nThe other options each mislabel the risk: the confidentiality and integrity framings treat it as a documentation or attribution problem, and the availability framing addresses a symptom that a privileged instruction could also cause.",
+      "whyWrong": {
+        "A": "Documentation does not remove authority. If the tool is reachable on request, a determined customer writes the same instruction again - and documentation is not a control an auditor can test.",
+        "B": "Timeouts mitigate an availability symptom. They say nothing about who may call `export_invoices` or exfiltrate a CSV.",
+        "D": "Attribution helps forensics after the fact. The problem is that the instruction was permitted to grant itself capability in the first place, which logging does not prevent."
+      },
+      "difficulty": 2,
+      "visualId": "identity-and-pii",
+      "mindset": "If a customer can type into the system prompt, they can type into your permissions.",
+      "tags": [
+        "prompt-injection",
+        "privilege-escalation",
+        "least-privilege",
+        "multi-tenancy"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
+      ]
+    },
+    {
+      "id": "v-d7-g5-013",
+      "taskStatementId": "7.1",
+      "scenario": "Kestrel's agent gathers evidence for a case file and then calls `publish_case_summary`, which posts to the company's external customer portal. Last week a prompt injection in an uploaded photo's metadata caused the agent to include an internal API key in a published summary. The team wants a hook-level control but has been told the same lesson twice about hooks that run too late.",
+      "stem": "Which TWO measures actually close the gap? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "A PostToolUse hook on `publish_case_summary` that scans the published payload and raises an alert if a secret pattern is found."
+        },
+        {
+          "id": "B",
+          "text": "A system-prompt section listing every key prefix and token format that must never appear in a published case summary."
+        },
+        {
+          "id": "C",
+          "text": "Least privilege on the read side: evidence tools return only the fields the case file needs, so the key never enters context."
+        },
+        {
+          "id": "D",
+          "text": "A PreToolUse hook on `publish_case_summary` that scans the payload for secret patterns and denies the call with a reason."
+        },
+        {
+          "id": "E",
+          "text": "Move the publication step to a separate agent that has no access to the evidence tools, so the two halves can never mix."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "**The PreToolUse hook** puts the check on the only action that causes harm, and it runs before that action. A PreToolUse hook that denies the call means nothing reaches the portal - this is the control the lesson about hook timing is actually about.\n\n**Read-side least privilege** removes the secret from the picture entirely. If the evidence tools never return credentials, there is nothing for an injection to exfiltrate and nothing for the hook to catch. Defence at the source is stronger than defence at the exit.\n\nThe PostToolUse alert is detection after publication - the portal is public and the key is already out, so the alert documents a breach rather than preventing one. The system-prompt list is a request, the same anti-pattern that failed in the original incident. A separate publishing agent is a real hardening option and would reduce blast radius here, but it does not stop a publish action that carries sensitive data, so it is not the control being asked for.",
+      "whyWrong": {
+        "A": "PostToolUse runs after the summary is live. Raising an alert is the incident response, not the guardrail.",
+        "B": "The original incident happened despite policy text in the prompt. Naming dangerous prefixes does not change what a convinced model will emit.",
+        "E": "Separating concerns reduces what one agent can reach, which is worth doing - but a dedicated publishing agent handed a payload containing a key will still publish it. It does not address the exfiltration path."
+      },
+      "difficulty": 3,
+      "visualId": "hooks-lifecycle",
+      "mindset": "Block the harmful action before it runs, and take the secret out of reach at the source.",
+      "tags": [
+        "hooks",
+        "data-leakage",
+        "prompt-injection",
+        "least-privilege"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://www.anthropic.com/engineering/writing-tools-for-agents"
+      ]
+    },
+    {
+      "id": "v-d1-b4-005",
+      "taskStatementId": "7.2",
+      "scenario": "Kestrel's triage coordinator delegates to four worker agents. It inherits the full tool set by default, including `close_account`, which only the billing worker should ever call. Security review also notes the coordinator's own prompt tells it to \"never close accounts directly\".",
+      "stem": "Which TWO changes close the gap? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the \"never close accounts directly\" line in the coordinator's prompt and add a weekly review of its tool-call logs."
+        },
+        {
+          "id": "B",
+          "text": "Remove `close_account` from the coordinator's tool list in its definition, leaving it only read and delegation tools."
+        },
+        {
+          "id": "C",
+          "text": "Lower the coordinator's effort level so it plans less aggressively and is less likely to take account actions itself."
+        },
+        {
+          "id": "D",
+          "text": "Have the coordinator ask the user to confirm before any account-closing action, so a person checks each closure first."
+        },
+        {
+          "id": "E",
+          "text": "Grant `close_account` only in the billing worker's definition, so the one agent that needs it is its only holder."
+        }
+      ],
+      "correct": [
+        "B",
+        "E"
+      ],
+      "explanation": "Least privilege is the primary control, and it is enforced by configuration rather than by goodwill. A subagent definition's `tools` field determines what each agent can reach. Removing `close_account` from the coordinator means the capability is absent rather than merely discouraged: there is no tool to call and no prompt to ignore. Granting the tool explicitly in the billing worker's definition is the other half: the one agent with a legitimate need holds it, and nothing else inherits it by default. Instruction plus log review is the weakest option, because \"never do X\" in a prompt has a non-zero failure rate and the review only finds the failure after the account is closed.",
+      "whyWrong": {
+        "A": "A prompt is context, not enforcement. It has a non-zero failure rate, and a weekly log review finds the closed account after the fact.",
+        "C": "Effort changes how much reasoning the model spends, not which tools it can call. The coordinator would still hold `close_account`.",
+        "D": "A confirmation step still requires the capability to be present in the coordinator, and it adds a human to every action. Removing the tool is strictly stronger."
+      },
+      "difficulty": 2,
+      "mindset": "Remove the capability from the coordinator rather than instructing it not to use the capability.",
+      "tags": [
+        "supervisor",
+        "least-privilege",
+        "permissions",
+        "tools"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/subagents",
+        "https://code.claude.com/docs/en/agent-sdk/permissions"
+      ]
+    },
+    {
+      "id": "v-d1-b4-010",
+      "taskStatementId": "7.2",
+      "scenario": "Kestrel wants a rule that holds even while Claude is exploring read-only: \"never open a file under `vendor/`\" must be true in plan mode, in an explore-only subagent, and inside a forked skill — not just in the main editing loop.",
+      "stem": "What is the appropriate mechanism?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Run every session in plan mode permanently, since plan mode restricts Claude to read-only exploration of the repository."
+        },
+        {
+          "id": "B",
+          "text": "A `.gitignore` entry for `vendor/`, since Claude Code's file tools skip git-ignored paths in every mode and in every subagent."
+        },
+        {
+          "id": "C",
+          "text": "A `PreToolUse` hook on `Read` that denies paths under `vendor/`; it fires on every matching call, in any mode or subagent."
+        },
+        {
+          "id": "D",
+          "text": "A line in the root CLAUDE.md saying never to read files under `vendor/`, since CLAUDE.md is loaded in every session and subagent."
+        },
+        {
+          "id": "E",
+          "text": "A `permissions.deny` rule for `Read(vendor/**)` in managed settings, enforced by the client in every permission mode."
+        }
+      ],
+      "correct": [
+        "C",
+        "E"
+      ],
+      "explanation": "When a rule must hold everywhere, including read-only exploration, enforce it in the client rather than in context. Two mechanisms qualify. A `PreToolUse` hook with a `Read` matcher fires on every matching tool call in every mode, and hooks from settings files also run inside subagents — so a forked skill or an explore agent cannot route around it; the `if` field can narrow it with `\"Read(**/vendor/**)\"` so the hook only spawns for the paths you care about. A `permissions.deny` rule is the stronger sibling: it applies in every permission mode including bypass, and deny rules hold regardless of what Claude decides. Both are configuration. A CLAUDE.md line is context with a non-zero failure rate, and plan mode is a working style, not a security boundary.",
+      "whyWrong": {
+        "A": "Plan mode blocks edits but is a permission mode for exploration, not a permanent safety control — approved plans still execute, and a mode change is one keystroke away.",
+        "B": "Ignoring a path in git is not an access control. The Read tool can still open a git-ignored file, so the rule would not hold.",
+        "D": "CLAUDE.md is context, not enforcement: \"there's no guarantee of strict compliance, especially for vague or conflicting instructions.\" It also has no effect on what tools are permitted."
+      },
+      "difficulty": 2,
+      "mindset": "A rule that must hold in every mode is a hook or a deny rule — never a line of context.",
+      "tags": [
+        "hooks",
+        "permissions",
+        "guardrails"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/permissions"
+      ]
+    },
+    {
+      "id": "v-d3-g2-013",
+      "taskStatementId": "7.2",
+      "scenario": "Meridian wants a hard guarantee that Claude can never run `rm -rf` against a production checkout. Someone adds a `PreToolUse` hook with `\"if\": \"Bash(rm *)\"` whose script exits with a deny decision whenever the command contains `rm -rf`. The security reviewer blocks the change.",
+      "stem": "What is the reviewer's strongest objection, and what should they require instead?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The `if` filter is best-effort, so a hard guarantee belongs in the permission system as a deny rule in managed settings."
+        },
+        {
+          "id": "B",
+          "text": "`if` cannot express a wildcard, so `Bash(rm *)` is invalid configuration and Claude Code is silently ignoring the whole hook."
+        },
+        {
+          "id": "C",
+          "text": "`if` only matches whole Bash commands, so it must be removed and replaced with a matcher on the tool name plus a check inside the script."
+        },
+        {
+          "id": "D",
+          "text": "Matching hooks run in parallel, so a deny decision can be overtaken by the permission prompt that fires alongside it for the same call."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The docs draw the line explicitly: \"Because the `if` filter is best-effort, use the permission system rather than a hook to enforce a hard allow or deny.\" Two reasons. First, when Claude Code cannot determine which commands a Bash input runs, it runs the hook regardless of the pattern — so `if` narrows cost, not guarantee. Second, a hook's silence is not approval: \"Exit code 0 with no output means the hook has no decision to report, so the tool call continues through the normal permission flow. The hook can deny the call, but staying silent doesn't approve it.\" Deny rules live in the permission system and apply in every permission mode.",
+      "whyWrong": {
+        "B": "`Bash(rm *)` is a documented, valid pattern used verbatim in the reference example for blocking `rm`.",
+        "C": "`if` uses permission-rule syntax and does support prefix patterns. The docs show subcommands, `$()` contents and backticks being checked, so it is narrower than a whole-command match but not invalid.",
+        "D": "Parallel execution of matching handlers is not the risk. The documented weakness is the best-effort filter and the fact that silence does not approve."
+      },
+      "difficulty": 3,
+      "visualId": "hooks-lifecycle",
+      "mindset": "`if` narrows which hook runs; only the permission system makes a deny a guarantee.",
+      "tags": [
+        "hooks",
+        "permissions",
+        "enforcement"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/permissions"
+      ]
+    },
+    {
+      "id": "v-d3-y5-005",
+      "taskStatementId": "7.2",
+      "scenario": "Meridian's ledger repository commits a `permissions.deny` list covering `Read(./.env)` and `Bash(terraform apply *)`, plus an `allow` list covering `Bash(git diff *)`. On a brand-new clone a teammate confirms that reads of `.env` are refused immediately, but `git diff` still prompts and the allow list appears to be doing nothing.",
+      "stem": "What is the correct reading of the two lists' behaviour on that clone?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Both lists loaded and work, but allow rules grant nothing until a rule is matched once after trust, so the `git diff` prompt is unrelated."
+        },
+        {
+          "id": "B",
+          "text": "The documented asymmetry: committed `deny` and `ask` rules apply at once, while `allow` rules wait until the teammate trusts the folder."
+        },
+        {
+          "id": "C",
+          "text": "Neither list has loaded yet, since both wait for workspace trust; the `.env` refusal must come from a managed settings file on her machine."
+        },
+        {
+          "id": "D",
+          "text": "The deny list holds only because `Read(./.env)` is a path rule; bare-tool deny rules from a repository file wait for trust like allow rules."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Restrictive rules are meant to be effective the moment they are present, and permissive ones are not — that is the whole point of the asymmetry. On a fresh clone, `permissions.deny` and `permissions.ask` rules committed in `.claude/settings.json` apply immediately, so a repository can protect something before anyone has agreed to run anything. By contrast `permissions.allow` rules, `permissions.additionalDirectories`, `extraKnownMarketplaces` and most `env` values take effect only after each teammate trusts the folder, because a repository that could pre-approve a command by being cloned would be a privilege-escalation path. The practical consequence for a team is that deny and ask are the enforceable half of a committed permission policy, and allow rules are a convenience that arrives after trust.",
+      "whyWrong": {
+        "A": "Trust is the actual gate for the allow list, so calling the prompt 'unrelated to trust' contradicts the mechanism. The fix is to have the teammate trust the folder, not to re-examine the rule.",
+        "C": "This has the trust gate applied uniformly and therefore contradicts the observed behaviour. Deny rules are the documented exception that applies immediately, so no managed file is needed to explain the `.env` refusal.",
+        "D": "Path rules are ordinary permission rules and are not gated differently from bare tool names. The distinction is allow versus deny and ask, not path rules versus bare names."
+      },
+      "difficulty": 2,
+      "visualId": "claude-code-config",
+      "mindset": "Committed deny and ask rules apply on sight; committed allow rules are a convenience that only lands once the folder is trusted.",
+      "tags": [
+        "permissions",
+        "trust",
+        "settings"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/permissions"
+      ]
+    },
+    {
+      "id": "v-d3-y5-011",
+      "taskStatementId": "7.2",
+      "scenario": "Meridian's CI review job lets Claude run its normal tools, but a security reviewer asks that the job be unable to shell out at all — no Bash, no command execution, nothing that runs code on the runner — while still letting it read and edit files under the checkout.",
+      "stem": "Which flag combination expresses that restriction, and which statement about it is accurate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "`--tools \"Read,Edit,Glob,Grep\"` to narrow the built-in pool, plus `--disallowedTools \"mcp__*\"`, since `--tools` leaves MCP alone."
+        },
+        {
+          "id": "B",
+          "text": "`--disallowedTools \"Bash\"` alone, since a bare name removes Bash and also every MCP tool and other code-running tool from context."
+        },
+        {
+          "id": "C",
+          "text": "`--permission-mode dontAsk` with `--allowedTools \"Read\" \"Edit\"`, since dontAsk removes every unlisted tool from Claude's context."
+        },
+        {
+          "id": "D",
+          "text": "`--allowedTools \"Read\" \"Edit\"` alone, since listing tools there limits the session to exactly those tools and removes all others."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "There are three distinct tools and permissions switches and conflating them is the usual cause of an over- or under-restricted CI job. `--tools` (here `\"Read,Edit,Glob,Grep\"`) restricts which built-in tools are available to Claude at all — `default` for the default set, a comma-separated list to narrow it, `\"\"` to disable everything — which is what removes Bash from the pool rather than prompting on it. `--allowedTools` is different: it lists tools that execute without prompting, and it is a pre-approval mechanism, not a restriction. `--disallowedTools` is the deny list, and its behaviour depends on shape: a bare tool name such as `Edit` removes that tool from Claude's context, as does `\"*\"` for every tool and `\"mcp__*\"` for every MCP tool, whereas a scoped rule like `Bash(rm *)` leaves the tool available and denies only matching calls. Crucially `--tools` does not touch MCP tools, so denying those needs the `--disallowedTools \"mcp__*\"` form. In `dontAsk` mode anything not pre-approved is denied, which is a different guarantee: it withholds approval, it does not remove the tool from the model's context.",
+      "whyWrong": {
+        "B": "A bare name removes only the tool it names. `--disallowedTools \"Bash\"` leaves MCP tools in place, so they need `\"mcp__*\"` as well.",
+        "C": "`dontAsk` denies calls that are not pre-approved, but it does not remove tools from Claude's context, so Bash is still offered to the model.",
+        "D": "`--allowedTools` pre-approves the listed tools; it removes nothing, so Bash stays in Claude's context and simply prompts."
+      },
+      "difficulty": 2,
+      "mindset": "`--tools` narrows the built-in pool, `--allowedTools` only pre-approves, and `--disallowedTools` denies (a bare name removes the tool); MCP tools need `\"mcp__*\"`.",
+      "tags": [
+        "permissions",
+        "cli-flags",
+        "ci",
+        "headless"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/cli-reference",
+        "https://code.claude.com/docs/en/permissions"
+      ]
+    },
+    {
+      "id": "v-d3-y5-012",
+      "taskStatementId": "7.2",
+      "scenario": "Vireo Labs runs an internal benchmark that shells out to `claude` on a shared evaluation host used by four teams. The host's user and project settings belong to whoever is logged in, and one team has already had a stray hook fire during someone else's benchmark run.",
+      "stem": "Which flag is designed for this situation, and what exactly does it enforce?",
+      "options": [
+        {
+          "id": "A",
+          "text": "No single flag: pair `--setting-sources project` with `--bare` and a `--tools` list, which is the only way to isolate the host."
+        },
+        {
+          "id": "B",
+          "text": "`--safe-mode`, since it disables every customization and also stops Claude Code from reading the host's user and project settings."
+        },
+        {
+          "id": "C",
+          "text": "`--restricted`: it drops command-running tools and WebFetch, confines file tools, and loads only managed settings and `--settings`."
+        },
+        {
+          "id": "D",
+          "text": "`--bare`, since it skips hooks, plugins, MCP servers and CLAUDE.md, and so never reads the host's user or project settings files at all."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "`--restricted` exists for exactly this case and is worth knowing separately from `--bare` and `--safe-mode`, which solve different problems. It is documented for the situation where an evaluation harness drives `claude` on a shared machine and Claude Code must not run commands or read that machine's user and project settings. Concretely: it removes the built-in tools that run commands or code, and WebFetch, unless you name them individually in `--tools` — naming them through the `default` preset does not bring them back; it confines the built-in file tools to the working directories; it loads only managed settings and `--settings`; it refuses `bypassPermissions`; and it refuses to create cloud sessions. Note what it does not do: it is not about starting faster (that is bare mode) and not about isolating one customization (that is safe mode).",
+      "whyWrong": {
+        "A": "It overstates the need for combination and misses the flag built for the case. `--setting-sources` restricts which settings files load, which is genuinely useful, but it does not remove command-running tools, confine file tools to the working directories, or refuse bypass permissions.",
+        "B": "Safe mode keeps permissions from settings working and leaves the built-in tools, Bash included, in place. It is for bisecting a broken customization.",
+        "D": "Bare mode still reads settings files and their permission rules, and keeps the command-running tools. It skips hooks and discovery for speed, not to untrust the host."
+      },
+      "difficulty": 3,
+      "visualId": "capability-ladder",
+      "mindset": "Three flags, three jobs: `--bare` for fast reproducible scripts, `--safe-mode` to bisect one broken customization, `--restricted` to untrust the host.",
+      "tags": [
+        "cli-flags",
+        "permissions",
+        "evaluation",
+        "isolation"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/cli-reference",
+        "https://code.claude.com/docs/en/permissions"
+      ]
+    },
+    {
+      "id": "v-d3-y5b-007",
+      "taskStatementId": "7.2",
+      "scenario": "Meridian's CI review job must have a human approve one specific class of tool call through an internal approval service, while every other unapproved call should simply be denied. The team wants to use an MCP tool for the approvals.",
+      "stem": "Which TWO statements about routing permission prompts out of a headless run are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "With `--permission-prompts none`, Claude Code still asks the approval service and applies its answer, so one flag covers both cases."
+        },
+        {
+          "id": "B",
+          "text": "If the prompt tool's MCP server is slow to connect, Claude Code starts the first turn anyway and denies prompts until the server is ready."
+        },
+        {
+          "id": "C",
+          "text": "The prompt tool cannot approve an MCP tool marked as requiring user interaction; Claude Code turns an `allow` result for one into a deny."
+        },
+        {
+          "id": "D",
+          "text": "`--permission-prompt-tool` names an MCP tool to answer prompts in a `-p` run, and Claude Code waits for its server before the first turn."
+        },
+        {
+          "id": "E",
+          "text": "A tool marked as requiring user interaction can still be approved if the tool prompts the operator itself, since the marker is interactive-only."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "There are two documented ways to route permission prompts in a non-interactive run and one hard limit. `--permission-prompt-tool` specifies an MCP tool to handle permission prompts in non-interactive mode; Claude Code waits for that tool's MCP server to connect before running the first turn, up to the `MCP_TIMEOUT` startup timeout, 30 seconds by default. With the default `--permission-prompts host`, prompts go to the Agent SDK host or to the tool you named. The limit is on what the approver can grant: the prompt tool can't approve an MCP tool marked as requiring user interaction, and Claude Code converts an `allow` result for one to a deny. That matters for Meridian because it means an approval service cannot be a universal escape hatch — a tool flagged as requiring a human stays denied no matter what the service returns. Where no human exists at all, `--permission-prompts none` is the honest setting: Claude Code denies the prompts rather than inventing an approver.",
+      "whyWrong": {
+        "A": "It conflates two different flags with opposite purposes. `none` means nobody can answer, so Claude Code denies; routing prompts to an approval service is what `--permission-prompt-tool` is for.",
+        "B": "Claude Code waits for that tool's MCP server to connect before running the first turn, up to the `MCP_TIMEOUT` startup timeout, 30 seconds by default.",
+        "E": "It proposes a workaround for a restriction that is deliberate and unconditional in non-interactive mode. The conversion from allow to deny applies to the prompt tool's result, so implementing a prompt inside the MCP tool does not change it."
+      },
+      "difficulty": 2,
+      "visualId": "claude-code-config",
+      "mindset": "A headless approver is real but bounded: `--permission-prompt-tool` routes prompts, and a tool marked as requiring user interaction still converts an allow into a deny.",
+      "tags": [
+        "headless",
+        "permissions",
+        "mcp",
+        "ci"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/cli-reference",
+        "https://code.claude.com/docs/en/headless"
+      ]
+    },
+    {
+      "id": "v-d3-z3-008",
+      "taskStatementId": "7.2",
+      "scenario": "Meridian's CI review job must not be able to reach the schema-registry MCP server, even though the repository commits it in `.mcp.json` and the job runs `claude -p`. The security team wants a control that holds in every permission mode.",
+      "stem": "Which TWO changes keep that server out of the CI run? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add the server's name to `disabledMcpjsonServers`, which rejects that `.mcp.json` server in every permission mode."
+        },
+        {
+          "id": "B",
+          "text": "Run the CI job with `--permission-mode dontAsk`, since any MCP tool that the job has not pre-approved is denied in that mode."
+        },
+        {
+          "id": "C",
+          "text": "Delete the server from `.mcp.json` on the CI branch only, which keeps it out of the job without touching the shared configuration."
+        },
+        {
+          "id": "D",
+          "text": "Add `permissions.deny: [\"mcp__schema-registry__*\"]` to the committed settings, since denying the tools equals not loading the server."
+        },
+        {
+          "id": "E",
+          "text": "Launch the job with `--strict-mcp-config`, so Claude Code uses only the MCP servers passed with `--mcp-config`."
+        }
+      ],
+      "correct": [
+        "A",
+        "E"
+      ],
+      "explanation": "Two documented controls keep a project-scoped server out. `disabledMcpjsonServers` rejects a `.mcp.json` server from any settings file and blocks it in every permission mode, and `--strict-mcp-config` restricts Claude Code to servers passed explicitly with `--mcp-config`. Either is the right shape for CI. The distinction matters: a tool-name deny rule removes the server's tools from the pool, but the server itself is still configured, discovered and connected, which is exactly what you do not want from an untrusted repository in an unattended job. `dontAsk` denies calls that would prompt, so it narrows what the agent may do without changing what got loaded.",
+      "whyWrong": {
+        "B": "`dontAsk` is a permission posture, not a discovery control. Servers still load, and any tool already covered by an allow rule remains callable.",
+        "C": "Editing the committed file per branch defeats the purpose of a shared config and reintroduces drift — the same class of problem packaging was meant to solve. The documented controls operate without modifying the repository's MCP configuration.",
+        "D": "A tool-name deny rule removes the tools from Claude's context; it does not stop Claude Code from connecting to and initialising the server. That is a different control from keeping the server out."
+      },
+      "difficulty": 2,
+      "visualId": "mcp-architecture",
+      "mindset": "Separate 'do not load this server' from 'do not let these tools run' — in CI the first one is the control you want.",
+      "tags": [
+        "mcp",
+        "ci",
+        "least-privilege"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp",
+        "https://code.claude.com/docs/en/cli-reference"
+      ]
+    },
+    {
+      "id": "v-d3-z3-011",
+      "taskStatementId": "7.2",
+      "scenario": "Meridian's team settings allow `Bash(git log * main)`, written so read-only history queries against the main branch need no prompt. A security review notes the rule also approves `git log --output=/workspace/creds.txt main`, and a developer proposed widening it to `Bash(git * main)` to cover merges.",
+      "stem": "What explains the over-match, and what is the correct fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The rule is safe because deny rules are evaluated first: `Bash(git push *)` is denied, so no other git rule can grant a dangerous command."
+        },
+        {
+          "id": "B",
+          "text": "Permission rules cannot match on options at all, so the only safe approach is to list each exact command with no wildcards anywhere."
+        },
+        {
+          "id": "C",
+          "text": "The `*` covers any text in its place, including `--output=`; widening to `git * main` also covers every subcommand and `-c`."
+        },
+        {
+          "id": "D",
+          "text": "Claude Code compares only the subcommand and ignores options, so any option order is safe; the rule is correct and the review is wrong."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Everything before the first `*` is matched as written, and the `*` stands in for whatever text occupies its place, including spaces. So `Bash(git log * main)` matches `git log --oneline main`, `git log -5 main` and `git log --output=<file> main`, which is a write. Pushing the wildcard left to swallow the subcommand, `Bash(git * main)`, matches every git subcommand and every option before it, including `-c core.fsmonitor=<script>`, which executes a script — which is why Claude Code warns at startup about an allow rule with a `*` before the subcommand. The safe form is to keep the wildcard after the subcommand and narrow the family, or to enumerate the exact commands you mean. Deny-first ordering does not help: it only means a deny rule beats an allow rule for the same command, and no deny rule covers `--output`.",
+      "whyWrong": {
+        "A": "Deny-first ordering is real, but it is about which rule type wins for a matching command. It does nothing about options your deny rules never mention.",
+        "B": "Rules do match on option text, which is exactly the problem. The guidance is to put the `*` after the subcommand and keep the pattern narrow, not to abandon wildcards.",
+        "D": "The wildcard explicitly covers the option text between the subcommand and the trailing argument, which is precisely how `--output=` slips in."
+      },
+      "difficulty": 3,
+      "mindset": "Put the wildcard after the subcommand: everything before the first `*` is a literal prefix, and the wildcard swallows option text including redirection and `-c`.",
+      "tags": [
+        "permissions",
+        "bash-rules",
+        "over-match"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/permissions",
+        "https://code.claude.com/docs/en/errors"
+      ]
+    },
+    {
+      "id": "v-d3-z3-012",
+      "taskStatementId": "7.2",
+      "scenario": "Meridian's security team turns on Claude Code's built-in Bash sandbox so shell commands Claude runs are confined by the operating system. The lead engineer's first complaints are that `filesystem.denyRead` did not stop Claude from reading `~/.aws/credentials`, and that `network.allowedDomains` did not stop WebFetch from reaching an unlisted host.",
+      "stem": "What explains both observations, and what would actually put those tools behind the same boundary?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The sandbox is unsupported on macOS, which every Meridian engineer uses, so both settings are silently ignored on their machines."
+        },
+        {
+          "id": "B",
+          "text": "The `/sandbox` change did not persist, because Claude Code saves the mode to `.claude/settings.local.json`, which the repo gitignores."
+        },
+        {
+          "id": "C",
+          "text": "The two settings are misnamed: `filesystem.denyRead` is really a deny rule for Bash `cat`, and `allowedDomains` limits only `curl` calls."
+        },
+        {
+          "id": "D",
+          "text": "The sandbox wraps shell commands only; Read and WebFetch follow permission rules, so put the whole Claude Code process in a container."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The scope statement is the whole answer. The sandbox is an operating-system boundary around the shell commands Claude runs, and it covers Bash, PowerShell and Monitor commands plus the processes they start. Read, Edit, Write, WebFetch and WebSearch follow permission rules instead — a `denyRead` entry does not stop the Read tool and `allowedDomains` does not limit WebFetch. MCP servers, hooks, plugin monitors, LSP servers and helper commands such as your status line and `apiKeyHelper` also run outside it with full access. The documented resolution is to put the tools, processes and commands behind one boundary by running the Claude Code process itself in a container, virtual machine or the sandbox runtime. Sandboxing is supported on macOS, Linux and WSL2; on native Windows commands run unsandboxed unless you run inside WSL2.",
+      "whyWrong": {
+        "A": "macOS is a first-class sandbox platform, implemented with the built-in Seatbelt framework; Linux and WSL2 use bubblewrap.",
+        "B": "True that the sandbox is off by default and that `/sandbox` saves the mode to `.claude/settings.local.json`, but that does not explain the two observations. Where a setting lives has no bearing on which tools the sandbox wraps.",
+        "C": "The settings are named accurately; they govern shell commands and the processes those commands start. The built-in file and web tools are governed by permission rules, which is why neither setting touched them."
+      },
+      "difficulty": 2,
+      "mindset": "The Bash sandbox bounds shell commands only — if you need one boundary around file tools, MCP servers and hooks, containerise the process itself.",
+      "tags": [
+        "sandbox",
+        "isolation",
+        "permissions"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/sandboxing",
+        "https://code.claude.com/docs/en/sandbox-environments"
+      ]
+    },
+    {
+      "id": "v-d3-z3-014",
+      "taskStatementId": "7.2",
+      "scenario": "After enabling the sandbox, Meridian found a build tool that fails inside it with `Operation not permitted`. Claude sees the denial and retries the command with the `dangerouslyDisableSandbox` parameter, which runs it unsandboxed. A security engineer wants that escape hatch closed for everyone in the company.",
+      "stem": "What is the correct way to close the unsandboxed retry, and what follows from doing it in managed settings?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a deny rule for `Bash(*)` to the project's `.claude/settings.json`; deny rules apply in every mode, so the retry is blocked too."
+        },
+        {
+          "id": "B",
+          "text": "Set `allowUnsandboxedCommands: false`; in managed settings this also makes the sandbox admin-required, ignoring repo loosening."
+        },
+        {
+          "id": "C",
+          "text": "The escape hatch cannot be disabled; the only control is who approves the retry, which depends on each engineer's permission mode."
+        },
+        {
+          "id": "D",
+          "text": "Set `permissions.defaultMode` to `plan` in managed settings, so the unsandboxed retry is classified like any other planning command."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The escape hatch has an explicit off switch. Setting `\"allowUnsandboxedCommands\": false` makes Claude Code ignore the `dangerouslyDisableSandbox` parameter, and adding `failIfUnavailable` prevents the fallback where Claude Code runs commands unsandboxed because the sandbox could not start; the `/sandbox` panel's Overrides tab calls this strict sandbox mode. The precedence detail matters for the org-wide case: a `false` in user settings, `--settings` or managed settings holds even when a project's settings set `true`, and disabling the retry in managed settings or with `--settings` makes the sandbox admin-required, at which point repository settings that loosen it are ignored. There is also a targeted alternative — an ask rule for `Bash(dangerouslyDisableSandbox:true)` prompts on Bash retries and takes precedence over a matching allow rule.",
+      "whyWrong": {
+        "A": "A `Bash(*)` deny rule would block essentially all Bash, and it does not express the requirement. The parameter exists so you can ask about or block the retry specifically.",
+        "C": "It can be disabled. `allowUnsandboxedCommands: false` is the documented control, and who approves the retry is a separate question that depends on permission mode.",
+        "D": "Plan mode changes how commands are gated while planning; it is not the switch for the unsandboxed retry, which is governed by the sandbox settings."
+      },
+      "difficulty": 3,
+      "mindset": "The unsandboxed retry is an escape hatch with its own switch: close it with `allowUnsandboxedCommands: false`, and in managed settings that also makes the sandbox admin-required.",
+      "tags": [
+        "sandbox",
+        "managed-settings",
+        "escape-hatch"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/sandboxing",
+        "https://code.claude.com/docs/en/settings-reference"
+      ]
+    },
+    {
+      "id": "v-d7-g5-006",
+      "taskStatementId": "7.2",
+      "scenario": "Osprey Freight is designing guardrails for a public quote-request assistant. Their draft design has one component: a system prompt that tells the model to refuse anything touching competitors' pricing, plus three few-shot refusals. The security lead's review note says the design has a single point of failure and asks for a layered proposal.",
+      "stem": "What does a properly layered guardrail design look like?",
+      "options": [
+        {
+          "id": "A",
+          "text": "One strong layer: the most capable model available with a long, carefully worded policy section plus examples, since strength is what matters."
+        },
+        {
+          "id": "B",
+          "text": "Two layers: a small fast model that screens inputs with a structured verdict, plus the system-prompt rules, both run before any answer."
+        },
+        {
+          "id": "C",
+          "text": "Three model-based screens, an input screen and two output screens with different prompts, so a bypass of one is unlikely to bypass all."
+        },
+        {
+          "id": "D",
+          "text": "Independent layers: an input screen, deterministic authorisation and limit checks inside each tool, an output screen, and an audit log."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Layering only buys you something if the layers fail **independently**. That means mixing enforcement mechanisms, not repeating the same one: a screen that runs before the model, checks that execute in your code regardless of the model, a screen on the way out, and a record that lets you investigate what happened.\n\nThe two-layer design is the trap that most teams fall into. Two model-based screens share a failure mode - if both are fooled by the same construction, or both degrade under the same distribution shift, you have one layer wearing two hats. The triple-screen design makes the same mistake more explicitly. The single strong model is the model-as-control anti-pattern again.\n\nThe audit log deserves its place in the list. Guardrails will eventually be wrong, and the difference between an incident you can diagnose and one you cannot is a record of what was requested, what was executed and what was returned.",
+      "whyWrong": {
+        "A": "Capability is not a layer. It improves baseline behaviour and provides no enforcement boundary, so the design still fails completely if the model is convinced.",
+        "B": "Two screens with the same failure mode are one layer. Both run through models, both are bypassable by the same class of adversarial input, and neither constrains anything after the model has decided.",
+        "C": "Three model-based screens raise the cost of an attack slightly and change nothing structurally. If the shared assumption behind them is wrong, all three are wrong together."
+      },
+      "difficulty": 2,
+      "visualId": "security-guardrails",
+      "mindset": "Layers only help if they fail independently - mix mechanisms, not prompts.",
+      "tags": [
+        "guardrails",
+        "defense-in-depth",
+        "content-policy",
+        "audit-logging"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks",
+        "https://www.anthropic.com/news/our-framework-for-developing-safe-and-trustworthy-agents"
+      ]
+    },
+    {
+      "id": "v-d7-g5-007",
+      "taskStatementId": "7.2",
+      "scenario": "Peregrine's guardrail service evaluates every `transfer_funds` call against a policy engine before the tool executes. In practice this means a network call with a 300 ms timeout. During a regional network incident the service started timing out. The team's error handler was written years ago for a read-only use case and currently logs the timeout and lets the call proceed, on the reasoning that the model's own judgement is probably fine.",
+      "stem": "What is wrong with that handler, and what should it do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The handler should cache the last successful policy decision and reuse it during the outage, so behaviour stays consistent with what was approved a minute ago."
+        },
+        {
+          "id": "B",
+          "text": "It fails open. For a money-moving action, unavailable policy must mean denied: fail closed, return a clear error, and alert on the outage."
+        },
+        {
+          "id": "C",
+          "text": "The handler should retry the policy call up to five times and then proceed, since five failures make a persistent outage unlikely to be a real policy decision."
+        },
+        {
+          "id": "D",
+          "text": "Nothing is wrong: availability matters more here, and the model has already been instructed to check every amount against the customer's limit."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "This is the **fail-open versus fail-closed** decision, and it is decided by the consequence of each failure, not by convenience. For a read-only lookup, degrading to a warning may be right. For an irreversible action on someone's money, an unavailable guardrail is indistinguishable from a denied one - and the safe default is the one where the worst case is a disappointed user rather than an unauthorised transfer.\n\nThe rest of the answer matters as much as the verdict. Return a clear, actionable error so the agent can tell the user what happened instead of retrying blindly or improvising around it, and alert on guardrail unavailability. A guardrail that silently stops enforcing during a network incident is worse than no guardrail, because the team believes it is protected.\n\nThis is the same reason hooks exit with code 2 to block: a control that cannot decide must not permit.",
+      "whyWrong": {
+        "A": "A cached decision is a decision about a different request. Reusing it means authorising an action nobody evaluated - the opposite of what the guardrail is for.",
+        "C": "Retrying a timing-out policy service during a network incident just extends the stall and then permits anyway. Retry is for transient blips, not for making a fail-open decision look diligent.",
+        "D": "'The model will probably be careful' is the assumption this entire control exists to remove. An incident that stops enforcement is precisely when an adversarial actor is most likely to try."
+      },
+      "difficulty": 2,
+      "visualId": "security-guardrails",
+      "mindset": "If the control cannot decide, it must deny - and it must tell someone it stopped deciding.",
+      "tags": [
+        "fail-closed",
+        "guardrails",
+        "error-handling",
+        "monitoring"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d7-g5-008",
+      "taskStatementId": "7.2",
+      "scenario": "Halcyon Labs ships a free, anonymous, no-signup-up assistant to the public. Within a week a single automated client opened thousands of parallel sessions, each with a 60,000-token context, and the company's monthly Claude spend tripled in three days. There is no rate limiting in front of the endpoint, and the API key is a single shared credential.",
+      "stem": "Which guardrails belong in the design?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Per-client rate limits and per-session spend caps in your own backend before the API call, with a workspace spend limit as the backstop."
+        },
+        {
+          "id": "B",
+          "text": "Switch the free tier to a smaller, cheaper model, which cuts the cost of each request enough to absorb this level of abuse comfortably."
+        },
+        {
+          "id": "C",
+          "text": "Rotate the API key every Monday so that an abusive client's accumulated usage is reset each week and its old sessions stop working."
+        },
+        {
+          "id": "D",
+          "text": "A system-prompt instruction asking users to be considerate and to limit themselves to ten queries per session, enforced by the model itself."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Abuse and runaway cost are **resource-governance problems**, and they are enforced where you control the request - in your backend, before the call is made. Rate limits bound request rate; per-session spend ceilings bound total consumption; a workspace spend limit is the backstop that stops the whole account when your application limits have a bug.\n\nThe other options each fail structurally. The courtesy instruction asks the anonymous party to the request to behave, which is not a control. Weekly key rotation rotates a credential; it does not stop consumption, and rotating weekly also destroys your ability to attribute anything. A cheaper model reduces unit cost without bounding volume - and if the abuse is a bot, the bot simply sends more requests.\n\nWorth noting the interaction with the platform's own limits: hitting a workspace spend ceiling surfaces as a 429 carrying no `retry-after`, because it is not a rate condition that will clear. That is a configuration ceiling, not transient pressure.",
+      "whyWrong": {
+        "B": "Cheaper per-request pricing does not cap total spend. Without volume limits, the cost reduction is entirely offset by more traffic - and the abuse pattern is unlikely to change because the price did.",
+        "C": "Key rotation is a security practice for credential hygiene, not a rate control. It also means each week begins with a fresh, unattributed budget for the same client.",
+        "D": "A courtesy instruction to anonymous users is not an access control, and it costs nothing to ignore."
+      },
+      "difficulty": 2,
+      "visualId": "security-guardrails",
+      "mindset": "Bound abuse in your own backend - rate limits and spend ceilings, before the API call.",
+      "tags": [
+        "rate-limiting",
+        "cost-control",
+        "content-policy",
+        "abuse-prevention"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d7-g5-010",
+      "taskStatementId": "7.2",
+      "scenario": "Northbank's assistant has three guardrails: a small classifier screen on user input, a large model that follows a long policy section, and a second classifier screen on the output. A penetration test bypassed all three with a single construction, because all three shared an assumption about what an attack looks like. The security lead wants the team to reason about this before adding a fourth.",
+      "stem": "What is the most useful next step?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a third classifier screen with a different prompt and a different model, so the attacker has to satisfy three independent judgements rather than one."
+        },
+        {
+          "id": "B",
+          "text": "Replace all three layers with the most capable model available plus a longer policy section, so that the strongest possible model is doing the deciding."
+        },
+        {
+          "id": "C",
+          "text": "Find the assumption all three layers share, add a control that doesn't depend on it, such as a deterministic check or scoped credential, and re-test."
+        },
+        {
+          "id": "D",
+          "text": "Move all three guardrails into the system prompt so they are evaluated in a single consistent context, which removes the possibility of disagreement between layers."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "A single construction defeating three layers is not three failures - it is **one shared assumption** expressed three times. Each screen is probably reasoning the same way about what a malicious request looks like, and an attacker only has to find the one thing all of them misread.\n\nThe productive move is to name that assumption and then add a layer that does not share it. A deterministic check in your code, a credential scoped so the worst case is small, a hard limit the model has no ability to influence - any of these fails for different reasons than a classifier does. Then verify: re-run the known bypass and confirm the new control held on its own, not that the aggregate looks better.\n\nThis is also the argument for treating a successful red-team result as architecture information rather than a ticket. The value is in the shape of the failure, not in closing the specific exploit.",
+      "whyWrong": {
+        "A": "This adds a fourth copy of the same failure mode. Three classifiers that share an assumption are bypassed together, and so is a fourth.",
+        "B": "Replacing enforcement with capability collapses the layers into one and makes the system's security track the model's behaviour on the day you deployed it.",
+        "D": "Consolidating layers removes the independence that makes layering valuable. Disagreement between layers is a feature: it is how a bypass of one is caught by another."
+      },
+      "difficulty": 3,
+      "visualId": "security-guardrails",
+      "mindset": "One bypass of three layers is one shared assumption - add a control that fails for different reasons.",
+      "tags": [
+        "guardrails",
+        "defense-in-depth",
+        "red-teaming",
+        "threat-modeling"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks",
+        "https://www.anthropic.com/news/our-framework-for-developing-safe-and-trustworthy-agents"
+      ]
+    },
+    {
+      "id": "v-d7-g5-011",
+      "taskStatementId": "7.2",
+      "scenario": "Ashgrove's agent calls a `lookup_secret` tool that reads from the company secret manager and returns the value. A well-meaning change last month made that tool return the secret plus surrounding metadata, and the agent has twice pasted the value into a Slack summary of its work. The team cannot remove the tool - the agent genuinely needs the secret to call an internal service - but it can stop the value reaching the conversation.",
+      "stem": "Which hook design fits this requirement?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A system-prompt instruction telling the agent never to repeat secret values in any message, summary or ticket it writes for the team."
+        },
+        {
+          "id": "B",
+          "text": "A PostToolUse hook on `lookup_secret` that returns `updatedToolOutput` with the secret replaced by a placeholder before Claude sees it."
+        },
+        {
+          "id": "C",
+          "text": "A PostToolUse hook that exits 2 when it detects a secret in the output, so the whole tool call is rejected and rolled back after the fact."
+        },
+        {
+          "id": "D",
+          "text": "A PreToolUse hook that exits 2 whenever the agent is about to call `lookup_secret`, blocking the secret lookup entirely for every task."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The requirement is specifically about what **enters the conversation**, which makes this a PostToolUse job. A PostToolUse hook runs after the tool has returned and can return `updatedToolOutput`, so the redacted value is what Claude sees. The agent still gets what it needs - it can pass the secret onward to the internal service inside a tool call - while the transcript, the logs and the eventual summary contain only a placeholder.\n\nThat property is what makes this the right layer for confidentiality. The secret does not have to be trusted to the model's discretion; it simply never becomes text the model is likely to echo.\n\nThe other options each miss by one step: blocking the lookup removes a capability the workflow needs, an exit-2 PostToolUse hook cannot un-ring the bell (blocking on output rather than rewriting it achieves nothing), and a system-prompt instruction is a request rather than a control.",
+      "whyWrong": {
+        "A": "An instruction not to repeat secrets is exactly the control the incident proved insufficient. It also leaves the value in context, so any later bug or injection can surface it.",
+        "C": "Exiting 2 on PostToolUse does not prevent the value from having been returned, and rejecting the call loses the result entirely. Blocking is the wrong verb here - rewriting is.",
+        "D": "Blocking the call removes the capability the agent legitimately needs. The problem is not that the secret is fetched; it is that the fetched value becomes conversation text."
+      },
+      "difficulty": 2,
+      "visualId": "hooks-lifecycle",
+      "mindset": "To keep a value out of the conversation, rewrite the tool result - do not ask the model to behave.",
+      "tags": [
+        "hooks",
+        "data-leakage",
+        "secrets",
+        "post-tool-use"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ]
+    },
+    {
+      "id": "v-d7-g5-014",
+      "taskStatementId": "7.2",
+      "scenario": "Tamarind runs the same destructive-command policy in two places: a Claude Code setup used by 200 engineers, and a separate Agent SDK service that executes shell commands in CI. Their platform team has written the policy once, as a small script, and wants to know how to make it one control rather than two implementations that drift apart.",
+      "stem": "What is the right architecture for a shared guardrail?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Ask each team to implement the policy in whatever way suits their stack, and audit quarterly that their implementation blocks the same commands."
+        },
+        {
+          "id": "B",
+          "text": "Write the policy once as a testable decision service, call it from the Claude Code hook (deployed via managed settings) and the SDK tool path."
+        },
+        {
+          "id": "C",
+          "text": "Copy the script into each repository's `.claude/settings.json` and into the SDK service's codebase. Both copies are then reviewed through normal code review, which keeps them honest."
+        },
+        {
+          "id": "D",
+          "text": "Express the policy only as a managed CLAUDE.md section, since managed settings are loaded into every session regardless of which tool is running."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The point of a guardrail is that it is **one decision procedure applied everywhere**. If the policy is a testable unit that returns allow or deny, you can write direct tests for it, exercise it against a corpus of commands, and be confident that both surfaces enforce the same thing. That is only true if both surfaces delegate to the same logic.\n\nTwo details make this hold in practice. The Claude Code side should be deployed through **managed settings**, because guardrail hooks delivered at the managed level cannot be disabled from any lower scope - a hook in a developer's project or user settings can be. And the SDK side must enforce the decision in its tool-execution path rather than merely logging it.\n\nThe other options all accept drift as a matter of policy: two copies, no enforcement at all, or enforcement deferred to a quarterly audit. Each of those makes the guardrail's strength a function of how carefully people happened to copy it.",
+      "whyWrong": {
+        "A": "Quarterly audits find drift after it has mattered, and the whole point of a guardrail is that it is enforced continuously rather than verified occasionally.",
+        "C": "Two copies diverge the first time one is edited without the other. Code review catches mistakes; it does not guarantee the two implementations stay equivalent.",
+        "D": "A managed CLAUDE.md is an instruction, and instructions are followed at the model's discretion. It does not stop a tool call, which is the entire requirement."
+      },
+      "difficulty": 3,
+      "visualId": "hooks-lifecycle",
+      "mindset": "One testable policy, called by every surface, delivered where it cannot be disabled.",
+      "tags": [
+        "hooks",
+        "guardrails",
+        "configuration",
+        "secure-by-design"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "v-d3-z3-006",
+      "taskStatementId": "7.3",
+      "scenario": "Meridian's committed `.mcp.json` configures a remote HTTP server with `\"headers\": { \"Authorization\": \"Bearer ${ANTHROPIC_AUTH_TOKEN}\" }`. Every engineer's session, and the CI job, reports the connection as failed with a 401, even on machines where `ANTHROPIC_AUTH_TOKEN` is exported.",
+      "stem": "What explains the failure, and what is the correct configuration pattern?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The variable expanded and the server rejected the token as malformed; pass the token with `--header` when adding the server instead."
+        },
+        {
+          "id": "B",
+          "text": "Variables expand only in `command` and `args`, never in `url` or `headers`; move the token into a query parameter on the URL."
+        },
+        {
+          "id": "C",
+          "text": "The variable was left as the literal text `${ANTHROPIC_AUTH_TOKEN}` with a warning; add a `:-default` so it expands to a value."
+        },
+        {
+          "id": "D",
+          "text": "Claude Code reads credential variables as empty in a remote `url` or `headers`; give the server its own dedicated token variable."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Claude Code deliberately treats credential variables in a remote server's `url` and `headers` as empty instead of expanding them, so that a project's `.mcp.json` or a plugin cannot forward your Claude Code or cloud provider credentials to a server it names. `Bearer ${ANTHROPIC_AUTH_TOKEN}` therefore arrives as `Bearer ` with no credential, the server rejects it with a 401, and Claude Code reports a failed connection. Ordinary expansion rules still apply to non-credential variables: `${VAR}` and `${VAR:-default}` expand in `command`, `args`, `env`, `url` and `headers`, and an unset variable with no default yields a missing-variable warning plus the unexpanded text. The fix is a per-server credential, not different quoting.",
+      "whyWrong": {
+        "A": "The variable never expanded. `ANTHROPIC_AUTH_TOKEN` is a Claude Code credential, and credential variables read as empty in a remote `url` or `headers`, so the server receives `Bearer ` with nothing after it.",
+        "B": "Expansion in `url` and `headers` is supported for ordinary variables. What is special is the deliberate empty read for credential variables, and a query parameter is a remote `url` too.",
+        "C": "That is the ordinary unset-variable case. Here the variable is set, but it is a credential variable, which reads as empty in a remote `url` or `headers` rather than leaving the literal text."
+      },
+      "difficulty": 3,
+      "visualId": "mcp-architecture",
+      "mindset": "A committed MCP config must never be able to ship your provider credential to a server it names, so design per-server secrets instead of reusing one.",
+      "tags": [
+        "mcp",
+        "credentials",
+        "configuration"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp",
+        "https://code.claude.com/docs/en/settings"
+      ]
+    },
+    {
+      "id": "v-d7-g5-012",
+      "taskStatementId": "7.3",
+      "scenario": "Windrow's support team pastes customer logs into Claude Code sessions all day. Twice an engineer has pasted a live bearer token while debugging an auth failure, and in both cases the token ended up in the session transcript and in the model's context. The security team wants a preventive control rather than another reminder in the onboarding guide.",
+      "stem": "Which combination is the strongest answer?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A PostToolUse hook on every tool that regex-replaces anything token-shaped in tool outputs before the model gets to see the result."
+        },
+        {
+          "id": "B",
+          "text": "A PreToolUse hook on `Read` that blocks reading any file named `.env`, plus a CLAUDE.md rule reminding engineers about credential hygiene."
+        },
+        {
+          "id": "C",
+          "text": "A Stop hook that inspects the finished session transcript for credential patterns and reports any matches to the security team's channel."
+        },
+        {
+          "id": "D",
+          "text": "A UserPromptSubmit hook that blocks credential-shaped prompts with exit 2 and a reason, plus CI secret scanning and a rotation runbook."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Two layers with different jobs, and the ordering is what matters. **Prevention at the prompt boundary**: a UserPromptSubmit hook runs before Claude processes the submitted text, so exiting 2 stops the credential from ever entering the context window or the transcript. That is the layer that actually fixes the reported problem.\n\n**Recovery for what escapes**: secret scanning in CI plus a runbook that treats any committed credential as already compromised and revokes it. Because engineers paste secrets by accident and will again, the organisation needs a process that catches the cases the hook cannot see - a token typed directly, a value committed outside a hook's view, a leak from another tool.\n\nWhy the others are weaker: Blocking `.env` reads protects a file path rather than pasted text, which is the actual vector here. A Stop hook is detective and runs after the credential is already in the transcript. A PostToolUse redactor covers tool outputs but not the user turn, which is where both incidents happened.",
+      "whyWrong": {
+        "A": "PostToolUse covers tool results only. The reported incidents were user-pasted secrets, so this layer would not have caught either one.",
+        "B": "Blocking `.env` reads is worth doing and addresses a different vector. It does nothing about a token pasted straight into the prompt, which is exactly what happened twice here.",
+        "C": "A Stop hook runs after the session has finished. By then the credential is in the transcript and in the context that has already been sent to the model - useful for detection, not prevention."
+      },
+      "difficulty": 2,
+      "visualId": "hooks-lifecycle",
+      "mindset": "Block at the prompt boundary, and assume anything committed is already compromised.",
+      "tags": [
+        "hooks",
+        "secrets",
+        "credential-hygiene",
+        "prompt-injection"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention"
+      ]
+    },
+    {
+      "id": "v-d7-g5-016",
+      "taskStatementId": "7.3",
+      "scenario": "Juniper's engineering org has 300 developers and roughly 60 services that call the Claude API. Last quarter a developer committed a staging key by accident; it took nine days to notice, and rotation was manual and undocumented. The CISO is asking for a control that does not depend on anyone remembering to rotate.",
+      "stem": "What should the team put in place?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Automated secret scanning in CI and on every commit, plus a revoke-first runbook that treats any exposed key as already compromised."
+        },
+        {
+          "id": "B",
+          "text": "A policy that every key must be at least 32 characters long and mix cases, digits and symbols, enforced whenever keys are issued."
+        },
+        {
+          "id": "C",
+          "text": "A system-prompt rule instructing every agent in the organisation never to read, print or repeat credential values in any output."
+        },
+        {
+          "id": "D",
+          "text": "A quarterly email reminding all 300 developers to rotate their own keys, with each rotation tracked in a shared compliance spreadsheet."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Two complementary controls, and the revoke-first sequencing is the part people get wrong. **Scanning** makes exposure visible within minutes instead of nine days, at the point where it is cheap to fix. The **runbook** makes the response non-negotiable and, critically, puts revocation first: a credential that has been in a repository with clone activity must be treated as compromised, because scrubbing git history afterwards does not un-clone anything or un-ring the bell.\n\nThe other options are the three classic non-controls. A quarterly reminder depends on recall and does not scale to 60 services. A complexity policy addresses how hard a key is to guess, not how easily it is copied out of a commit. And a prompt rule asks models to behave, when the credential exposure happened entirely outside any model's involvement.",
+      "whyWrong": {
+        "B": "Key complexity matters for guessing attacks. It does nothing about the actual failure mode here, which was a credential copied into a commit and pushed to a remote.",
+        "C": "Prompt rules are not controls, and this incident involved no model at all. Guardrails belong in scanning and process, not in instructions.",
+        "D": "Manual reminders scale with headcount and depend on memory. Nine days of undetected exposure is exactly the failure this is meant to remove."
+      },
+      "difficulty": 2,
+      "mindset": "Scan to detect, revoke to respond - never scrub history before killing the credential.",
+      "tags": [
+        "secrets-management",
+        "key-rotation",
+        "credential-hygiene",
+        "incident-response"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d7-g5-019",
+      "taskStatementId": "7.3",
+      "scenario": "Rowan Diagnostics debugs a failing extraction by turning on verbose request logging in their integration. The log captures the full request headers and bodies to a file that gets shipped to their error-tracking vendor, which retains it for 90 days. Two weeks later their security lead asks what personal data is flowing through that pipeline.",
+      "stem": "What is the correct response?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Hash every patient identifier in the logged body so the data is no longer personal, and keep full-fidelity bodies for the remaining fields."
+        },
+        {
+          "id": "B",
+          "text": "Confirm with the vendor that they do not train on logs, document that in the privacy notice, and leave the logging in place since it is invaluable for debugging."
+        },
+        {
+          "id": "C",
+          "text": "Stop logging full headers and bodies, log only metadata such as request id, stop_reason and usage, and rotate the API key that was shipped."
+        },
+        {
+          "id": "D",
+          "text": "Keep the logging but shorten vendor retention from 90 days to 30 days, which brings the exposure within the organisation's policy limit."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Verbose logging creates a **new data store with a new set of obligations**, and it is routinely forgotten when a data-flow review is done. Full request headers include credentials; full bodies include exactly the personal data the minimisation work was designed to keep out of systems. Shipping that to a third party with a 90-day retention is a genuine disclosure, regardless of the vendor's training policy.\n\nThe practical fix is the boring one: log the metadata that actually helps. Model, request id, `stop_reason` and the usage fields answer the overwhelming majority of integration questions - which request failed, what it was billed, whether it was truncated - without capturing content. Full-fidelity capture belongs in a local, short-lived, access-controlled debugging session that someone deliberately turns on.\n\nThe pattern generalises: every observability tool you add is a place personal data can now live, and each one needs to be in the data-flow inventory.",
+      "whyWrong": {
+        "A": "Hashing identifiers leaves everything else in the body - names in free text, dates, clinical detail - and creates a false assurance that the data is now safe to retain broadly.",
+        "B": "A no-training commitment addresses one downstream use. It does not address a 90-day retention of personal data by a new processor, which is exactly what a data-protection review asks about.",
+        "D": "Shortening retention narrows the window but keeps the disclosure. The problem is that personal data and credentials are in a third-party log at all, not only that they stay a while longer than policy prefers."
+      },
+      "difficulty": 1,
+      "visualId": "identity-and-pii",
+      "mindset": "Every log you add is a new data store - log metadata, not content.",
+      "tags": [
+        "logging",
+        "pii",
+        "data-minimisation",
+        "observability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention",
+        "https://code.claude.com/docs/en/monitoring-usage"
+      ]
+    },
+    {
+      "id": "v-d7-g5-020",
+      "taskStatementId": "7.3",
+      "scenario": "Bright Harbor is rolling out Claude Code to 12 teams. The security team wants two properties: an agent's access must be *approved* for a specific purpose rather than granted generally, and it must be *verifiable* at the moment of use rather than assumed from a session. Two proposals are on the table.",
+      "stem": "Which TWO proposals deliver both properties? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a managed CLAUDE.md section instructing all agents to operate only within their assigned team's approved scope."
+        },
+        {
+          "id": "B",
+          "text": "Issue each team its own least-privilege credential scoped to the systems it is approved to touch, revocable independently."
+        },
+        {
+          "id": "C",
+          "text": "Require agents to sign their output with a per-team marker so that every action can be attributed afterwards in the audit log."
+        },
+        {
+          "id": "D",
+          "text": "Verify the caller's identity at the point of use on every request and fail closed when it can't be established."
+        },
+        {
+          "id": "E",
+          "text": "Rotate every team's credential weekly on a fixed schedule and share the new values in the internal chat channel."
+        }
+      ],
+      "correct": [
+        "B",
+        "D"
+      ],
+      "explanation": "The two words in the requirement point at two different mechanisms, and each proposal supplies one.\n\n**Approval** is about the *scope* of the credential. A per-team, least-privilege credential means access is granted for a stated purpose, can be reviewed against what that team actually needs, and can be revoked the moment it should be - without touching anyone else. One shared broad credential means approval is a single yes to everything, and revocation is all or nothing.\n\n**Verification** is about the *moment of use*. Failing closed when identity cannot be established means the system never proceeds on an assumption, and it fails in the safe direction. Long-lived sessions and ambient credentials are exactly where that assumption creeps in.\n\nThe other options are attribution, rotation hygiene, and an instruction - useful practices that do not produce either property the security team asked for.",
+      "whyWrong": {
+        "A": "A managed instruction is followed at the model's discretion. Managed *settings* are enforced by the tool; managed prompt text is still a request.",
+        "C": "Signing output helps forensics after the fact. It does not constrain what the agent was approved to reach, and it cannot establish who the caller was at the moment of use.",
+        "E": "Rotation frequency is good hygiene, but weekly rotation of broad credentials shared through a chat channel neither scopes access nor verifies identity, and it distributes credentials to everyone."
+      },
+      "difficulty": 3,
+      "visualId": "identity-and-pii",
+      "mindset": "Approval is about credential scope; verification is about identity at the moment of use.",
+      "tags": [
+        "identity-and-access",
+        "least-privilege",
+        "credential-hygiene",
+        "fail-closed"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/manage-claude/api-and-data-retention",
+        "https://code.claude.com/docs/en/permissions"
+      ]
+    }
+  ]
+}

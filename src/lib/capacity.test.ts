@@ -26,7 +26,7 @@ const freshEmail = () => `cap${++emailSeq}@example.com`;
 
 describe("rate limit sizing (P1)", () => {
   it("lets a 20-person office behind one NAT sign up and log in", () => {
-    expect(SIGNUP_RULE).toMatchObject({ limit: 50, windowMs: 60 * 60 * 1000 });
+    expect(SIGNUP_RULE).toMatchObject({ limit: 60, windowMs: 60 * 60 * 1000 });
     expect(LOGIN_IP_RULE).toMatchObject({ limit: 300, windowMs: 15 * 60 * 1000 });
   });
 

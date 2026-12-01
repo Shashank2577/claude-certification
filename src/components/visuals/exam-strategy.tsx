@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type KeyboardEvent, type ReactNode } from "react";
-import { AnimatePresence, motion, useAnimate, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion, useAnimate } from "motion/react";
+import { useHydratedReducedMotion } from "@/lib/use-reduced-motion";
 import clsx from "clsx";
 import { Check, ChevronLeft, ChevronRight, Clock, Flag, RotateCcw, Scissors, X } from "lucide-react";
 
@@ -154,7 +155,7 @@ export default function ExamStrategy() {
 }
 
 function Walkthrough() {
-  const reduce = useReducedMotion();
+  const reduce = useHydratedReducedMotion();
   const [step, setStep] = useState(0);
   const [struck, setStruck] = useState<Set<number>>(new Set());
   const [note, setNote] = useState<string | null>(null);
@@ -409,7 +410,7 @@ const fmt = (m: number) => (Number.isInteger(m) ? String(m) : m.toFixed(1));
 function Pacing() {
   const [examId, setExamId] = useState<(typeof EXAMS)[number]["id"]>("f");
   const [avg, setAvg] = useState(2);
-  const reduce = useReducedMotion();
+  const reduce = useHydratedReducedMotion();
   const exam = EXAMS.find((e) => e.id === examId) ?? EXAMS[0];
   const n = exam.items;
   const per = MINUTES / n;
@@ -520,7 +521,7 @@ function CtrlButton({ label, onClick, disabled, children }: { label: string; onC
       disabled={disabled}
       aria-label={label}
       title={label}
-      className="grid size-9 place-items-center rounded-xl border border-line-strong bg-surface text-ink transition-colors hover:border-ink active:scale-95 disabled:opacity-40"
+      className="hit-44 grid size-9 place-items-center rounded-xl border border-line-strong bg-surface text-ink transition-colors hover:border-ink active:scale-95 disabled:opacity-40"
     >
       {children}
     </button>

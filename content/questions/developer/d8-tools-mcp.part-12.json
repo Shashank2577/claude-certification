@@ -1,0 +1,928 @@
+{
+  "certId": "developer",
+  "domainId": "d8-tools-mcp",
+  "questions": [
+    {
+      "id": "v-d4-g2-014",
+      "taskStatementId": "8.1",
+      "scenario": "Ironbridge's `post_to_erp` tool returns, on a bad argument, the text \"Error: invalid request\". Claude immediately calls the tool again with byte-identical arguments, twice, and the loop ends at `max_turns` with no invoice posted and a vague final message.",
+      "stem": "What is the most effective fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Raise the agent's `max_turns` limit so the model gets enough further attempts to work out the correct arguments itself."
+        },
+        {
+          "id": "B",
+          "text": "List every valid `document_type` value in the system prompt so the model never has to guess one at call time."
+        },
+        {
+          "id": "C",
+          "text": "Return `is_error: true` with content naming the bad field, the value received, and the values that field accepts."
+        },
+        {
+          "id": "D",
+          "text": "Add `strict: true` to `post_to_erp` so the model's arguments are constrained to the schema and can never be wrong."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The loop is stuck because the model has no information to act on. A tool error is the only channel through which the tool can tell Claude what went wrong, and a generic \"invalid request\" leaves the model with one strategy: repeat. The fix is to return the failure as a `tool_result` with `is_error: true` and content specific enough to act on, for example that `document_type` must be one of `invoice`, `credit_note`, `statement` and that `\"Credit memo\"` is not one of them, so the next call differs. Schema enforcement does not address this: even with strict tool use, enum casing is not guaranteed and a schema-valid value can still be wrong for this document. Listing enum values in the system prompt adds standing context for a field most requests never touch, while the error message delivers it exactly when it is needed.",
+      "whyWrong": {
+        "A": "More turns means more identical calls. The failure is information starvation, not budget starvation.",
+        "B": "This adds permanent context to fix one field's error handling. The error message is the better place to state the allowed values, for the one call that failed.",
+        "D": "Strict mode constrains argument shape, but enum casing is not guaranteed and a schema-valid value can still be wrong for the document. Either way, the loop persists because the error tells the model nothing to change."
+      },
+      "difficulty": 3,
+      "mindset": "A tool error is a channel: if the message doesn't say what to change, the only move the model has is to repeat itself.",
+      "tags": [
+        "tool-errors",
+        "is-error",
+        "agent-loop"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop"
+      ]
+    },
+    {
+      "id": "v-d4-g2-017",
+      "taskStatementId": "8.1",
+      "scenario": "Ironbridge's `post_to_erp` occasionally takes longer than its own 20-second client timeout after the ERP has already written the row. The wrapper catches the timeout and returns `{\"status\": \"request failed\"}` as an ordinary tool result. Claude reads that as a definite failure and re-posts, and Ironbridge now has duplicate invoices.",
+      "stem": "What is the most effective change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Set `is_error: true` on the timeout result so the model understands the call failed and handles its retry more carefully."
+        },
+        {
+          "id": "B",
+          "text": "Raise the wrapper's client timeout to 120 seconds so it stops giving up before the ERP has finished writing the row."
+        },
+        {
+          "id": "C",
+          "text": "Return an empty successful result on timeout instead of an error, since in most of these cases the write already succeeded."
+        },
+        {
+          "id": "D",
+          "text": "Key the write idempotently on invoice id; have the timeout result say the outcome is unknown and will be reconciled."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "This is the ambiguous-outcome case, and it has two halves that are easy to miss. A client-side timeout after the remote write means the pipeline does not know whether the row exists — the tool cannot honestly report failure, and it should not report success either. Idempotency is the structural fix: with a stable key derived from the invoice id, the ERP recognises the repeat and the duplicate cannot happen regardless of how many times the model retries. The error text matters just as much, because the model's decision to re-issue depends on what it was told: saying the outcome is unknown and will be reconciled removes the blind retry that idempotency then absorbs. Idempotency alone leaves the model burning turns; the message alone leaves duplicates possible under a different failure.",
+      "whyWrong": {
+        "A": "`is_error: true` correctly marks that *this call* failed, but it does nothing to stop the model from re-issuing, and it still asserts a certainty the wrapper does not have.",
+        "B": "A longer timeout reduces frequency and leaves the failure mode fully intact — a slow write will eventually cross any client deadline you pick.",
+        "C": "Reporting a definite success when the outcome is unknown is worse than the timeout: the pipeline now silently loses invoices whenever the ERP genuinely rejected the write."
+      },
+      "difficulty": 3,
+      "visualId": "error-recovery",
+      "mindset": "Ambiguous outcomes need idempotency plus honest error text — one prevents duplicates, the other stops the blind retry.",
+      "tags": [
+        "idempotency",
+        "tool-errors",
+        "timeout",
+        "side-effects"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-005",
+      "taskStatementId": "8.1",
+      "scenario": "Harrowgate Health's `submit_claims` tool processes five claims and returns `Submitted 5 claims.` even though two were rejected upstream and only three rows exist. The model reports success and the pipeline's counts reconcile, because the tool's contract offers no way to express partial success.",
+      "stem": "Which TWO changes address the root cause? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the summary string but append a count, such as `Submitted 3 of 5 claims`, so the shape the model already reads is unchanged."
+        },
+        {
+          "id": "B",
+          "text": "Raise the tool's retry budget and space out submissions, since two rejections out of five is a transient upstream condition."
+        },
+        {
+          "id": "C",
+          "text": "Have the pipeline re-count rows after each call and silently resubmit missing claims, so the model never needs to see failures."
+        },
+        {
+          "id": "D",
+          "text": "Mark the result `is_error: true` whenever any claim failed, so the model investigates instead of reporting success."
+        },
+        {
+          "id": "E",
+          "text": "Return a structured result per claim, naming what succeeded, what failed and why, so the model and pipeline can reconcile."
+        }
+      ],
+      "correct": [
+        "D",
+        "E"
+      ],
+      "explanation": "The bug is in the tool's contract, not in its retry settings. A tool that collapses partial success into a flat success string destroys information irreversibly: the model reads 'Submitted 5 claims', the pipeline's counts match its own log, and two missing rows propagate into reconciliation. So the first change is representational — return what succeeded, what failed and why, per claim. The second is the deliberate choice about the failure signal, and it is a real trade-off rather than an obvious improvement. An `is_error: true` result for the whole call is honest and prevents the model reporting success, at the cost of making a call where most of the work landed look entirely failed, which invites a full re-submission and duplicate work. The practical resolution is usually both: signal the partial failure in the error result *and* enumerate the per-claim outcomes inside it, so the model knows both that something went wrong and exactly what did land. The unversioned summary string is the worst option because it looks like a partial answer to a reader who already trusts it.",
+      "whyWrong": {
+        "A": "It keeps the flattening and decorates it with a count. The count does not say which claims failed or why, so neither the model nor the pipeline can act on it — and a numeric suffix on a success string is still read as success by anything matching on wording.",
+        "B": "It treats a rejection as transient and reaches for retries. Upstream rejections on two of five claims are more likely a data or authorisation condition that a retry reproduces exactly, and re-sending risks duplicate rows for the three that landed.",
+        "C": "Silent resubmission hides the rejection reasons from both the model and the operator, may resubmit claims that were rejected for a good reason, and leaves the contract still flattening partial success."
+      },
+      "difficulty": 2,
+      "visualId": "error-recovery",
+      "mindset": "A tool must be able to express partial success per item; flattening it into a success string is a data-loss bug no retry setting can fix.",
+      "tags": [
+        "tool-errors",
+        "partial-failure",
+        "is-error",
+        "tool-design"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-026",
+      "taskStatementId": "8.1",
+      "scenario": "Harrowgate Health's agent reads a member's eligibility record with `check_eligibility`, reasons for about forty seconds, and then calls `disburse` using what it read. In that window an administrator suspends the member. The agent disburses against stale data and the pipeline records a success.",
+      "stem": "Which statement about this class of defect is accurate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Cap the agent's turns to shorten the reasoning window, so the time between read and write falls below how fast state changes."
+        },
+        {
+          "id": "B",
+          "text": "Have `check_eligibility` issue a short-lived token that `disburse` requires, which binds the write to the state that was read."
+        },
+        {
+          "id": "C",
+          "text": "It is a check-then-act race: `disburse` must re-check eligibility at write time and refuse with a typed reason if it changed."
+        },
+        {
+          "id": "D",
+          "text": "Re-verify disbursements asynchronously afterwards and reverse any made against stale state, since exposure per event is bounded."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "This is a time-of-check to time-of-use defect, and no retry policy addresses it. The tool result was accurate when it was read and the model reasoned correctly from it; what changed was the world between the read and the write. The only point that can enforce the precondition is the write itself: `disburse` re-checks eligibility against current state and refuses, with a typed outcome naming the condition that changed, if it no longer holds. Narrowing the window with fewer turns, or passing a token minted at read time, reduces exposure but does not remove it, and after-the-fact reversal accepts wrong payments as normal. It is the same logic as idempotency keys: make the write safe against a world that moved.",
+      "whyWrong": {
+        "A": "A turn cap shrinks the exposure window but cannot close it; a suspension can still land between read and write, and the remaining cases stay silent. Enforcement has to sit at the write.",
+        "B": "A token proves what was true when it was issued, not what is true now. Unless `disburse` re-checks current state, a suspension inside the token's lifetime still goes through.",
+        "D": "It accepts a financial ceiling as a substitute for correctness. Asynchronous reversal means the member is paid and then clawed back, which is a different and worse outcome than not paying, and it does not stop the stale write."
+      },
+      "difficulty": 3,
+      "mindset": "Time-of-check to time-of-use: enforce the precondition at the write by re-checking current state, because nothing upstream can close that window.",
+      "tags": [
+        "tool-errors",
+        "idempotency",
+        "side-effects",
+        "partial-failure"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ]
+    },
+    {
+      "id": "v-d8-z4-001",
+      "taskStatementId": "8.1",
+      "scenario": "A booking agent built with the Claude Agent SDK defines a client tool `check_availability(property_id, check_in, check_out, guests)`. The harness validates arguments and calls the property system. The team is documenting the tool for a new engineer.",
+      "stem": "Which TWO statements about this tool's execution are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "It runs in a sandbox on Anthropic's servers, the same way the server-side web search and code execution tools run."
+        },
+        {
+          "id": "B",
+          "text": "The API executes the function automatically once it has the tool definition, with no execution code needed in the harness."
+        },
+        {
+          "id": "C",
+          "text": "Its results are merged into the system prompt of the next request, so they persist in every later turn automatically."
+        },
+        {
+          "id": "D",
+          "text": "It is a client tool: the harness receives the `tool_use` block, runs the function, and returns a `tool_result`."
+        },
+        {
+          "id": "E",
+          "text": "Its name, description and schema are sent with every request, so they count against the context budget each turn."
+        }
+      ],
+      "correct": [
+        "D",
+        "E"
+      ],
+      "explanation": "A client tool is one **your** code runs: the model emits a `tool_use` block, your harness executes the function, and you return the outcome as a `tool_result` block in the next request. And because tool definitions travel with the request, every tool's name, description and schema occupies context on **every turn** — which is the practical reason tool-set size is an architectural decision rather than a detail.",
+      "whyWrong": {
+        "A": "Describes server-side tools, which the provider executes. A client tool is the opposite case and requires your code to run.",
+        "B": "The API never runs your code. Without a harness executing the function and returning a result, the conversation simply cannot continue.",
+        "C": "Tool results go back as `tool_result` blocks in the next user message, not into the system prompt. They stay in context only because the conversation history is resent with each request."
+      },
+      "difficulty": 2,
+      "visualId": "tool-design",
+      "mindset": "Client tools run in your harness; server-side tools run by the provider. Tool definitions are a per-request context cost.",
+      "tags": [
+        "client-tools",
+        "tool-use",
+        "agent-sdk",
+        "multi-select"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
+      ]
+    },
+    {
+      "id": "v-d8-z4-008",
+      "taskStatementId": "8.1",
+      "scenario": "A tool's error result contains a 150-line Java stack trace including a JDBC connection string with a username and password. The useful part is a single sentence: \"column 'created_at' does not exist\".",
+      "stem": "Which is the BEST error-handling change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Return the actionable message with a `validation` category and a non-retryable flag, and log the stack trace server-side."
+        },
+        {
+          "id": "B",
+          "text": "Return the full stack trace unchanged, since the model may need every frame of detail to work out what to try next."
+        },
+        {
+          "id": "C",
+          "text": "Return the stack trace but redact any line containing the word password, so the model still sees the shape of the failure."
+        },
+        {
+          "id": "D",
+          "text": "Return only \"query failed\", so no implementation detail or credential from the failure ever enters the conversation."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Error results go into the model's context, so they should carry what the model needs to act and nothing it does not: the actionable message, a category, and whether retrying could help. Everything else is for the engineers who read the logs. Keyword redaction is unreliable, because the same secret can appear under another key or inside a URL, and passing the raw trace hands over a live credential plus a hundred irrelevant lines. Returning only 'query failed' errs the other way: the model cannot tell a fixable column-name mistake from an outage. The stack trace still matters, in server-side logs.",
+      "whyWrong": {
+        "B": "The model cannot act on a stack trace, and the trace contains a live credential. This is a leak with extra steps.",
+        "C": "Pattern-matching one word is not a security control. Connection strings carry credentials under many field names, and redaction logic is exactly where leaks survive.",
+        "D": "Removing all detail leaves the model unable to distinguish a fixable query problem from a permission failure, which is the problem the categories solve."
+      },
+      "difficulty": 3,
+      "visualId": "error-recovery",
+      "mindset": "Errors are model-facing: actionable message and category in, stack trace to the logs.",
+      "tags": [
+        "error-handling",
+        "secrets",
+        "structured-errors",
+        "logging"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/writing-tools-for-agents",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ]
+    },
+    {
+      "id": "v-d8-z5-011",
+      "taskStatementId": "8.1",
+      "scenario": "Wrenmoor's triage assistant has a `book_appointment` tool. One response contained two `tool_use` blocks for the same patient and the same slot. Wrenmoor ran them concurrently, the second overwrote the first, and the audit log now shows two bookings where one was intended.",
+      "stem": "What MUST the harness do, and what does that imply for the tool design?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Decide concurrency itself: the API sets no order, so serialize writes to the same entity or give the tool an idempotency key."
+        },
+        {
+          "id": "B",
+          "text": "Return both results as `is_error: true` and ask for one call at a time, since the protocol cannot represent two writes to one entity."
+        },
+        {
+          "id": "C",
+          "text": "Change nothing: two `tool_use` blocks mean the model intended two separate bookings, so the harness did exactly what was asked."
+        },
+        {
+          "id": "D",
+          "text": "Execute every call strictly in the order the blocks appear, since the model's ordering is the only safe reading of its intent."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The execution policy is explicitly yours: when a response carries several `tool_use` blocks, the API does not prescribe an order and you may run them concurrently, sequentially in the order they appear, or any combination that suits your tools. What it does require is the response shape — one `tool_result` per `tool_use`, matched by `tool_use_id`, all in the next user message with every `tool_result` before any text, and an `is_error: true` result with a brief explanation for any call you chose not to run. So concurrency is a design decision, and for `book_appointment` the right decision is not concurrency. Independent read-only operations are usually safe in parallel for lower latency; side-effecting calls with shared state or ordering requirements are better run sequentially, and here two writes contending for the same patient and slot produced a silent overwrite. The robust fix is at the tool and backend level — an idempotency key the booking system honours — with the description telling the model which regime the tool expects, since the model is the only party that can decide whether two calls are genuinely independent.",
+      "whyWrong": {
+        "B": "The protocol has no problem representing two calls — it returned two `tool_use` blocks and expects two `tool_result` blocks. Turning both into errors discards work and hides the conflict rather than resolving it.",
+        "C": "Assumes the model intended two bookings. The tool description, not the presence of two blocks, determines what the model believed it was doing, which is why descriptions have to say whether concurrent writes are safe.",
+        "D": "Order in the response is not a contract, and following it blindly would not have prevented the overwrite anyway — the two calls were for the same slot, so sequence does not resolve the conflict."
+      },
+      "difficulty": 3,
+      "mindset": "Concurrency policy is yours, and it differs by tool: parallel for independent reads, serialised or idempotent for contending writes.",
+      "tags": [
+        "tool-use",
+        "parallelism",
+        "idempotency"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use",
+        "https://www.anthropic.com/engineering/writing-tools-for-agents"
+      ]
+    },
+    {
+      "id": "v-d8-z5-013",
+      "taskStatementId": "8.1",
+      "scenario": "Wrenmoor's `search_records` tool takes three parameters: `q`, `dt` and `n`. It works correctly when called by a human, and the backend logs show the model filling them wrongly — `dt` receives a patient name, `n` receives a date range — roughly one call in four.",
+      "stem": "What does tool-writing guidance say the fix is?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Validate arguments inside the tool and return an error listing the expected format, so the model corrects itself next turn."
+        },
+        {
+          "id": "B",
+          "text": "Rename the parameters to self-describing names like `query`, `date_from` and `date_to`, each described with its format."
+        },
+        {
+          "id": "C",
+          "text": "Add `strict: true` to the schema so the model's arguments always conform, which stops names landing in the date field."
+        },
+        {
+          "id": "D",
+          "text": "Keep the names and spell out in the tool description which parameter is which, since the model reads it before the schema."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The defect is legibility, and the guidance's remedy is at the same layer. Tool-writing guidance is explicit that names and descriptions are how the model understands a tool: parameter names should be clear and unambiguous, descriptions should say what a parameter is for, and formats and constraints belong in the schema so the model fills them from the description rather than from inference. `q`, `dt` and `n` give it three abbreviations to disambiguate from context, which is why one call in four misplaces them, and why the same tool works for a human reading a form. The related point is about the parameter list as a whole — optional parameters are a documented source of unreliable tool behaviour, so the goal is a narrow, unambiguous set rather than a broad one plus a filtering flag. The other options address different failures: `strict: true` constrains the grammar over the shape, so a well-formed wrong value passes straight through; validating inside the tool turns a design problem into a retry loop and costs a turn per mistake; and putting the mapping in the prose description fixes the same problem less reliably than fixing the names, since the parameter schema is what the model fills from.",
+      "whyWrong": {
+        "A": "Converts a design defect into a cost. The model retries against an unchanged schema, so the same confusion recurs and every attempt is a billed turn.",
+        "C": "Strict mode guarantees argument shape, and a patient name in a string field is well-formed. It cannot tell the model which abbreviation means what, so wrong-but-valid values still reach the backend.",
+        "D": "Relies on prose to fix a naming problem. The description is worth writing well, but the parameter names and their descriptions are what the model fills the arguments from, so renaming is the direct fix."
+      },
+      "difficulty": 2,
+      "visualId": "tool-design",
+      "mindset": "The model fills parameters from their names and descriptions — make them unambiguous, keep the list narrow, and treat strict mode as unrelated to value correctness.",
+      "tags": [
+        "tool-design",
+        "schemas",
+        "tool-selection"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/writing-tools-for-agents",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools"
+      ]
+    },
+    {
+      "id": "v-d8-z7-003",
+      "taskStatementId": "8.1",
+      "scenario": "Ravenscourt Foods' triage agent has 68 client tools. Full tool definitions run to 31,000 tokens on every request, and the team's own tests show tool-selection accuracy falling as tools are added. They have heard that loading tools on demand exists, and want to know whether it fits here.",
+      "stem": "Which assessment of the tool set is most accurate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Tool count is purely a client-side problem with no API answer, so merge what you can and budget 31,000 tokens per request."
+        },
+        {
+          "id": "B",
+          "text": "On-demand loading makes the tool set a non-issue, because the model only ever sees the one tool it needs and cannot pick wrongly."
+        },
+        {
+          "id": "C",
+          "text": "Keep all 68 tools but move their definitions into the first user message, since content placed later is billed at a lower rate."
+        },
+        {
+          "id": "D",
+          "text": "Tool search cuts the definition cost by loading tools only when needed, but overlapping tools still need consolidating."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "There are two separate problems and each has its own remedy. The **token cost and the attention cost of 31,000 tokens of definitions** is what on-demand loading addresses — the documented tool-search mechanism keeps definitions out of the request until they are needed. The **accuracy loss from overlapping tools** is a design problem: loading five near-duplicate tools on demand still requires choosing correctly among them. Both are worth doing, and neither substitutes for the other.",
+      "whyWrong": {
+        "A": "It is a real answer with a real remedy attached, and the mechanism is documented rather than a workaround. Treating it as unavailable leaves 31,000 tokens per request on the table for a reason that is not true.",
+        "B": "This assumes the model only ever loads one tool. It loads a tool to find out what else exists, so a poorly scoped set still produces both a mis-selection and a second load.",
+        "C": "Token accounting depends on what the request contains, not on where in it the content sits — and moving definitions into the user turn also moves them away from the position where standing tool context belongs."
+      },
+      "difficulty": 3,
+      "visualId": "capability-ladder",
+      "mindset": "On-demand loading fixes the cost of a big tool set; only consolidation fixes tools that overlap.",
+      "tags": [
+        "tool-set",
+        "context",
+        "tool-search"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool",
+        "https://www.anthropic.com/engineering/writing-tools-for-agents"
+      ]
+    },
+    {
+      "id": "v-d8-z7-004",
+      "taskStatementId": "8.1",
+      "scenario": "Calderwood Trust's application must record the decision the model reached on every claim — never a guess. The team's design lets the model reply in prose and relies on the system prompt to force the format. Post-incident review found eleven claims with no recorded decision, all in a batch where the model had been given a very long case file.",
+      "stem": "What is the right design?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Have the model record each outcome by calling a `record_decision` tool with an enum `decision`, and flag any turn that skips it."
+        },
+        {
+          "id": "B",
+          "text": "Post-process each reply with a regular expression that extracts the DECISION line, and write a record whenever one is found."
+        },
+        {
+          "id": "C",
+          "text": "Move the long case file into a subagent and have the lead agent write the decision from that subagent's shorter summary."
+        },
+        {
+          "id": "D",
+          "text": "Add 'Always end your reply with a DECISION line' to the system prompt, since the model follows the prompt in every other respect."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "A tool call with a schema turns the decision into structured data the harness can check: a turn without a `record_decision` call is visibly missing a decision, rather than prose that happens to lack a line. That converts eleven claims with no decision from a silent data-quality problem into a detectable workflow gap the harness can re-prompt on. The prose instruction and the regular expression both depend on the format surviving a long context, and the subagent changes where the decision is made without making it mandatory.",
+      "whyWrong": {
+        "B": "A regular expression finds a decision when one is present and returns nothing when it is not — which is the silent failure being investigated. It also turns any sentence containing the word into a record.",
+        "C": "Smaller context may or may not improve the decision, but the design still permits a turn that produces no record, so the defect that produced the eleven claims is untouched.",
+        "D": "This is the instruction that was already in place and already failed eleven times. A long case file is exactly the condition under which a trailing format instruction is most likely to be dropped, and the failure is silent."
+      },
+      "difficulty": 2,
+      "mindset": "If the workflow cannot proceed without a value, capture it through a tool schema; a missing tool call is detectable in a way missing prose is not.",
+      "tags": [
+        "structured-output",
+        "tool-design",
+        "enforcement"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+      ]
+    },
+    {
+      "id": "v-d3-z3-007",
+      "taskStatementId": "8.2",
+      "scenario": "A Meridian engineer's machine has a personal copy of the schema-registry server in `~/.claude.json` under the name `schema-registry`. The repository also defines a server with that same name in `.mcp.json`, pointing at a different endpoint with different scopes. The engineer expected the committed definition to win.",
+      "stem": "Which statement about how Claude Code resolves the duplicate is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Both definitions are connected and their tools are merged, with the project-scoped tools sorted first so the model prefers them."
+        },
+        {
+          "id": "B",
+          "text": "Local, then project, then user scope; Claude Code connects once using the whole entry from the top source, with no field merging."
+        },
+        {
+          "id": "C",
+          "text": "The project's committed definition wins, because a shared file takes precedence over a personal one so the whole team behaves identically."
+        },
+        {
+          "id": "D",
+          "text": "Claude Code detects the conflict and refuses to start either server until the duplicate is removed with `claude mcp remove`."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Precedence for duplicate MCP servers is local, then project, then user, then plugin-provided servers, then claude.ai connectors, with a managed `managedMcpServers` entry outranking all of them. Duplicates across the three scopes are matched by name, and Claude Code connects once using the whole entry from the highest-precedence source: the entire server entry is used and fields are never merged, so a local `url` will not be combined with a project `env` block. Plugin servers and connectors are matched by endpoint instead, and two URL spellings count as the same endpoint when they differ only in scheme or host case, a default port, or a trailing slash. The practical consequence is that a personal entry can quietly shadow a committed one, which is a good reason to name personal servers distinctly.",
+      "whyWrong": {
+        "A": "Claude Code connects to the server once. There is no merging of tool lists across scopes and no preference ordering of tools.",
+        "C": "Personal configuration outranks project configuration for MCP servers. Only the highest-precedence source's entry is used, so the personal definition is what connects here.",
+        "D": "There is no refusal. Claude Code resolves the duplicate silently by precedence, which is why a name clash is worth avoiding rather than debugging."
+      },
+      "difficulty": 1,
+      "mindset": "MCP servers resolve by precedence, not by merge, so a personal entry with the same name as a committed one silently wins.",
+      "tags": [
+        "mcp",
+        "scope",
+        "precedence"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "v-d4-z3-003",
+      "taskStatementId": "8.2",
+      "scenario": "Brantley's agent calls an internal MCP server for policy lookups. Over a week the on-call log shows three distinct shapes: (a) `tools/call` returns a result with `isError: true` and the text 'no policy found for code PA-4471'; (b) the client's connection to the stdio subprocess dies and the tool call never returns; (c) the server responds with a JSON-RPC error object instead of a result.",
+      "stem": "How should the pipeline classify these three, and what differs between them?",
+      "options": [
+        {
+          "id": "A",
+          "text": "(a) and (c) are both tool errors, since a JSON-RPC error object is the standard way to report a failed tool call; (b) is transport."
+        },
+        {
+          "id": "B",
+          "text": "(b) and (c) are equivalent, since the client cannot tell a broken server from a broken tool; only (a) reaches the model."
+        },
+        {
+          "id": "C",
+          "text": "All three are tool errors from a call the model should not have made; return each to it as an `isError` result to reason about."
+        },
+        {
+          "id": "D",
+          "text": "(a) is a tool result the model should see; (b) is a transport failure to fix by reconnecting; (c) is a protocol-level error."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Three different layers, three different remedies. (a) is the designed path for a tool that ran and failed: the call completed, the result carries `isError: true`, and the content is what the model reads — a legitimate 'this policy does not exist' is exactly the kind of thing the model should be able to reason about. (b) is a transport failure. In the stdio transport the client launches the server as a subprocess and exchanges newline-delimited JSON-RPC on stdin and stdout; if that process dies, the call never completed, there is no result to return to the model, and the only correct action is to reconnect and retry the call at the client level. (c) is a protocol-level failure — the server answered with an error object rather than a result, which is a server bug or a version mismatch rather than a tool outcome. The debugging consequence is that your telemetry must separate these, because only one of them is something the model can fix by changing its next move.",
+      "whyWrong": {
+        "A": "A JSON-RPC error object is not the documented channel for a failed tool call. Tool failures are reported as a result with `isError: true`; a JSON-RPC error is a protocol-level fault.",
+        "B": "The client can distinguish them cleanly: a completed call with `isError` versus a dead subprocess versus an error object instead of a result. Collapsing (b) and (c) is exactly what makes these incidents hard to diagnose.",
+        "C": "The model did nothing wrong in any of the three cases. (b) and (c) never produced a tool result at all, so there is nothing for the model to read or react to."
+      },
+      "difficulty": 2,
+      "visualId": "error-recovery",
+      "mindset": "Sort every MCP failure into transport, protocol or tool-result before you log or retry it — only the tool-result layer is something the model can act on.",
+      "tags": [
+        "mcp",
+        "error-taxonomy",
+        "observability"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports",
+        "https://modelcontextprotocol.io/specification/2025-11-25/server/tools"
+      ]
+    },
+    {
+      "id": "v-d8-z4-014",
+      "taskStatementId": "8.2",
+      "scenario": "A team publishes its MCP server to an internal registry. They plan to version the tool names and schemas as the upstream API changes, and want clients to fail loudly rather than silently when something no longer exists.",
+      "stem": "Which TWO practices are MOST important for this server's lifecycle? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep tool names and schemas stable across versions, and add new tools rather than repurposing existing ones."
+        },
+        {
+          "id": "B",
+          "text": "Rename tools on every release to include the current API version, so names always match the upstream service exactly."
+        },
+        {
+          "id": "C",
+          "text": "Serve the tool list over the older SSE transport rather than Streamable HTTP, so clients poll it regularly for changes."
+        },
+        {
+          "id": "D",
+          "text": "Publish the server's source code publicly so users can self-host it instead of relying on the platform team's hosted instance."
+        },
+        {
+          "id": "E",
+          "text": "Return a distinct error for an unknown or removed tool, so callers can tell a missing capability from a transient fault."
+        }
+      ],
+      "correct": [
+        "A",
+        "E"
+      ],
+      "explanation": "A published server is a **contract**, and the cost of breaking it lands on every client at once. So names and schemas stay stable where possible and new capability arrives as new tools rather than a repurposed existing one. And when something genuinely disappears, say so distinguishably: an unknown-tool failure and a transient failure call for opposite responses from the caller, and collapsing them is how integrations degrade silently.",
+      "whyWrong": {
+        "B": "Renaming tools on every release breaks every client that used them. Version information belongs in metadata or the server's identity, not in churning the public tool names.",
+        "C": "Streamable HTTP is the recommended transport for remote servers and already supports notifying clients of tool-list changes. SSE is the deprecated option.",
+        "D": "Open-sourcing the server is a distribution and governance decision, unrelated to versioning or how clients learn a tool is gone."
+      },
+      "difficulty": 3,
+      "visualId": "mcp-architecture",
+      "mindset": "A published tool name is a contract: keep it stable, add rather than repurpose, and error distinguishably when it's gone.",
+      "tags": [
+        "mcp",
+        "versioning",
+        "error-handling",
+        "server-lifecycle"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/server/tools",
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "v-d8-z5-003",
+      "taskStatementId": "8.2",
+      "scenario": "Wrenmoor's internal MCP server is reached by three Claude applications and by Claude Code in engineers' terminals. Six servers are configured, together exposing 140 tools. The team wants the six rarely-used servers to stop consuming context on every session without losing any capability, and `claude plugin measure`-style measurement is not available to them because these are not plugins.",
+      "stem": "Which mechanism gives Wrenmoor that, and what is the trade-off?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Disable the six servers in `/mcp` and re-enable them by hand per session when needed, which removes their cost with no added step."
+        },
+        {
+          "id": "B",
+          "text": "Consolidate the six servers into one server exposing all 140 tools, since one server's tools load as a single unit at lower cost."
+        },
+        {
+          "id": "C",
+          "text": "Move the six servers into a plugin enabled only for sessions that need them, which removes their cost from all others at no trade-off."
+        },
+        {
+          "id": "D",
+          "text": "Rely on default tool search to defer their tools, accepting a search step; reserve `alwaysLoad` for servers needed every turn."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Deferral is the mechanism that exists for exactly this shape of problem, and it comes with costs worth naming. With tool search — the default — servers have their tool lists deferred and Claude locates what it needs with a `ToolSearch` call, which is what removes the standing context cost across 140 tools. The trade-offs are real: the search adds a step, and there is a specific failure shape where a resumed session calls a tool from a server still on its first connection attempt, so the call is held for up to ten seconds and then fails with `No such tool available`; configurations without tool search instead use a `WaitForMcpServers` tool for the wait. `alwaysLoad: true` is the documented exemption for a server needed every turn, and it has its own price — every tool from that server loads at session start and startup waits for it. Consolidation is not a free alternative: one server exposing 140 tools still means 140 schemas, so the cost is unchanged and only the `alwaysLoad` boundary moves.",
+      "whyWrong": {
+        "A": "Turning a server off removes its tools but also removes its capability, which is exactly what Wrenmoor said it does not want. Per-session re-enabling is manual and does not scale to sessions they do not see.",
+        "B": "Does not reduce per-session cost. One server exposing 140 tools presents 140 schemas; consolidation changes the `alwaysLoad` grouping, not the number of schemas in the window.",
+        "C": "Genuinely reduces cost in other sessions, but it is not free and it is not what the question is about: it requires a distribution and update channel, and it still costs context in the sessions that do enable it. Tool search achieves the reduction without moving anything."
+      },
+      "difficulty": 3,
+      "visualId": "mcp-architecture",
+      "mindset": "Deferral through tool search is how many servers stay cheap — and it buys that with a search step plus a ten-second hold risk on servers that are still connecting.",
+      "tags": [
+        "mcp",
+        "tool-search",
+        "token-lifecycle"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp",
+        "https://modelcontextprotocol.io/docs/learn/architecture"
+      ]
+    },
+    {
+      "id": "v-d8-z5-005",
+      "taskStatementId": "8.2",
+      "scenario": "Wrenmoor's compliance agent calls three tools that take 40, 90 and 200 seconds respectively, against systems with no partial results. Users watch a spinner and assume the system is down. The server team wants the progress visible without changing the tool contracts the model already uses.",
+      "stem": "Which mechanism fits, and what does the protocol require of it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A `listChanged` notification on the tools capability, telling the client the tool set changed as the long call progressed."
+        },
+        {
+          "id": "B",
+          "text": "Roots: the server declares the paths it is still working in, and the client polls those paths to derive how far it has got."
+        },
+        {
+          "id": "C",
+          "text": "Progress notifications: the request's `_meta` carries a `progressToken`, and the receiver may send progress notifications."
+        },
+        {
+          "id": "D",
+          "text": "Elicitation: the server pauses the tool call and asks the client to collect progress values from the user and return them."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Progress is a first-class part of the protocol rather than something improvised per tool, which is what lets it work without changing the tool contracts. The sender opts in by putting a `progressToken` in the request's `_meta`; the receiver may then emit `notifications/progress` with the same token, a `progress` value, an optional `total` and an optional human-readable `message`. The behavioural rules matter for a client implementation: `progress` must increase with each notification even when the total is unknown, the value may be a float, the token must be unique across active requests, and notifications must only reference tokens from active, in-progress operations. And because receivers may choose not to send progress at all, and may send at whatever frequency they like, a client must treat progress as optional — it is a usability affordance, never a correctness dependency. The distractors are each a different protocol feature with a different purpose.",
+      "whyWrong": {
+        "A": "`notifications/tools/list_changed` signals that the set of available tools has changed. A long-running call that is progressing has not changed the tool list, so no notification is warranted.",
+        "B": "Roots are the client's declaration of which directories the server may work with, and Claude Code sends a list-changed notification when that set changes — nothing to do with reporting the progress of a call.",
+        "D": "Elicitation is for collecting input from the user mid-interaction — a decision or a piece of data the server needs. It is not a status channel, and asking the user to relay progress would invert the roles."
+      },
+      "difficulty": 1,
+      "visualId": "mcp-architecture",
+      "mindset": "Progress is opt-in via a `progressToken` in `_meta`, must increase monotonically, and is never something a client can depend on receiving.",
+      "tags": [
+        "mcp",
+        "progress",
+        "protocol"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/utilities/progress",
+        "https://modelcontextprotocol.io/specification/2025-06-18/server/tools"
+      ]
+    },
+    {
+      "id": "v-d8-z5-008",
+      "taskStatementId": "8.2",
+      "scenario": "Wrenmoor stands up a remote MCP server over Streamable HTTP so several Claude applications and Claude Code can reach the same governed clinical integration. It will be reached from developer laptops as well as from the corporate network, and the security team has asked what must be validated before the server serves anything.",
+      "stem": "Which TWO requirements are documented for this transport? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Servers must validate the `Origin` header on incoming connections, to prevent DNS-rebinding attacks from browser pages."
+        },
+        {
+          "id": "B",
+          "text": "The server must expose a single MCP endpoint path that supports both POST and GET requests, such as `/mcp`."
+        },
+        {
+          "id": "C",
+          "text": "Servers should bind to all network interfaces so that laptops and remote clients can reach them without needing a proxy."
+        },
+        {
+          "id": "D",
+          "text": "Each client must hold one long-lived socket to the server, and the server must reject any second connection from it."
+        },
+        {
+          "id": "E",
+          "text": "The server must publish every tool schema at `/.well-known/oauth-protected-resource` so clients can vet tools before connecting."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "Two are documented requirements of the Streamable HTTP transport. The transport is defined around a single MCP endpoint path that supports both POST and GET (for example `https://example.com/mcp`): each client JSON-RPC message is a new POST, and GET can open an SSE stream for server-initiated messages. Its security warning requires servers to validate the `Origin` header on all incoming connections to prevent DNS rebinding, and adds that, when running locally, servers should bind only to localhost rather than to all interfaces and should authenticate all connections, because otherwise remote websites could reach local MCP servers through DNS rebinding. Binding to every interface is therefore the opposite of the guidance, there is no single-socket rule, and the protected resource metadata document belongs to the authorization spec and does not list tool schemas.",
+      "whyWrong": {
+        "C": "The spec says the opposite: when running locally, a server should bind only to localhost, not to all interfaces, and should authenticate every connection, because DNS rebinding lets remote websites reach local servers.",
+        "D": "Streamable HTTP is request-based: each client JSON-RPC message is a new HTTP POST, optionally answered with an SSE stream. There is no single mandatory socket and no rule to reject further connections.",
+        "E": "Invented. The OAuth protected resource metadata document is part of the authorization specification, used to advertise authorization server locations; it is not a tool-schema manifest."
+      },
+      "difficulty": 3,
+      "visualId": "mcp-architecture",
+      "mindset": "Streamable HTTP is one endpoint serving POST and GET that must validate `Origin`; bind locally and authenticate, because DNS rebinding can reach a localhost server.",
+      "tags": [
+        "mcp",
+        "transport",
+        "security"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports",
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices"
+      ]
+    },
+    {
+      "id": "v-d8-z5-009",
+      "taskStatementId": "8.2",
+      "scenario": "Wrenmoer's remote MCP server returns 401 to Claude Code's first unauthenticated request. The team expected the client to already hold a token, because an engineer had run the OAuth flow manually in a browser weeks earlier.",
+      "stem": "Which TWO statements about the documented authorization flow are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Dynamic client registration is mandatory, so a server whose authorization server omits it is non-conformant with the spec."
+        },
+        {
+          "id": "B",
+          "text": "Authorization applies to HTTP transports; a stdio server should not use it and instead takes credentials from its environment."
+        },
+        {
+          "id": "C",
+          "text": "Clients cache the token from any earlier flow indefinitely, so an engineer's browser sign-in weeks ago authenticates every client."
+        },
+        {
+          "id": "D",
+          "text": "A 401 must carry `WWW-Authenticate` pointing to protected resource metadata, which names the authorization servers."
+        },
+        {
+          "id": "E",
+          "text": "The server should accept the client's Anthropic API key as its bearer token, since the client already holds that credential."
+        }
+      ],
+      "correct": [
+        "B",
+        "D"
+      ],
+      "explanation": "Two are accurate, and together they describe the whole documented shape. The discovery chain begins at the 401: a protected MCP server acts as an OAuth 2.1 resource server, must implement OAuth 2.0 Protected Resource Metadata — whose document must include the `authorization_servers` field with at least one authorization server — and must use the `WWW-Authenticate` header on a 401 to point at the resource metadata URL. Clients must parse that header and respond, must fetch protected resource metadata for discovery, and must obtain authorization server metadata per OAuth 2.0 Authorization Server Metadata before the OAuth 2.1 flow runs. Reach is deliberately bounded: authorization is optional for MCP implementations, HTTP-based transports should conform, stdio transports should not follow the spec and should get credentials from the environment instead, and alternative transports must follow established best practices for their protocol. That last point is what should end Wrenmoor's expectation — the engineer's browser flow was never a client token cache.",
+      "whyWrong": {
+        "A": "Overstates an obligation. Dynamic client registration is something authorization servers and clients should support, not a MUST that makes a server omitting it non-conformant — unlike protected resource metadata and the `WWW-Authenticate` header, which are MUSTs.",
+        "C": "Invents indefinite client caching and conflates a browser flow with a client credential. The flow is initiated by the client's 401, and Wrenmoor's local stdio servers should be reading credentials from the environment rather than participating in OAuth at all.",
+        "E": "Token passthrough is forbidden: an MCP server must accept only tokens issued for it as the audience, never a credential issued for another service such as the model provider."
+      },
+      "difficulty": 2,
+      "mindset": "MCP authorization starts at the 401: parse `WWW-Authenticate`, read protected resource metadata, read authorization server metadata — and stdio servers should skip OAuth entirely and use environment credentials.",
+      "tags": [
+        "mcp",
+        "oauth",
+        "authorization"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization",
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"
+      ]
+    },
+    {
+      "id": "v-d8-z5-014",
+      "taskStatementId": "8.2",
+      "scenario": "Wrenmoor's MCP server exposes a set of reusable prompt templates — 'draft discharge summary', 'summarise visit note', 'format referral letter'. The team expects these to appear alongside the built-in slash commands in every Claude Code session.",
+      "stem": "Which statement about MCP prompts in Claude Code is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "MCP prompts appear as commands only for servers defined in managed settings, since a prompt can inject instructions into a session."
+        },
+        {
+          "id": "B",
+          "text": "MCP prompts are reachable only through the API and never surface as commands, so each template must be duplicated as a skill."
+        },
+        {
+          "id": "C",
+          "text": "They appear as commands, listed as `/servername:promptname`, unless the server is named `anthropic-skills`, which is reserved."
+        },
+        {
+          "id": "D",
+          "text": "MCP prompts appear as commands only in sessions launched with `--strict-mcp-config`, as part of the explicitly passed configuration."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Prompts are the third MCP primitive and they surface as commands, which is the behaviour Wrenmoor is expecting. One documented exception matters more than it looks: prompts from a server named `anthropic-skills` do not appear, because Claude Code reserves that name. The practical consequence is that a naming collision removes the templates silently rather than raising an error — so a server that must not be called that should be checked for in deployment rather than discovered by users. What the templates are not is a substitute for skills or tools. A prompt is a reusable prompt template that the user invokes; it does not add tools, it does not appear on its own in the model's context, and it cannot be discovered and applied automatically the way a skill's description can. So the choice between exposing them as MCP prompts and writing them as skills is a choice about who invokes them — a user choosing a template from a list versus Claude recognising a task and loading the procedure.",
+      "whyWrong": {
+        "A": "There is no managed-settings restriction. Prompts from any connected server are discovered dynamically and listed as commands.",
+        "B": "Contradicts the documented behaviour. MCP servers can expose prompts that become available as commands in Claude Code, with no client configuration required.",
+        "D": "Invents a flag dependency. Prompts from a connected server surface as commands in ordinary sessions — `--strict-mcp-config` governs which servers are loaded, not whether their prompts appear."
+      },
+      "difficulty": 2,
+      "visualId": "mcp-architecture",
+      "mindset": "MCP prompts surface as slash commands with no client setup — and the reserved `anthropic-skills` server name makes them vanish silently.",
+      "tags": [
+        "mcp",
+        "prompts",
+        "commands"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "v-d8-z7-007",
+      "taskStatementId": "8.2",
+      "scenario": "Two architects are choosing a transport for an MCP server. One proposes the older HTTP-with-SSE transport because they found a tutorial using it. The other proposes Streamable HTTP. Both assume a single endpoint and note that the server must handle concurrent requests from several applications.",
+      "stem": "Which statement about the choice of transport is accurate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Use stdio instead, because Claude Code launches MCP servers as local subprocesses and every Claude app can be made to do so."
+        },
+        {
+          "id": "B",
+          "text": "Use Streamable HTTP, which superseded HTTP+SSE and serves concurrent clients and server messages on one endpoint."
+        },
+        {
+          "id": "C",
+          "text": "Both remain valid and interchangeable: the protocol supports each indefinitely and their behaviour is identical for clients."
+        },
+        {
+          "id": "D",
+          "text": "Streamable HTTP cannot serve concurrent clients, so a service shared by several apps must stay on stdio behind a wrapper."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The transport question has a documented answer: **Streamable HTTP is the current transport for remote servers**, and the earlier HTTP+SSE design has been superseded in the specification. Behaviour is not identical between them — the older transport's separate channel model is precisely what the newer one consolidates — so 'pick either' is wrong. stdio is a different deployment shape, not an older HTTP option, and it suits a server the host launches locally.",
+      "whyWrong": {
+        "A": "stdio describes a local subprocess relationship, not a shared service. Making three separate applications each launch their own copy would fragment state and multiply the process count rather than centralise the integration.",
+        "C": "The two are not interchangeable in behaviour, and the earlier one is superseded in the specification. Choosing a deprecated transport for new work means maintaining something the ecosystem is moving off.",
+        "D": "Concurrent clients are the point of a remote server, and the transport supports them. Reintroducing local subprocesses to avoid a server is a step backwards from the deployment the team described."
+      },
+      "difficulty": 1,
+      "visualId": "mcp-architecture",
+      "mindset": "stdio is a local subprocess relationship; Streamable HTTP is the current remote transport — they are not two versions of one thing.",
+      "tags": [
+        "mcp",
+        "transports",
+        "deployment"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports",
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "v-d8-z7-013",
+      "taskStatementId": "8.2",
+      "scenario": "Iverleigh Biotech's MCP server exposes 14 tools. Over the last two months three tools have been added and one removed, and clients that connected a day ago sometimes present the model with tool definitions the server no longer serves.",
+      "stem": "Which mechanism addresses this correctly?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Have clients reconnect at the start of every session and fetch the list fresh, so that no notification is ever needed."
+        },
+        {
+          "id": "B",
+          "text": "Add a `deprecated_tools` field to the server description listing names no longer served, and update it with each change."
+        },
+        {
+          "id": "C",
+          "text": "Declare `listChanged` and send `notifications/tools/list_changed` when tools change, so clients re-fetch the list."
+        },
+        {
+          "id": "D",
+          "text": "Version the server URL so clients connect to a new endpoint after each change and discover the current list at connect time."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The protocol has a notification for this case. A server that declares the `listChanged` capability for tools sends `notifications/tools/list_changed` when its tool list changes, telling a connected client that its cached view is out of date so it can call `tools/list` again. That is how a long-lived connection stays consistent with a server whose capabilities change, without either side inventing a convention outside the protocol.",
+      "whyWrong": {
+        "A": "Reconnecting every session helps only sessions that happen to start after the change; a connection open across a change still serves stale definitions. The notification is what covers that case.",
+        "B": "A field in the description is prose in a place the client does not act on. Nothing in the protocol reads it, so the client's cached tool list stays stale exactly as before.",
+        "D": "Changing the URL for every tool edit means clients, configuration, documentation and any pinned references all have to move with it. It turns a routine capability change into a deployment event."
+      },
+      "difficulty": 2,
+      "tags": [
+        "mcp",
+        "capability-discovery",
+        "protocol"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/server/tools",
+        "https://modelcontextprotocol.io/docs/learn/architecture"
+      ],
+      "mindset": "The protocol has a notification for a changed tool list; inventing a versioning convention duplicates what is already specified."
+    }
+  ]
+}

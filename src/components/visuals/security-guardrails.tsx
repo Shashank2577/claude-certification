@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { useHydratedReducedMotion } from "@/lib/use-reduced-motion";
 import clsx from "clsx";
 import { Box, Brain, Eye, EyeOff, Globe, ListChecks, Play, RotateCcw, ShieldCheck, ShieldX, Skull, StepForward, UserCheck, Webhook, Wrench } from "lucide-react";
 
@@ -134,7 +135,7 @@ function judge(id: LayerId, on: boolean, s: Scenario, mode: Mode, fooled: boolea
 const INITIAL: Record<LayerId, boolean> = { boundary: true, tools: false, hook: false, rules: false, mode: true, sandbox: false };
 
 export default function SecurityGuardrails() {
-  const reduce = useReducedMotion();
+  const reduce = useHydratedReducedMotion();
   const [scn, setScn] = useState<ScnId>("exfil");
   const [on, setOn] = useState<Record<LayerId, boolean>>(INITIAL);
   const [mode, setMode] = useState<Mode>("bypassPermissions");
@@ -393,7 +394,7 @@ export default function SecurityGuardrails() {
             type="button"
             onClick={run}
             aria-label="Run the attack through every layer"
-            className="flex h-9 items-center gap-1.5 rounded-xl bg-ink px-3 text-sm font-semibold text-bg transition-transform active:scale-95"
+            className="hit-44 flex h-9 items-center gap-1.5 rounded-xl bg-ink px-3 text-sm font-semibold text-bg transition-transform active:scale-95"
           >
             <Play size={14} /> Run attack
           </button>
@@ -433,7 +434,7 @@ function CtrlButton({ label, onClick, disabled, children }: { label: string; onC
       disabled={disabled}
       aria-label={label}
       title={label}
-      className="grid size-9 place-items-center rounded-xl border border-line-strong bg-surface text-ink transition-colors hover:border-ink active:scale-95 disabled:opacity-40"
+      className="hit-44 grid size-9 place-items-center rounded-xl border border-line-strong bg-surface text-ink transition-colors hover:border-ink active:scale-95 disabled:opacity-40"
     >
       {children}
     </button>

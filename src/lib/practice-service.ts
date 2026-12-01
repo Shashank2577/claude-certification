@@ -60,6 +60,6 @@ export async function submitAnswer(userId: number, input: AnswerInput): Promise<
     minutes: ms / 60_000,
     meta: { correct: correct ? 1 : 0, mode: input.mode },
   });
-  return { correct, correctIds: q.correct, explanation: q.explanation, whyWrong: q.whyWrong, mindset: q.mindset, reward };
+  return { correct, correctIds: q.correct, explanation: q.explanation, whyWrong: q.whyWrong, mindset: q.mindset, visualId: q.visualId, reward };
 }
 

@@ -14,13 +14,13 @@ export interface RateLimitRule {
 export const LOGIN_RULE: RateLimitRule = { scope: "login", limit: 8, windowMs: 15 * 60 * 1000 };
 /** Keyed on the normalized email alone, so rotating the client IP can't bypass it. */
 export const LOGIN_EMAIL_RULE: RateLimitRule = { scope: "login-email", limit: 20, windowMs: 60 * 60 * 1000 };
-// Per-IP limits are sized for a classroom or office behind one NAT address (~20 people onboarding at once);
+// Per-IP limits are sized for a classroom or office behind one NAT address (~20-50 people onboarding at once);
 // the per-account rules above do the brute-force protection.
 export const LOGIN_IP_RULE: RateLimitRule = { scope: "login-ip", limit: 300, windowMs: 15 * 60 * 1000 };
 /** Counted only for well-formed sign-ups of new emails (see registerUser), so typos don't spend it. */
 /** Sign-ups that hit an existing email, counted separately so the sign-up form can't enumerate accounts. */
 export const SIGNUP_EXISTS_RULE: RateLimitRule = { scope: "signup-exists", limit: 30, windowMs: 60 * 60 * 1000 };
-export const SIGNUP_RULE: RateLimitRule = { scope: "signup", limit: 50, windowMs: 60 * 60 * 1000 };
+export const SIGNUP_RULE: RateLimitRule = { scope: "signup", limit: 60, windowMs: 60 * 60 * 1000 };
 
 // Keys contain IPs and emails; store only a hash.
 function hashKey(rule: RateLimitRule, id: string): string {
