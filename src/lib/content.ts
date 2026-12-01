@@ -7,6 +7,7 @@ import type {
   FlashcardRef,
   Flashcard,
   Insights,
+  InsightsFile,
   Lesson,
   LessonRef,
   Question,
@@ -14,6 +15,7 @@ import type {
   Resource,
   StudyPlan,
 } from "./content-types";
+import { filterInsights } from "./content-types";
 
 const CONTENT_ROOT = path.join(process.cwd(), "content");
 const SAMPLE_ROOT = path.join(CONTENT_ROOT, "_sample");
@@ -138,8 +140,43 @@ export function getAllQuestions(): QuestionRef[] {
   return getCerts().flatMap((c) => getCertQuestions(c.id));
 }
 
-export function getQuestionMap(): Map<string, QuestionRef> {
-  return new Map(getAllQuestions().map((q) => [q.id, q]));
+/** How often getQuestionMap re-checks file mtimes. Edits show up within this window. */
+export const QUESTION_MAP_RECHECK_MS = 2_000;
+
+let questionMapMemo: { root: string; signature: string; checkedAt: number; map: Map<string, QuestionRef> } | null = null;
+
+/** Content version: every question file's path and mtime, plus certs.json (which decides the domains). */
+function questionSignature(): string {
+  const parts: string[] = [];
+  const stamp = (rel: string) => {
+    try {
+      parts.push(`${rel}@${fs.statSync(path.join(root(), rel)).mtimeMs}`);
+    } catch {
+      parts.push(`${rel}@missing`);
+    }
+  };
+  stamp("certs.json");
+  for (const c of getCerts()) for (const d of c.domains) for (const rel of questionFiles(c.id, d.id)) stamp(rel);
+  return parts.join("|");
+}
+
+/**
+ * All questions by id. Called on every answer, so it is memoized per content version: file mtimes are
+ * re-checked at most every QUESTION_MAP_RECHECK_MS and the map is rebuilt only when something changed.
+ * Callers must not mutate the returned map.
+ */
+export function getQuestionMap(now = Date.now()): ReadonlyMap<string, QuestionRef> {
+  const r = root();
+  const memo = questionMapMemo;
+  if (memo && memo.root === r && now - memo.checkedAt < QUESTION_MAP_RECHECK_MS) return memo.map;
+  const signature = questionSignature();
+  if (memo && memo.root === r && memo.signature === signature) {
+    memo.checkedAt = now;
+    return memo.map;
+  }
+  const map = new Map(getAllQuestions().map((q) => [q.id, q]));
+  questionMapMemo = { root: r, signature, checkedAt: now, map };
+  return map;
 }
 
 export function getQuestion(id: string): QuestionRef | undefined {
@@ -162,14 +199,9 @@ export function getResources(): Resource[] {
   return Array.isArray(list) ? list.map((r) => ({ ...r, certIds: r.certIds ?? [], domainIds: r.domainIds ?? [] })) : [];
 }
 
-export function getInsights(): Insights {
-  const data = readJson<Partial<Insights>>("insights.json", {});
-  return {
-    candidateReports: data.candidateReports ?? [],
-    mindsetPrinciples: data.mindsetPrinciples ?? [],
-    examDayChecklist: data.examDayChecklist ?? [],
-    commonMistakes: data.commonMistakes ?? [],
-  };
+/** Insights for one cert: global items plus those whose `certIds` include it. */
+export function getInsights(certId: string | null | undefined): Insights {
+  return filterInsights(readJson<Partial<InsightsFile>>("insights.json", {}), certId);
 }
 
 export function getStudyPlans(): StudyPlan[] {

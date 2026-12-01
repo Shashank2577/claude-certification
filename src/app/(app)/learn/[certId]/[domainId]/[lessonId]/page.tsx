@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AlertTriangle, ArrowLeft, BookMarked, Check, ChevronLeft, ChevronRight, Clock, ExternalLink, Lightbulb, Sparkles } from "lucide-react";
 import { getCert, getCertLessons, getCertQuestions } from "@/lib/content";
 import { toPublicQuestion } from "@/lib/content-types";
@@ -41,6 +41,11 @@ export default async function LessonPage({ params }: Props) {
   const idx = lessons.findIndex((l) => l.id === lessonId && l.domainId === domainId);
   const lesson = lessons[idx];
   const domain = cert?.domains.find((d) => d.id === domainId);
+  if (cert && !lesson) {
+    // Old link after a lesson moved to another domain: send it to the lesson's current address.
+    const moved = lessons.find((l) => l.id === lessonId);
+    if (moved) redirect(`/learn/${encodeURIComponent(certId)}/${encodeURIComponent(moved.domainId)}/${encodeURIComponent(moved.id)}`);
+  }
   if (!cert || !domain || !lesson) notFound();
 
   await markLessonStarted(user.id, lesson);

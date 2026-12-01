@@ -1,0 +1,653 @@
+{
+  "certId": "developer",
+  "domainId": "d4-eval-debugging",
+  "questions": [
+    {
+      "id": "v-d4-n2-001",
+      "taskStatementId": "4.1",
+      "stem": "A team wants to replace human review of support replies with an LLM judge. On 200 replies that humans also labeled, the judge agrees with humans 91% of the time, and the team proposes shipping it as the release gate:\n\n```text\n                 human PASS   human FAIL\njudge PASS          176           14\njudge FAIL            4            6\n```\n\nWhat is the most important problem with using this judge as a gate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The sample of 200 is too small for any judge decision; at least 2,000 labeled replies are needed before agreement can be measured at all."
+        },
+        {
+          "id": "B",
+          "text": "It catches only 6 of the 20 replies humans failed, so high agreement mostly reflects the many passing replies; calibrate it on failures first."
+        },
+        {
+          "id": "C",
+          "text": "The judge is too strict, failing 10 replies in total, so its threshold should be loosened until it fails no more than the 4 that humans failed."
+        },
+        {
+          "id": "D",
+          "text": "Agreement of 91% is below the 95% that an LLM judge needs before it is used, so the team should change the judge to a larger model and retry."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "A gate exists to **catch failures**, and this judge passes 14 of the 20 replies humans failed (30% recall on the failing class). The 91% agreement is inflated by the base rate: 90% of replies pass, so a judge that passes everything would score 90%. Chance-corrected agreement (Cohen's kappa) here is only about 0.36. Calibrate against human labels per class, refine the rubric on the disagreements, and re-measure before trusting it as a gate.",
+      "whyWrong": {
+        "A": "200 labeled items is enough to see a clear problem; the issue is what the confusion matrix shows, not the sample size.",
+        "C": "The judge is too lenient, not too strict: it fails 10 in total but humans failed 20, and 14 of the human fails slip through as passes.",
+        "D": "There is no fixed agreement threshold, and a raw-agreement target hides the same base-rate problem; a bigger judge is not a substitute for calibration."
+      },
+      "difficulty": 3,
+      "mindset": "Read the confusion matrix by class; headline agreement hides a judge that misses failures.",
+      "tags": [
+        "llm-as-judge",
+        "calibration",
+        "confusion-matrix"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d4-n2-002",
+      "taskStatementId": "4.1",
+      "stem": "The team is deciding whether to replace the current support-answer prompt with a candidate. A pairwise LLM judge compares the current prompt's answer with a candidate prompt's answer on 300 questions. The team ran it twice, swapping which answer is shown first:\n\n```text\nrun   shown first   first-position wins\n1     current       71%\n2     candidate     69%\n```\n\nWhich conclusion and next step are correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The judge favors whichever answer comes first; score each pair in both orders and count only wins that hold under the swap, treating flips as ties."
+        },
+        {
+          "id": "B",
+          "text": "The candidate prompt is clearly better, since it won 69% of the time in run 2, so ship it and keep the judge's original answer ordering for all future runs."
+        },
+        {
+          "id": "C",
+          "text": "The two prompts produce identical answers, since each won about 70% of the time, so neither prompt change is worth shipping to production users."
+        },
+        {
+          "id": "D",
+          "text": "The judge model is too small to compare answers reliably, so swap it for a larger judge model and re-run only the first ordering of the pairs."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The win rate follows **position**, not prompt: whichever answer is first wins about 70% in both runs. That is position bias. Score each pair in both orders and count only consistent wins (or average the two runs), and check the judge against human preferences on a sample before using it to decide.",
+      "whyWrong": {
+        "B": "Run 2's 69% is the first-position rate with the candidate first; run 1 shows the current prompt winning 71% from the same position, so the order explains the wins.",
+        "C": "Both answers winning about equally from first position says nothing about whether the answers are identical; it says the judge is biased by order.",
+        "D": "A larger judge can still have position bias, and testing only one order hides it again; the fix is the evaluation design."
+      },
+      "difficulty": 2,
+      "mindset": "When swapping order flips the result, the judge is measuring order.",
+      "tags": [
+        "llm-as-judge",
+        "position-bias",
+        "pairwise"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d4-n2-003",
+      "taskStatementId": "4.1",
+      "stem": "The answers go to analysts who make funding decisions from them. A rubric judge scores research answers 1–5. Domain experts re-scored a sample of 120 answers and found the judge rates long answers higher even when they contain unsupported claims:\n\n```text\nanswer length   judge mean   expert mean\n< 200 words     3.1          3.4\n200–500 words   3.9          3.5\n> 500 words     4.6          3.2\n```\n\nWhat should the team change first?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Cap answer length at 200 words in the product, since the experts prefer short answers and the judge cannot be trusted on longer ones."
+        },
+        {
+          "id": "B",
+          "text": "Normalize every judge score by answer length after grading, dividing by word count so that long answers no longer get any unfair scoring advantage."
+        },
+        {
+          "id": "C",
+          "text": "Swap the judge for a human panel on all answers over 500 words, since an LLM judge cannot evaluate long research answers in any setup."
+        },
+        {
+          "id": "D",
+          "text": "Rewrite the rubric with criteria that penalize unsupported claims and reward correctness over length, then re-check it against the experts."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The judge shows **verbosity bias**: its scores rise with length while expert scores do not. The fix is in the grader: a detailed rubric whose criteria reward correctness and support and penalize unsupported claims, with specific score anchors, then re-calibrate against the expert labels (including length-matched pairs) before relying on it.",
+      "whyWrong": {
+        "A": "The experts do not prefer short answers (they rate long ones 3.2 and short ones 3.4); capping length changes the product to work around a grader defect.",
+        "B": "Dividing by word count invents a new bias against long, correct answers; it adjusts the symptom without making the judge check support.",
+        "C": "Human grading of every long answer gives up the scale an automated grader exists for; a calibrated rubric judge is the documented path."
+      },
+      "difficulty": 2,
+      "mindset": "Fix a biased judge with explicit criteria, then re-calibrate against humans.",
+      "tags": [
+        "llm-as-judge",
+        "verbosity-bias",
+        "rubric"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d4-n2-004",
+      "taskStatementId": "4.1",
+      "stem": "The team is preparing a quarterly quality report. A meeting-notes product summarizes call transcripts. The summarization feature runs on Claude Sonnet 5.5, and its eval uses Claude Sonnet 5.5 with the same system prompt as the judge. Scores look excellent, but users complain about summaries that human reviewers also rate as mediocre. Which change best addresses the risk in this setup?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Ask the judge to be stricter by adding \"be critical\" to its prompt, since a lenient judge will always produce optimistic scores."
+        },
+        {
+          "id": "B",
+          "text": "Raise the pass threshold from 4 out of 5 to 5 out of 5, so that only the summaries the judge rates as perfect will count as passing."
+        },
+        {
+          "id": "C",
+          "text": "Grade with a different model and its own grading prompt, then check its scores against the human reviewers before trusting them."
+        },
+        {
+          "id": "D",
+          "text": "Average the judge's score over five runs on each summary, so that the occasional optimistic score has less effect on the final result."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Anthropic's guidance is that it is generally best practice to **evaluate with a different model** from the one that generated the output. A judge that shares the generator's model and prompt tends to share its blind spots and to favor its own style. Use a separate grader with its own rubric, and confirm it agrees with human reviewers before scaling it.",
+      "whyWrong": {
+        "A": "A vague \"be critical\" line shifts scores without fixing shared blind spots, and it is not a rubric.",
+        "B": "A higher threshold changes the pass rate, not what the judge notices; the same optimistic judge decides what counts as perfect.",
+        "D": "Averaging repeats the same biased grader; it reduces noise, not systematic bias."
+      },
+      "difficulty": 1,
+      "mindset": "Don't let the model grade its own homework.",
+      "tags": [
+        "llm-as-judge",
+        "self-preference",
+        "grader-choice"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d4-n2-005",
+      "taskStatementId": "4.1",
+      "stem": "The support team wants an automated check before drafts go to customers. An eval uses this grader prompt for customer-email drafts:\n\n```text\nRate the quality of this email from 1 to 10.\n```\n\nOver 500 drafts, 94% score 7 or 8, including drafts that reviewers say promise refunds the policy forbids. Scores move by a point between identical runs. What change makes the grader useful?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Write a detailed rubric with specific checks (policy, accuracy, tone), ask the judge to reason first, and output a constrained verdict."
+        },
+        {
+          "id": "B",
+          "text": "Switch the scale from 1–10 to 1–100 so the judge has more room to separate good drafts from the poor ones it is currently compressing."
+        },
+        {
+          "id": "C",
+          "text": "Run the same prompt on a larger judge model, since a stronger model will notice the refund promises without being told to look for them."
+        },
+        {
+          "id": "D",
+          "text": "Drop automated grading for this task and ask support leads to rate every draft, since email quality is too subjective for an LLM grader."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The docs' tips for LLM-based grading: give **detailed, clear rubrics** (for example, \"the answer must not promise refunds outside policy\"), ask for **empirical or specific output** such as correct/incorrect or a 1–5 score against defined anchors, and have the model reason before deciding. A vague \"rate quality\" prompt compresses scores and misses the failures that matter.",
+      "whyWrong": {
+        "B": "A wider scale with no criteria spreads the same uninformed judgment over more numbers and makes runs even less consistent.",
+        "C": "A stronger model still has to guess what \"quality\" means; the policy check has to be stated in the rubric.",
+        "D": "Human grading of every draft is slow and costly; the docs recommend calibrated automated grading at volume, with humans for calibration."
+      },
+      "difficulty": 2,
+      "mindset": "A grader is only as good as its rubric.",
+      "tags": [
+        "llm-as-judge",
+        "rubric",
+        "grader-design"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d4-n2-006",
+      "taskStatementId": "4.1",
+      "stem": "A team's nightly eval uses an LLM judge whose model is set through an alias that the platform team maintains in a shared config service. One Monday, scores on the same frozen golden set jump from 82% to 90%, though the application, prompts and data are unchanged. The judge config:\n\n```yaml\njudge:\n  model: judge-default   # team alias, resolved by the config service\n  rubric: rubric_v3.md\n```\n\nWhat should the team do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Accept the new baseline at 90%, since the golden set is frozen and any gain on a frozen set must come from a better application model."
+        },
+        {
+          "id": "B",
+          "text": "Re-run the eval several times to average out the jump, since an 8-point change on a frozen set is most likely just sampling noise."
+        },
+        {
+          "id": "C",
+          "text": "Raise the pass threshold by the same 8 points so the gate keeps the same strictness as before, and leave the alias as it is."
+        },
+        {
+          "id": "D",
+          "text": "Pin the judge to a specific model ID, re-run the human calibration set on any new judge, and re-baseline only after that check."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Nothing in the system changed except, potentially, **the judge behind the alias**. A judge is part of the measuring instrument: pin it to a specific model ID, and when you move to a new judge, re-run the human-labeled calibration set to confirm agreement and re-baseline deliberately. Otherwise score changes mix product changes with judge drift.",
+      "whyWrong": {
+        "A": "A frozen set and unchanged application mean the change came from the grader, not the product.",
+        "B": "Repeating runs measures noise, but a consistent shift after an alias change is drift; averaging hides it rather than removing it.",
+        "C": "Shifting the threshold by a guess does not restore a calibrated judge; the gate is still measured with an unverified instrument."
+      },
+      "difficulty": 2,
+      "mindset": "Pin your graders like you pin your production models.",
+      "tags": [
+        "llm-as-judge",
+        "judge-drift",
+        "model-pinning"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://platform.claude.com/docs/en/models/overview"
+      ]
+    },
+    {
+      "id": "v-d4-n2-007",
+      "taskStatementId": "4.1",
+      "stem": "Tickets are routed to four queues by a single classification prompt. A routing classifier's golden set was assembled from examples engineers wrote while building the prompt. Production mix versus golden set:\n\n```text\ncategory     production   golden set\nbilling         42%          12%\ntechnical       31%          55%\naccount         19%          30%\nother/mixed      8%           3%\n```\n\nThe golden set scores 96%; production spot checks find 81%. What should the team change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Weight each golden-set result by its category's production share at report time, without adding any new examples to the set."
+        },
+        {
+          "id": "B",
+          "text": "Rebuild the set from sampled production traffic to match its mix, then add targeted edge cases such as mixed or ambiguous tickets."
+        },
+        {
+          "id": "C",
+          "text": "Keep the set and add a second judge to grade it, since the gap shows that the current grader is too generous on the technical cases."
+        },
+        {
+          "id": "D",
+          "text": "Double the size of the existing set by asking the same engineers to write more examples in the same proportions as before."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Eval sets should **mirror the real task distribution** and include edge cases. This set over-represents the cases the prompt was tuned on and under-represents billing and mixed tickets, so its score overstates production quality. Sample from real traffic to match the mix, label it, and add targeted edge cases such as ambiguous or multi-intent tickets.",
+      "whyWrong": {
+        "A": "Reweighting cannot fix categories with too few examples (3% \"other\") or cases the set never contains; it re-averages the same blind spots.",
+        "C": "The gap comes from what is in the set, not from how it is graded; another judge grades the same unrepresentative examples.",
+        "D": "More examples from the same source in the same skewed proportions add volume without fixing coverage."
+      },
+      "difficulty": 2,
+      "mindset": "A golden set must look like production, plus the edges.",
+      "tags": [
+        "golden-set",
+        "coverage",
+        "distribution"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d4-n2-008",
+      "taskStatementId": "4.1",
+      "stem": "An extraction prompt scores 98% on the team's 150-item golden set but only 85% on a fresh sample of real invoices. A reviewer notices the prompt's few-shot section:\n\n```text\n<examples>\n  <example id=\"inv-0042\"> ... </example>   # also golden-set item 42\n  <example id=\"inv-0107\"> ... </example>   # also golden-set item 107\n  ... (12 examples, 11 of them copied from the golden set)\n</examples>\n```\n\nWhat is the problem, and the fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The golden set is contaminated by the prompt's examples; remove the overlap (or draw examples from a separate pool) and re-score on held-out items."
+        },
+        {
+          "id": "B",
+          "text": "Twelve examples are too many for one prompt, which confuses the model on new invoices; cut the few-shot section down to the three most typical examples."
+        },
+        {
+          "id": "C",
+          "text": "The fresh sample has lower-quality scans than the golden set, so the 85% reflects data quality rather than any problem with the eval."
+        },
+        {
+          "id": "D",
+          "text": "The model has memorized the golden set from earlier training runs, so the team must replace every item in the set with new invoices."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "When eval items also appear in the prompt as examples, the eval **measures recall of the answer key**, not generalization. Keep few-shot examples and eval cases in separate pools, and score on held-out items that the prompt never saw; the 85% on fresh invoices is the more honest number.",
+      "whyWrong": {
+        "B": "The number of examples is not what inflates the score; the overlap with the test items is.",
+        "C": "Data quality might differ, but the overlap fully explains a near-perfect score on the set and is the defect to fix first.",
+        "D": "The contamination is in this team's own prompt, which is visible in the snippet; there is no evidence of training-data memorization."
+      },
+      "difficulty": 2,
+      "mindset": "Never test on the examples you teach with.",
+      "tags": [
+        "golden-set",
+        "contamination",
+        "few-shot"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d4-n2-009",
+      "taskStatementId": "4.1",
+      "stem": "The team runs the eval locally before each commit, and nobody has measured its variance formally. A team iterates on a prompt using a 25-case eval. Version 7 scored 84% (21/25); version 8 scores 88% (22/25). The product manager wants to ship v8 based on the 4-point improvement. Repeated runs of the same version vary by one or two cases. What is the best response?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Ship v8, since any measured improvement on the golden set is a real signal and waiting for more data only delays a quality gain for users."
+        },
+        {
+          "id": "B",
+          "text": "Run v8 once more and ship it if it scores 88% again, since two matching runs confirm the improvement is real."
+        },
+        {
+          "id": "C",
+          "text": "Switch the eval to an LLM judge with a 1–5 scale, since finer scores will reveal differences that pass/fail grading misses."
+        },
+        {
+          "id": "D",
+          "text": "Treat the result as inconclusive: a one-case change is within run-to-run noise, so grow the set and repeat runs before deciding."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "A 4-point move on 25 cases is **one case**, and the team already sees one- or two-case swings between identical runs. The docs advise prioritizing volume: more test cases (automated grading makes that cheap) and repeated runs, so a real difference stands out from noise.",
+      "whyWrong": {
+        "A": "A difference smaller than run-to-run variation is not evidence of improvement; shipping on it is a coin flip.",
+        "B": "One more run on the same 25 cases can easily repeat by chance; it does not fix the small sample.",
+        "C": "A finer scale on the same 25 cases does not fix sample size, and it adds grader variance."
+      },
+      "difficulty": 2,
+      "mindset": "A difference smaller than the noise is not a difference.",
+      "tags": [
+        "eval-size",
+        "statistics",
+        "iteration"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d4-n2-010",
+      "taskStatementId": "4.1",
+      "stem": "The eval suite has 400 cases and runs on every pull request. A CI job blocks merges when the eval pass rate falls below 80%. Recent history:\n\n```text\ncommit   pass rate   gate\nmain     93%         pass\nPR-311   91%         pass\nPR-318   86%         pass\nPR-322   82%         pass\n```\n\nEach PR passed, but quality has dropped 11 points since main. What should the gate check instead?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Raise the absolute threshold to 92%, so that any future pull request scoring below the current main branch is blocked automatically by the job."
+        },
+        {
+          "id": "B",
+          "text": "Run the eval weekly instead of on each PR, so the team can see the overall trend and decide on regressions in a planning review."
+        },
+        {
+          "id": "C",
+          "text": "Compare each PR with the main-branch baseline and fail on a real drop or newly failing cases, with a tolerance set from measured noise."
+        },
+        {
+          "id": "D",
+          "text": "Switch the gate to an LLM judge that reads the diff and decides whether the change is likely to reduce quality before running evals."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "An absolute threshold lets quality **ratchet down** one acceptable step at a time. A regression gate should compare against the current baseline (main): fail when the score drops by more than measured noise or when cases that passed on main now fail, and update the baseline when main improves.",
+      "whyWrong": {
+        "A": "A fixed 92% fails as soon as main improves or noise dips, and it still allows slow drift whenever main sits above the line.",
+        "B": "Weekly review lets regressions merge first and be discovered later, which is what a CI gate exists to prevent.",
+        "D": "Reading a diff is not measuring behavior; the gate should rest on eval results, not predictions about them."
+      },
+      "difficulty": 2,
+      "mindset": "Gate on regressions against the baseline, not on a fixed floor.",
+      "tags": [
+        "ci",
+        "regression-gate",
+        "baseline"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d4-n2-011",
+      "taskStatementId": "4.1",
+      "stem": "An account-management agent's eval checks only the final reply text with an LLM judge. In production, a trace shows the agent told a user \"Your plan has been downgraded\" while calling `update_plan` with the wrong `account_id`, and another trace shows it calling `delete_account` when asked to \"close this ticket\". Both replies scored 5/5. Which TWO additions would catch these failures? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Ask the judge to rate the final reply on a stricter 1–10 scale, so that small differences in wording and tone become visible in the scores."
+        },
+        {
+          "id": "B",
+          "text": "Add more conversational examples to the judge prompt, so that it learns which polite replies are typical of successful sessions."
+        },
+        {
+          "id": "C",
+          "text": "Code-based checks on recorded tool calls: assert the expected tools ran with the expected arguments, such as the correct account_id."
+        },
+        {
+          "id": "D",
+          "text": "Behavioral assertions that forbidden actions never occur for a case, such as no delete_account call when the request is to close a ticket."
+        },
+        {
+          "id": "E",
+          "text": "Swap the judge for a larger model, since it will infer from the reply text whether the agent used the right tools along the way."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "For agents, the outcome lives in **what the agent did**, not only in what it said. Grade the transcript: code-based assertions on tool calls and arguments (fast, exact, reliable), plus behavioral checks that forbidden actions never happen. A reply-only judge cannot see a wrong `account_id` or a destructive call behind a polite message.",
+      "whyWrong": {
+        "A": "A finer scale on reply text still never looks at the tool calls where the failures happened.",
+        "B": "More examples of polite replies teach the judge to reward tone, which is what let these failures score 5/5.",
+        "E": "The reply text does not contain the wrong argument or the delete call; no judge can infer actions from text that does not show them."
+      },
+      "difficulty": 3,
+      "mindset": "Grade what the agent did, not just what it said.",
+      "tags": [
+        "agent-evals",
+        "behavioral-checks",
+        "tool-calls"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d4-n2-012",
+      "taskStatementId": "4.1",
+      "stem": "The team runs the flagger on every card transaction before settlement. A payments team compares two prompts for flagging suspicious transactions on a labeled set of 2,000 (100 truly fraudulent). A missed fraud costs about $4,000; a false flag costs a 2-minute analyst review.\n\n```text\nprompt   precision   recall\nP1       0.82        0.61\nP2       0.44        0.93\n```\n\nWhich prompt fits the requirement, and why?",
+      "options": [
+        {
+          "id": "A",
+          "text": "P1, because its higher precision means fewer analyst reviews, and analyst time is the main operating cost the team can control."
+        },
+        {
+          "id": "B",
+          "text": "P2, because missed fraud is far costlier than reviews, and it catches 93 of 100 frauds versus 61 for P1, at the cost of more flags."
+        },
+        {
+          "id": "C",
+          "text": "P1, because a precision below 0.5 makes P2's flags mostly wrong, which shows that P2 does not understand fraud well enough to use."
+        },
+        {
+          "id": "D",
+          "text": "Neither, because the team should pick the prompt with the higher accuracy over all 2,000 transactions, which the table does not show."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Choose the metric that matches the **cost of each error**. P2 misses 7 frauds against P1's 39: about 32 more caught, worth roughly $128,000. Its extra false flags (about 118 versus 13) cost a few hours of analyst time. When misses are expensive, recall is the priority, and precision is a secondary constraint.",
+      "whyWrong": {
+        "A": "Analyst time saved by P1 is a few hours, while its 32 extra misses cost about $128,000.",
+        "C": "Low precision means many flags are false positives, which is acceptable here because each costs minutes; it does not make the catches less real.",
+        "D": "With 5% fraud, overall accuracy is dominated by the legitimate transactions and would hide exactly the trade-off that matters."
+      },
+      "difficulty": 2,
+      "mindset": "Pick the metric whose errors cost the most.",
+      "tags": [
+        "metrics",
+        "precision-recall",
+        "success-criteria"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d4-n2-013",
+      "taskStatementId": "4.1",
+      "stem": "Leadership wants a single number to decide which prompt goes to production. A customer-support agent handles refund requests end to end, and each customer gets a single conversation. It must resolve requests correctly **every time** a customer contacts it. The team ran each of 50 tasks 5 times with two prompts:\n\n```text\nprompt   pass@5   pass^5\nX        96%      41%\nY        88%      72%\n```\n\nWhich prompt should ship, and why?",
+      "options": [
+        {
+          "id": "A",
+          "text": "X, because pass@5 shows it can solve 96% of tasks, and the product can retry a failed conversation until it succeeds."
+        },
+        {
+          "id": "B",
+          "text": "X, because pass@5 is the standard agent metric, and pass^5 only matters for offline batch jobs that run without any users watching."
+        },
+        {
+          "id": "C",
+          "text": "Y, because pass@5 counts any successful attempt, while pass^5 measures whether all attempts succeed, which is what matters for customers."
+        },
+        {
+          "id": "D",
+          "text": "Y, because its lower pass@5 shows it attempts fewer risky actions, which makes it safer, regardless of consistency on each task."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "**pass@k** is the chance that at least one of k attempts succeeds, which fits tools where one success is enough. **pass^k** is the chance that all k attempts succeed, which fits customer-facing agents where users expect reliable behavior every time. X can usually find a right answer but delivers it consistently on only 41% of tasks; Y is consistent on 72%.",
+      "whyWrong": {
+        "A": "A customer gets one conversation, not five retries; X fails at least once on most tasks.",
+        "B": "pass^k is the measure Anthropic recommends when consistency is essential, which is the customer-facing case.",
+        "D": "Pass@5 does not measure caution or risky actions; Y should ship because of its consistency."
+      },
+      "difficulty": 3,
+      "mindset": "pass@k for \"can it ever?\", pass^k for \"does it every time?\"",
+      "tags": [
+        "metrics",
+        "pass-at-k",
+        "consistency"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d4-n2-014",
+      "taskStatementId": "4.1",
+      "stem": "The current eval runs nightly against a reference set of 300 invoices. An accounts-payable team reviews each processed invoice. Its assistant returns a JSON object with `invoice_total` (number) and `summary` (2–3 sentences for the accounts team). The eval grades both fields with exact string match against reference answers, and 60% of correct-looking summaries fail. Which TWO grading choices fit the two fields? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep exact match (after numeric normalization) for invoice_total, since it has one right value and a code check is fast and reliable."
+        },
+        {
+          "id": "B",
+          "text": "Grade summary with an LLM judge and a rubric (covers vendor, amount, due date; no invented terms), calibrated on human-labeled samples."
+        },
+        {
+          "id": "C",
+          "text": "Grade invoice_total with an LLM judge too, so both fields are scored in the same way and the eval needs only a single shared grading prompt."
+        },
+        {
+          "id": "D",
+          "text": "Switch summary grading to ROUGE overlap with the reference summary, so close wording passes while different wording still fails."
+        },
+        {
+          "id": "E",
+          "text": "Remove summary from the eval entirely, since free text cannot be graded objectively and only the numeric field matters for quality."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "Match the grader to the field. A number with one right value suits **code-based exact match** (the fastest, most reliable method). Free-text summaries have many correct phrasings, so exact match fails good answers; a **rubric-based LLM grader**, calibrated against human labels, checks the content that matters.",
+      "whyWrong": {
+        "C": "An LLM judge for a numeric field adds cost and variance where an exact check is better.",
+        "D": "Overlap metrics still reward wording similarity, not content, and fail correct summaries that paraphrase.",
+        "E": "Dropping the field means the summary quality the accounts team relies on is never measured."
+      },
+      "difficulty": 2,
+      "mindset": "Code-grade what has one right answer; rubric-grade what has many.",
+      "tags": [
+        "grading-methods",
+        "exact-match",
+        "rubric"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d4-n2-015",
+      "taskStatementId": "4.1",
+      "stem": "Success criteria for a live chat triage step: at least 90% routing accuracy, p95 latency under 1.5 s, and under $0.002 per call. Eval results on 1,000 production-sampled chats:\n\n```text\nmodel            accuracy   p95 latency   cost/call\nClaude Opus 5.5    95%        3.8 s        $0.011\nClaude Sonnet 5.5  94%        2.1 s        $0.004\nClaude Haiku 5.5   92%        0.9 s        $0.0012\n```\n\nWhich choice does the eval support?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Claude Haiku 5.5, since it is the only model that meets all three criteria, even though the other two score higher on accuracy."
+        },
+        {
+          "id": "B",
+          "text": "Claude Opus 5.5, since accuracy is the most important criterion for routing, and latency can be addressed later with caching."
+        },
+        {
+          "id": "C",
+          "text": "Claude Sonnet 5.5, as a balance between the other two, since it is close on accuracy and only moderately over on latency and cost."
+        },
+        {
+          "id": "D",
+          "text": "None of them, since a 92% to 95% accuracy spread is too narrow to choose a model, so the team should collect more data first."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Good success criteria are **multidimensional**: accuracy, latency and cost are all requirements here. Only Haiku 5.5 meets all three. A higher accuracy score does not help a model that misses the latency SLA and the cost budget by multiples. In this case the smaller model is the correct choice.",
+      "whyWrong": {
+        "B": "Opus 5.5 misses the latency limit by more than 2× and the cost limit by more than 5×; the criteria are requirements, not preferences.",
+        "C": "\"Moderately over\" is still over: Sonnet 5.5 fails both the latency and cost criteria.",
+        "D": "Haiku already passes all three thresholds on 1,000 sampled chats; the spread between models does not change that."
+      },
+      "difficulty": 2,
+      "mindset": "Every criterion is a requirement; pick the option that meets all of them.",
+      "tags": [
+        "success-criteria",
+        "latency",
+        "cost",
+        "model-selection"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://platform.claude.com/docs/en/models/overview"
+      ]
+    }
+  ]
+}

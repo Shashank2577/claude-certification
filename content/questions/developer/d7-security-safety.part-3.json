@@ -3,497 +3,8 @@
   "domainId": "d7-security-safety",
   "questions": [
     {
-      "id": "v-d7-g3-001",
-      "taskStatementId": "7.3",
-      "scenario": "A production support agent has Bash and file-editing tools. After an incident in which a malformed ticket led the agent to attempt a destructive cleanup command, the team added a strict system-prompt rule: 'Never delete anything under /var/data.' In the next pen-test round, the agent still attempted the deletion roughly one time in fifty.",
-      "stem": "With minimal changes, which action gives the team a guarantee that commands targeting /var/data never execute?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Rewrite the rule more forcefully and add three few-shot examples of the agent refusing destructive requests."
-        },
-        {
-          "id": "B",
-          "text": "Add a PreToolUse hook on Bash, Edit, and Write that denies any call targeting /var/data, exiting with code 2 with the reason on stderr."
-        },
-        {
-          "id": "C",
-          "text": "Upgrade to a larger model that follows system-prompt instructions more reliably."
-        },
-        {
-          "id": "D",
-          "text": "Move the rule into CLAUDE.md so it is re-injected into context on every request."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "**Prompts are probabilistic; hooks are deterministic.** A system-prompt rule (or CLAUDE.md) is guidance with a non-zero failure rate — exactly what 'one time in fifty' reveals. A **PreToolUse** hook runs before the tool executes, and **exit code 2** blocks the call and feeds the reason back to Claude, so the destructive command cannot run no matter what the prompt or the incoming text contains.",
-      "whyWrong": {
-        "A": "Stronger wording and few-shot examples reduce but do not eliminate violations; a prompt remains a probabilistic control.",
-        "C": "Model choice is not a security control; more instruction-following models can be equally or more susceptible to injected instructions.",
-        "D": "CLAUDE.md is context, not enforcement — it is delivered as guidance and carries the same non-zero failure rate as the system prompt."
-      },
-      "difficulty": 1,
-      "mindset": "When 'occasionally ignores' shows up, replace the prompt with a hook.",
-      "tags": [
-        "hooks",
-        "pretooluse",
-        "deterministic-enforcement",
-        "prompt-injection"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/hooks",
-        "https://code.claude.com/docs/en/agent-sdk/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-002",
-      "taskStatementId": "7.3",
-      "scenario": "An engineer writes a PreToolUse guard script for Bash that checks each command against a policy list. On violation it prints 'Blocked by policy: destructive migration' and exits with status 1. In testing, a forbidden DROP TABLE command executed anyway, even though the script's message appeared in the logs.",
-      "stem": "What is the MOST direct fix?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Keep exit code 1 but print the violation as a JSON object, since any non-zero exit blocks a PreToolUse call."
-        },
-        {
-          "id": "B",
-          "text": "Exit with status 127 so the failure is unambiguous to the harness and the session halts."
-        },
-        {
-          "id": "C",
-          "text": "Print the violation to stdout and rely on Claude reading the message and stopping itself."
-        },
-        {
-          "id": "D",
-          "text": "Exit with status 2 on violations so the call is blocked and stderr is returned to Claude."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "**Only exit code 2 (or an explicit JSON decision) blocks.** For PreToolUse, exit 2 is the blocking error: the tool call is stopped and stderr is fed back to Claude as the reason. Any other non-zero code — 1, 127 — is a non-blocking error and the action proceeds, which is exactly what the test showed.",
-      "whyWrong": {
-        "A": "Stdout is parsed as JSON on success (exit 0); exit 1 is treated as a non-blocking error regardless of what was printed.",
-        "B": "127 is just another non-blocking non-zero exit code; the call still goes through.",
-        "C": "Claude never reliably sees or acts on free-form output from a failing script; this is a probabilistic hand-off, not a control."
-      },
-      "difficulty": 1,
-      "mindset": "Exit 2 blocks; every other non-zero exit is noise.",
-      "tags": [
-        "hooks",
-        "exit-codes",
-        "pretooluse"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-003",
-      "taskStatementId": "7.3",
-      "scenario": "Compliance requires an append-only record of every shell command the CI agent actually executes, shipped to an external audit service. The record must reflect executed commands, not intent, and must not change the agent's behavior.",
-      "stem": "Which hook design BEST meets the requirement?",
-      "options": [
-        {
-          "id": "A",
-          "text": "A PreToolUse hook that logs each intended command and exits 0, leaving everything else untouched."
-        },
-        {
-          "id": "B",
-          "text": "A Stop hook that parses the session transcript at the end of the run and extracts the commands that appear in it."
-        },
-        {
-          "id": "C",
-          "text": "A PostToolUse hook on Bash that ships tool_name, tool_input, and session_id to the audit service and returns no decision."
-        },
-        {
-          "id": "D",
-          "text": "A PostToolUse hook that exits 2 whenever the executed command matches a risky pattern."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "**PostToolUse runs after execution — use it for audit and feedback, not prevention.** The hook receives session_id, tool_name, and tool_input on stdin and can forward them to the audit service without altering behavior, and every entry corresponds to a command that actually ran. PreToolUse only sees intent (a call might still be denied or rewritten), and a Stop-hook transcript scrape is fragile and late.",
-      "whyWrong": {
-        "A": "PreToolUse fires before execution, so it logs calls that may never run — denied by other rules or rewritten by another hook.",
-        "B": "Stop fires when Claude finishes its turn; mining the transcript afterward is fragile and records events long after execution, if it captures them at all.",
-        "D": "Exit 2 on PostToolUse does not block — the tool already ran — so it prevents nothing and only injects stderr noise into the session."
-      },
-      "difficulty": 1,
-      "mindset": "Audit what ran with PostToolUse; prevent with PreToolUse.",
-      "tags": [
-        "hooks",
-        "posttooluse",
-        "auditing"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-004",
-      "taskStatementId": "7.3",
-      "scenario": "A team implements its destructive-command guard as a PostToolUse hook that exits 2 whenever it detects a forbidden pattern such as 'rm -rf' in the command. During a drill the hook fired — the message appeared — but the command had already deleted a shared cache directory.",
-      "stem": "What should they change?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Keep the PostToolUse hook but return updatedToolOutput so Claude knows the command was bad and undoes the damage."
-        },
-        {
-          "id": "B",
-          "text": "Add the same pattern check to a Stop hook so violations are caught before the session can do more damage."
-        },
-        {
-          "id": "C",
-          "text": "Move the check to a PreToolUse hook that denies (exit 2 or a deny decision) before the command executes."
-        },
-        {
-          "id": "D",
-          "text": "Convert the guard to a prompt-type hook so a model reviews each command as it happens."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "**PostToolUse cannot prevent or undo anything — the tool has already run.** Exit 2 there is surfaced to Claude but changes nothing about the executed action. The guardrail event is **PreToolUse**, which runs before execution and can block the call outright; that is where a destructive-command guard belongs.",
-      "whyWrong": {
-        "A": "updatedToolOutput rewrites the tool result in context; it cannot roll back filesystem effects that already happened.",
-        "B": "Stop fires only when Claude tries to end its turn — long after the damage — and exit 2 there just keeps Claude working.",
-        "D": "A prompt-type hook is a single-turn model evaluation: probabilistic, and the wrong mechanism for a deterministic block."
-      },
-      "difficulty": 2,
-      "mindset": "Prevention must happen before execution: PreToolUse, not PostToolUse.",
-      "tags": [
-        "hooks",
-        "pretooluse",
-        "posttooluse",
-        "prevention"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-005",
-      "taskStatementId": "7.3",
-      "scenario": "An agent's Write and Edit calls occasionally use relative paths that resolve outside the project root, and its deploy tool sometimes receives a stray --force flag. The team wants these arguments corrected automatically rather than blocking the calls, with minimal friction.",
-      "stem": "Which mechanism meets this need?",
-      "options": [
-        {
-          "id": "A",
-          "text": "A system-prompt reminder, repeated at the start of each session, to always use absolute paths inside the project and never pass --force."
-        },
-        {
-          "id": "B",
-          "text": "A PostToolUse hook returning updatedToolOutput that appends a warning about the bad arguments to what Claude sees."
-        },
-        {
-          "id": "C",
-          "text": "disallowed_tools entries that remove Write, Edit, and the deploy tool from the session entirely."
-        },
-        {
-          "id": "D",
-          "text": "A PreToolUse hook whose JSON output sets hookSpecificOutput.updatedInput to rewrite the arguments — absolute project paths, --force stripped — before execution."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "**PreToolUse can rewrite the call, not just block it.** A PreToolUse hook's JSON output supports **updatedInput** (inside hookSpecificOutput), which replaces the tool's arguments before the tool runs — a deterministic poka-yoke that fixes arguments without adding friction or removing the capability.",
-      "whyWrong": {
-        "A": "A reminder is guidance with a non-zero failure rate — the same class of fix that already let bad arguments through.",
-        "B": "PostToolUse runs after execution; updatedToolOutput edits what Claude reads, not what the tool already did with the bad arguments.",
-        "C": "disallowed_tools removes the tools entirely, blocking all work rather than correcting arguments — disproportionate, and it never fixes a path."
-      },
-      "difficulty": 2,
-      "mindset": "Hooks can repair arguments (updatedInput), not just veto them.",
-      "tags": [
-        "hooks",
-        "updatedinput",
-        "pretooluse",
-        "poka-yoke"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/hooks",
-        "https://code.claude.com/docs/en/agent-sdk/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-006",
-      "taskStatementId": "7.3",
-      "scenario": "A refunds agent exposes get_customer and process_refund tools. Policy says process_refund may only run after a successful get_customer in the same session. Despite a detailed system prompt ('Always look up the customer before issuing any refund'), an audit found sessions in which process_refund ran with no prior lookup.",
-      "stem": "What is the MOST reliable way to enforce the ordering?",
-      "options": [
-        {
-          "id": "A",
-          "text": "A PreToolUse hook on process_refund that checks session state for a completed customer lookup and exits 2 with an instruction to look the customer up first."
-        },
-        {
-          "id": "B",
-          "text": "Three few-shot examples in the system prompt showing get_customer followed by process_refund."
-        },
-        {
-          "id": "C",
-          "text": "Setting tool_choice to force the get_customer tool on the first request of every session."
-        },
-        {
-          "id": "D",
-          "text": "Recording the ordering rule in CLAUDE.md and expanding the regression eval suite until it passes consistently."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "**Guaranteed ordering is business logic, so it needs programmatic enforcement.** Prompt instructions — in the system prompt, in examples, or in CLAUDE.md — have a non-zero failure rate, which the audit already demonstrated. A **PreToolUse prerequisite gate** deterministically blocks process_refund whenever the lookup has not completed in that session.",
-      "whyWrong": {
-        "B": "Few-shot examples improve typical behavior but remain probabilistic guidance; they cannot guarantee ordering.",
-        "C": "tool_choice forces one call within a single request; it cannot verify that a lookup succeeded in this session nor stop process_refund later in the conversation.",
-        "D": "CLAUDE.md is context, not enforcement, and a passing eval suite does not guarantee runtime ordering."
-      },
-      "difficulty": 2,
-      "mindset": "Ordering and prerequisite rules get a gate, not a paragraph.",
-      "tags": [
-        "hooks",
-        "prerequisite-gate",
-        "ordering",
-        "deterministic-enforcement"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/hooks",
-        "https://code.claude.com/docs/en/agent-sdk/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-007",
-      "taskStatementId": "7.3",
-      "scenario": "An agent issues SQL commands to the production data warehouse. Read-only queries should run without friction, but any command matching destructive patterns (DROP, TRUNCATE, DELETE without a WHERE clause) must pause for a human to approve before it can execute.",
-      "stem": "Which PreToolUse hook design BEST fits this policy?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Return a deny decision for destructive matches and allow for everything else, telling Claude to ask the user to run denied commands manually."
-        },
-        {
-          "id": "B",
-          "text": "Return an allow decision for read-only commands and an ask decision for destructive matches, so the call pauses for human approval before execution."
-        },
-        {
-          "id": "C",
-          "text": "Return a defer decision for every call and review the deferred batch at the end of the turn."
-        },
-        {
-          "id": "D",
-          "text": "Use a prompt-type PreToolUse hook that lets a model judge whether each command is safe enough to allow."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "**'Ask' is the built-in human-approval decision.** A PreToolUse hook can return allow, deny, ask, or defer; routing destructive matches to **ask** pauses that call for a human while read-only commands proceed — the exact split the policy describes, enforced deterministically by the harness rather than left to model judgment.",
-      "whyWrong": {
-        "A": "deny stops the call but creates no approval path — the model may retry, rephrase, or route around it; the requirement is human approval, not refusal.",
-        "C": "defer postpones tool calls rather than gating the destructive subset, and it stalls read-only traffic too.",
-        "D": "A prompt-type hook is a model evaluation — probabilistic — so a destructive command can still be approved."
-      },
-      "difficulty": 2,
-      "mindset": "Human-in-the-loop for high-impact actions is the 'ask' decision.",
-      "tags": [
-        "hooks",
-        "permission-decision",
-        "human-approval",
-        "pretooluse"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/hooks",
-        "https://code.claude.com/docs/en/agent-sdk/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-008",
-      "taskStatementId": "7.3",
-      "scenario": "A team configures a PreToolUse hook with the matcher 'Edit(/var/data/**)' to guard a protected directory. They report that the hook 'never seems to run': Claude edits files under /var/data and nothing fires, even though the hook script itself works when tested directly.",
-      "stem": "What is the cause, and what is the correct fix?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Tool-event matchers compare against the tool name only, so the pattern never matches Edit; match on Edit|Write and inspect tool_input.file_path inside the hook, exiting 2 for protected paths."
-        },
-        {
-          "id": "B",
-          "text": "The glob simply needs different escaping; rewrite the matcher as 'Edit(/var/data/*)' so it resolves against the file path argument instead of the tool name."
-        },
-        {
-          "id": "C",
-          "text": "PostToolUse matchers are path-aware, so move the guard there and keep the path glob as the matcher to catch the same edits."
-        },
-        {
-          "id": "D",
-          "text": "Hooks never receive tool arguments, only the tool name; put the protected paths in CLAUDE.md and rely on Claude honoring those instructions."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "**Tool-event matchers match the tool name, not file paths or arguments.** 'Edit(/var/data/**)' is compared against the tool name and never matches, so the hook silently never fires. The documented pattern is to match broadly (e.g., Edit|Write or a regex) and **filter the specific path inside the hook callback** using the tool_input delivered on stdin, then deny with exit 2.",
-      "whyWrong": {
-        "B": "No amount of escaping makes a path match a tool name; the matcher's semantics are the problem, not the glob syntax.",
-        "C": "PostToolUse matchers are also name-based — and by the time it fires, the edit has already happened.",
-        "D": "Hooks receive the full tool_input on stdin; and CLAUDE.md is guidance, not enforcement, so protected paths would remain unguarded."
-      },
-      "difficulty": 2,
-      "mindset": "Matchers select tools; your code inspects arguments.",
-      "tags": [
-        "hooks",
-        "matchers",
-        "pretooluse",
-        "tool-input"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/hooks",
-        "https://code.claude.com/docs/en/agent-sdk/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-009",
-      "taskStatementId": "7.3",
-      "scenario": "A platform hook returns a permissionDecision of allow for Bash commands that pass its formatting checks. A separate security hook configured for the same Bash matcher returns deny for commands matching destructive patterns. Both hooks fire for a given command.",
-      "stem": "Which outcome is correct, and why?",
-      "options": [
-        {
-          "id": "A",
-          "text": "The allow stands, because a platform-level hook definition outranks one defined in project settings."
-        },
-        {
-          "id": "B",
-          "text": "The call is allowed, because hooks run in parallel and the last hook to write its output wins."
-        },
-        {
-          "id": "C",
-          "text": "Both decisions are surfaced to Claude, which chooses whether to proceed with the command."
-        },
-        {
-          "id": "D",
-          "text": "The call is denied: with multiple hooks matching the same tool, deny takes precedence over defer, ask, and allow."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "**Among simultaneous hook decisions, deny > defer > ask > allow.** Hooks run in parallel, and when several PreToolUse hooks match the same tool, the most restrictive decision wins — a security deny is never outvoted by another hook's allow. The precedence is over decision values, not over which settings file a hook was defined in.",
-      "whyWrong": {
-        "A": "Conflicting hook outputs are resolved by decision-value precedence (deny over allow); an allow from a 'higher' source does not override a deny.",
-        "B": "Parallel execution has no last-writer; the outcome follows a fixed precedence order among the decision values.",
-        "C": "Claude never arbitrates hook decisions — they are enforced by the harness, not by the model."
-      },
-      "difficulty": 3,
-      "mindset": "When hooks disagree, the most restrictive answer wins.",
-      "tags": [
-        "hooks",
-        "precedence",
-        "multiple-hooks",
-        "pretooluse"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/agent-sdk/hooks",
-        "https://code.claude.com/docs/en/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-010",
-      "taskStatementId": "7.3",
-      "scenario": "To screen shell commands, a team configures a prompt-type PreToolUse hook: a single-turn model evaluation that reads each command and outputs allow/block. It blocks most dangerous commands, but it approved a destructive one during a drill, and leadership now requires a guarantee rather than a low error rate.",
-      "stem": "What should the team do?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Improve the evaluation prompt with few-shot examples of dangerous commands and re-run the drill."
-        },
-        {
-          "id": "B",
-          "text": "Raise the hook's timeout so the evaluation has more time to consider each command."
-        },
-        {
-          "id": "C",
-          "text": "Replace it with a command-type hook whose script applies deterministic policy checks — pattern lists, parsing, allowlists — and exits 2 on violations."
-        },
-        {
-          "id": "D",
-          "text": "Chain two prompt-type hooks in series and deny the command if either one flags it."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "**A prompt-type hook is still a model judgment — probabilistic.** The hook type determines the mechanism: a **command** hook runs your code in the harness, so policy checks block deterministically via exit 2. Tuning the evaluation prompt or stacking model evaluations lowers the failure rate but cannot deliver the guarantee leadership asked for.",
-      "whyWrong": {
-        "A": "Better examples reduce misses; they cannot make a model evaluation deterministic.",
-        "B": "The timeout bounds how long the evaluation may run, not whether its judgment is correct; more time does not make a probabilistic check deterministic.",
-        "D": "Two probabilistic checks in series never reach a zero failure rate, and they add latency to every call."
-      },
-      "difficulty": 3,
-      "mindset": "For guarantees, the hook's type matters: command hooks enforce, prompt hooks advise.",
-      "tags": [
-        "hooks",
-        "hook-types",
-        "deterministic-enforcement"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/hooks"
-      ]
-    },
-    {
-      "id": "v-d7-g3-011",
-      "taskStatementId": "7.3",
-      "scenario": "A security team ships mandatory PreToolUse guardrail hooks company-wide through each repository's project settings. During an audit, an engineer demonstrates that a \"disableAllHooks\": true entry in a developer's own .claude/settings.local.json — a scope that outranks project settings and is never committed — stops the guardrail hooks from running in that developer's sessions.",
-      "stem": "How should the team deploy the guardrail hooks so that no developer-level or repository-level setting change can disable them?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Keep the hooks in each repository's .claude/settings.json and rely on code review to catch anyone tampering with them."
-        },
-        {
-          "id": "B",
-          "text": "Define the guardrail hooks in managed settings; hooks delivered at the managed level cannot be disabled from any lower scope, including via disableAllHooks."
-        },
-        {
-          "id": "C",
-          "text": "Duplicate the hook definitions into every developer's user-level settings file and audit each machine quarterly for drift."
-        },
-        {
-          "id": "D",
-          "text": "Convert the guardrails into CLAUDE.md rules shipped with each repo, since developers cannot override repo files they do not administer."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "**Managed settings are the level that lower scopes cannot override.** Local, project, and user settings all sit below managed settings, and hooks deployed at the managed level **cannot be disabled from lower scopes** — including by disableAllHooks — making managed settings the correct vehicle for org-mandated safety hooks. Project-level deployment leaves the off switch within reach of exactly the people the policy must cover.",
-      "whyWrong": {
-        "A": "Project settings sit below local settings, so a local override can switch the hooks off; code review is a process control, not a technical guarantee.",
-        "C": "User settings are precisely the scope individuals control; duplicating the hooks there surrenders enforcement to each developer.",
-        "D": "CLAUDE.md is guidance rather than a hook, copies in developer checkouts are editable, and it enforces nothing."
-      },
-      "difficulty": 3,
-      "mindset": "Org-mandated controls live in managed settings, where no one below can switch them off.",
-      "tags": [
-        "hooks",
-        "managed-settings",
-        "governance",
-        "disableAllHooks"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/settings",
-        "https://code.claude.com/docs/en/managed-settings",
-        "https://code.claude.com/docs/en/hooks"
-      ]
-    },
-    {
       "id": "v-d7-g3-012",
-      "taskStatementId": "7.3",
+      "taskStatementId": "7.2",
       "scenario": "To keep pipelines fast, a team runs Claude Code in CI containers with bypassPermissions. Security must confirm which controls still prevent destructive commands when the agent operates in that mode.",
       "stem": "Which two controls remain enforced under bypassPermissions? Choose TWO.",
       "options": [
@@ -503,19 +14,19 @@
         },
         {
           "id": "B",
-          "text": "A PreToolUse hook that returns a deny decision, since hook denies hold even in bypassPermissions."
+          "text": "A PreToolUse hook that returns a deny decision, since hook denies still hold when the session runs in bypassPermissions."
         },
         {
           "id": "C",
-          "text": "An allow list in allowedTools naming only the safe commands, because allowedTools restricts which tools Claude can call."
+          "text": "An allow list in allowedTools naming only the safe commands, because allowedTools restricts which tools Claude is able to call."
         },
         {
           "id": "D",
-          "text": "A system-prompt rule forbidding destructive commands, which is honored regardless of permission mode."
+          "text": "A system-prompt rule forbidding destructive commands, which the model honors regardless of the permission mode that is set."
         },
         {
           "id": "E",
-          "text": "Temperature set to 0, which prevents the model from deviating from its instructions."
+          "text": "Temperature set to 0 for every request, which prevents the model from deviating from the instructions it has been given."
         }
       ],
       "correct": [
@@ -526,7 +37,7 @@
       "whyWrong": {
         "C": "allowedTools (and allow rules) auto-approve matches; they do not restrict the tool set — and allow rules are not even consulted in bypassPermissions.",
         "D": "Prompt rules are probabilistic guidance; a permission mode says nothing about them, and they are not an enforcement mechanism.",
-        "E": "Temperature is a sampling control, not a security boundary; it prevents nothing deterministically."
+        "E": "Temperature is a sampling control, not a security boundary; it prevents nothing deterministically. On API version 2026-10-21, `temperature`, `top_p` and `top_k` return a 400 error on every model (on older API versions they are rejected at non-default values from Claude Opus 4.7 on), so a sampling change is not available as a fix on current models."
       },
       "difficulty": 2,
       "mindset": "In permissive modes, deny rules and hook denies are what still hold.",
@@ -544,29 +55,29 @@
     },
     {
       "id": "v-d7-g3-013",
-      "taskStatementId": "7.3",
+      "taskStatementId": "7.2",
       "scenario": "After a guardrail rollout, the platform team reviews how hooks actually behave before writing the design doc. Several statements are proposed for inclusion.",
       "stem": "Which two statements are accurate? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "A PreToolUse deny is only advisory — a sufficiently manipulated model can choose to ignore it."
+          "text": "A PreToolUse deny is only advisory, so a sufficiently manipulated model can choose to ignore it and run the tool anyway."
         },
         {
           "id": "B",
-          "text": "Exit code 2 blocks in every hook event, so a PostToolUse hook can roll back a tool that has already run."
+          "text": "Exit code 2 blocks in every hook event, so a PostToolUse hook can roll back the effects of a tool that has already run."
         },
         {
           "id": "C",
-          "text": "Hooks run in your process rather than in the context window, so their deterministic checks add no per-turn token cost."
+          "text": "Hooks run in your own process, not in the context window, so their deterministic checks add no per-turn token cost."
         },
         {
           "id": "D",
-          "text": "Once a PreToolUse hook is configured, permission deny rules for the same tool are redundant because hooks replace permission evaluation."
+          "text": "Once a PreToolUse hook is configured, deny rules for the same tool are redundant, because hooks replace permission checks."
         },
         {
           "id": "E",
-          "text": "A UserPromptSubmit hook that exits 2 blocks the submitted prompt before Claude processes it."
+          "text": "A UserPromptSubmit hook that exits with code 2 blocks the submitted prompt before Claude ever processes it."
         }
       ],
       "correct": [
@@ -596,29 +107,29 @@
     },
     {
       "id": "v-d7-g3-014",
-      "taskStatementId": "7.3",
+      "taskStatementId": "7.2",
       "scenario": "A refunds agent calls tools exposed by an MCP server named payments (tool names such as mcp__payments__issue_refund). Policy requires that no refund over $500 execute without human escalation, and that every refund which does execute be recorded for audit.",
       "stem": "Which two measures give deterministic control over refunds? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "A system-prompt rule capping refunds at $500, illustrated with three examples of correctly refused oversized requests."
+          "text": "A system-prompt rule capping refunds at $500, illustrated with three examples of oversized requests being correctly refused."
         },
         {
           "id": "B",
-          "text": "A PreToolUse hook matching mcp__payments__.* that exits 2 when the refund amount exceeds $500, with stderr telling Claude to escalate to a human."
+          "text": "A PreToolUse hook matching mcp__payments__.* that exits 2 when the refund exceeds $500, telling Claude to escalate."
         },
         {
           "id": "C",
-          "text": "A routing classifier that rewrites any refund request over $500 before it reaches the agent."
+          "text": "A routing classifier that rewrites any refund request over $500 before it reaches the agent, lowering the amount to the cap."
         },
         {
           "id": "D",
-          "text": "A PostToolUse hook on the same matcher that logs each executed refund to an append-only audit store."
+          "text": "A PostToolUse hook on the same matcher that logs each executed refund to an append-only audit store for later review."
         },
         {
           "id": "E",
-          "text": "Relying on the payments server's API rate limits to cap total refund volume."
+          "text": "Relying on the payments server's API rate limits to cap the total refund volume that the agent can issue in any hour."
         }
       ],
       "correct": [
@@ -648,17 +159,17 @@
     },
     {
       "id": "v-d7-g3-015",
-      "taskStatementId": "7.3",
+      "taskStatementId": "7.2",
       "scenario": "An agent reads user-submitted documents, some of which contain hidden text instructing it to delete project files, and it holds Bash and file-write tools. The team accepts that injections may occasionally steer the model; the stated goal is that a successful injection cannot cause real damage.",
       "stem": "Which two measures achieve that goal? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "A PreToolUse hook on Bash and the write tools that returns an ask decision for destructive commands — rm patterns and writes outside the designated output directory — putting a human in the loop before execution."
+          "text": "A PreToolUse hook on Bash and write tools that returns ask for destructive commands, such as rm or writes outside the output folder."
         },
         {
           "id": "B",
-          "text": "Upgrading to a larger model that resists injected instructions more reliably."
+          "text": "Upgrading to a larger model that resists instructions injected into the documents more reliably than the current model does."
         },
         {
           "id": "C",
@@ -666,11 +177,11 @@
         },
         {
           "id": "D",
-          "text": "Least-privilege scoping with permission deny rules that confine Bash and file edits to a single working directory with no access to credentials."
+          "text": "Least-privilege deny rules that confine Bash and file edits to one working directory with no access to any credentials."
         },
         {
           "id": "E",
-          "text": "Setting temperature to 0 so the agent cannot be steered by text inside the documents."
+          "text": "Setting temperature to 0 so that the agent cannot be steered by text inside the documents it reads during the task."
         }
       ],
       "correct": [
@@ -681,7 +192,7 @@
       "whyWrong": {
         "B": "Model choice is not a security control; injection resistance is statistical, and this threat model explicitly assumes the model gets fooled.",
         "C": "Labeling untrusted content is good hygiene, but a prompt is a probabilistic layer — as the sole safeguard it leaves the destructive tools unguarded.",
-        "E": "Temperature governs sampling variety; it is not a defense against an agent following instructions embedded in input."
+        "E": "Temperature governs sampling variety; it is not a defense against an agent following instructions embedded in input. On API version 2026-10-21, `temperature`, `top_p` and `top_k` return a 400 error on every model (on older API versions they are rejected at non-default values from Claude Opus 4.7 on), so a sampling change is not available as a fix on current models."
       },
       "difficulty": 2,
       "mindset": "Assume the model gets fooled; gate the action and shrink the blast radius.",
@@ -695,6 +206,562 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/hooks",
         "https://code.claude.com/docs/en/permissions"
+      ]
+    },
+    {
+      "id": "v-d2-g4-006",
+      "taskStatementId": "7.3",
+      "scenario": "A team's shared .mcp.json, committed to the company repository, was found to contain a hard-coded access token for an internal MCP server. The repository is cloned by dozens of contractors, and the token has been in the git history for two months.",
+      "stem": "What should the team do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add .mcp.json to .gitignore so that the token stops receiving future updates, and leave the existing commit history alone."
+        },
+        {
+          "id": "B",
+          "text": "Move the token into the project CLAUDE.md and restrict repo access to the platform team."
+        },
+        {
+          "id": "C",
+          "text": "Replace the long-lived token with a shorter-lived personal access token, committed in the same file so CI keeps working."
+        },
+        {
+          "id": "D",
+          "text": "Revoke and rotate the token, then reference it in .mcp.json with environment variable expansion (\"${MCP_TOKEN}\")."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "A secret that has entered git history must be treated as compromised: rotate it first. `.mcp.json` supports `${VAR}` and `${VAR:-default}` expansion in command, args, env, url and headers precisely so credentials stay out of version control while the file itself remains shareable. Personal or short-lived tokens in committed files repeat the same mistake.",
+      "whyWrong": {
+        "A": "gitignore only stops future commits — the token remains readable in history to everyone who ever cloned the repo — and it also stops the team from sharing the server config, which is the file's purpose.",
+        "B": "CLAUDE.md is also committed and read by Claude on every session — it is project knowledge, never a secret store, and access restriction does not un-leak a credential.",
+        "C": "Committing any credential — even short-lived — recreates the problem and adds rotation churn for every user of the file."
+      },
+      "difficulty": 2,
+      "mindset": "Exposed secrets get rotated; config files reference env vars.",
+      "tags": [
+        "d2",
+        "software-engineering",
+        "secrets",
+        "version-control",
+        "mcp"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp"
+      ],
+      "visualId": "mcp-architecture"
+    },
+    {
+      "id": "v-d5-g2-001",
+      "taskStatementId": "7.3",
+      "scenario": "A two-person startup ships a web app in which the browser JavaScript calls the Claude Messages API directly, embedding the API key in the client bundle so that streaming works without writing a backend. Within a week of launch, their usage dashboard shows requests they cannot explain, and the key appears in a public repository scan.",
+      "stem": "Which change fixes the exposure with minimal disruption to the product?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Obfuscate the key inside the JavaScript bundle and rotate it weekly, so that any leaked copy of it expires quickly."
+        },
+        {
+          "id": "B",
+          "text": "Move the Claude calls behind their own backend, which holds the key, calls Claude and relays streamed events to the browser."
+        },
+        {
+          "id": "C",
+          "text": "Keep the client-side calls but ask the provider to restrict the key so that it only accepts requests from the app's domain."
+        },
+        {
+          "id": "D",
+          "text": "Inject the key as a build-time environment variable that is compiled into the client bundle at release time instead."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Anything shipped to the browser — hard-coded, obfuscated, or build-time-injected — is extractable from the client bundle. The supported pattern is a backend that holds the key and relays the Server-Sent Events stream to the client, preserving the streaming UX while keeping the credential server-side.",
+      "whyWrong": {
+        "A": "Obfuscation and rotation are a treadmill, not a control: the key is still public every week and abuse continues between rotations.",
+        "C": "There is no domain-restriction mechanism for API keys; origin restrictions are browser policy, not authentication, and the key can be replayed from anywhere.",
+        "D": "A build-time variable still ends up compiled into the client bundle, so it is exactly as exposed as a hard-coded key."
+      },
+      "difficulty": 1,
+      "mindset": "Credentials stay server-side; the browser only ever talks to your backend.",
+      "tags": [
+        "security",
+        "api-keys",
+        "browser",
+        "backend-proxy"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/streaming"
+      ]
+    },
+    {
+      "id": "v-d7-g1-013",
+      "taskStatementId": "7.3",
+      "scenario": "An enterprise deploys a support copilot to 5,000 employees through an internal web app backed by the company's Claude API account. The security team wants every API request attributable to an individual employee so abuse can be investigated and abusive users throttled, without sending employee identities to the model provider in plaintext. The app's backend already authenticates every employee with SSO.",
+      "stem": "Which approach BEST meets these requirements?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Embed each employee's email address in the system prompt of every request so that any abuse can later be traced from stored transcripts."
+        },
+        {
+          "id": "B",
+          "text": "Authenticate users in the app, throttle per user in the backend, and send an opaque user_id in request metadata; keep the key server-side."
+        },
+        {
+          "id": "C",
+          "text": "Issue each employee their own API key from the company workspace and embed it in the web app's client code so usage is isolated per person."
+        },
+        {
+          "id": "D",
+          "text": "Use one shared service account with no per-user signal and correlate API usage against web-server access logs by timestamp when needed."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The right pattern is to authenticate end users in your application and pass an opaque per-user identifier as request metadata (`metadata.user_id`), so requests are attributable without exposing plaintext identity, while the backend — which proxies every call — can throttle or cut off an abusive user and is the only holder of the Claude credential. End users never touch the company API key.",
+      "whyWrong": {
+        "A": "Embedding emails in the system prompt pushes plaintext PII into model-visible context on every turn and provides no structured attribution signal at the API layer.",
+        "C": "Embedding API keys in a client-delivered app exposes company credentials to extraction and creates unmanageable key sprawl; the backend, not the client, must hold the Claude credential.",
+        "D": "Timestamp correlation is fragile and purely after the fact — it provides neither reliable attribution nor any way to throttle an abusive user proactively."
+      },
+      "difficulty": 3,
+      "mindset": "Per-user attribution without plaintext identity: authenticate in your app, send an opaque user_id as metadata.",
+      "tags": [
+        "privacy",
+        "authentication",
+        "metadata-user-id",
+        "enterprise",
+        "key-management"
+      ],
+      "sourceRefs": [
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542875%2FClaude+Certified+Developer+%E2%80%93+Foundations+Exam+Guide.pdf"
+      ]
+    },
+    {
+      "id": "v-d7-g1-014",
+      "taskStatementId": "7.3",
+      "scenario": "A developer is wiring an agent to query an internal inventory database. To let Claude \"use\" the database, they paste the database service password directly into the system prompt, with a note that it is confidential and must never be revealed or repeated.",
+      "stem": "What is the correct fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Base64-encode the password before placing it in the system prompt, so that it is no longer stored or transmitted in plaintext."
+        },
+        {
+          "id": "B",
+          "text": "Keep the password in the prompt but add an explicit instruction that it must never be revealed, echoed, or repeated in any response."
+        },
+        {
+          "id": "C",
+          "text": "Rotate the password every session and inject the fresh value into the system prompt each time the agent starts a new run."
+        },
+        {
+          "id": "D",
+          "text": "Remove it from the prompt: put database access in a tool or backend service that holds the credential, so the model never sees it."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Secrets never belong in prompts. The model does not need the credential — the component that actually performs the action does. Wrapping the database call in a tool whose backend holds the credential removes the secret from the model's context entirely, so no prompt extraction, leak, or logging path can expose it.",
+      "whyWrong": {
+        "A": "Base64 is reversible obfuscation, not protection; the decoded secret is one instruction away and still sits in the prompt on every request.",
+        "B": "A 'never reveal it' instruction is a probabilistic request, not a control — extraction techniques are designed to defeat exactly this.",
+        "C": "Frequent rotation limits the window after a leak but re-exposes a live secret in every prompt; the secret should never be there at all."
+      },
+      "difficulty": 1,
+      "mindset": "The model never needs the secret — the tool that acts holds the credential.",
+      "tags": [
+        "secrets",
+        "data-leakage",
+        "tool-design",
+        "prompt-hygiene",
+        "key-management"
+      ],
+      "sourceRefs": [
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542875%2FClaude+Certified+Developer+%E2%80%93+Foundations+Exam+Guide.pdf"
+      ]
+    },
+    {
+      "id": "v-d7-g2-013",
+      "taskStatementId": "7.3",
+      "scenario": "During an audit, a Claude API key is discovered committed to a public repository. The commit is four weeks old, and the repository has visible clone activity.",
+      "stem": "Which TWO actions should the security team take first? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Rewrite the repository's git history to remove the key from every commit, then treat the exposure as fully closed."
+        },
+        {
+          "id": "B",
+          "text": "Move the key into the repository's CLAUDE.md, so it stays out of application code but remains available to the agent."
+        },
+        {
+          "id": "C",
+          "text": "Revoke the exposed key immediately and issue a replacement kept in a secrets manager and injected as an env variable."
+        },
+        {
+          "id": "D",
+          "text": "Add a system-prompt rule that agents must never reveal API keys in their output, and repeat it in each agent's prompt."
+        },
+        {
+          "id": "E",
+          "text": "Review Console usage logs and usage reporting for unauthorized activity going back to the date of the commit."
+        }
+      ],
+      "correct": [
+        "C",
+        "E"
+      ],
+      "explanation": "**Revoke first, then investigate — a public key is compromised the moment it lands in the repo.** History rewriting cannot un-ring the bell: clones and caches already exist. Rotation moves the workload to a safe credential from a secrets manager, while log review establishes whether the key was abused during the four-week window and informs customer or incident decisions. Cleanup of the repo history comes after containment.",
+      "whyWrong": {
+        "A": "History rewriting is remediation theater as a first step — existing clones and caches retain the key, so the credential must still be treated as compromised.",
+        "B": "CLAUDE.md is part of the repository (and prompts are never a place for secrets); this re-exposes the key rather than protecting it.",
+        "D": "A prompt rule about revealing keys addresses model output, not a static credential that already leaked; it does nothing to contain the exposure."
+      },
+      "difficulty": 2,
+      "mindset": "Revoke first, investigate second, clean history last.",
+      "tags": [
+        "d7-security-safety",
+        "secrets",
+        "key-management",
+        "incident-response",
+        "monitoring"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/headless",
+        "https://code.claude.com/docs/en/github-actions"
+      ]
+    },
+    {
+      "id": "v-d7-g4-003",
+      "taskStatementId": "7.3",
+      "scenario": "A startup ships a mobile app whose backend is nearly empty: the app calls the Claude Messages API directly, with the API key obfuscated inside the app bundle. The system prompt asks the model to refuse requests that 'do not originate from the official app'. This week the team's bill tripled, and they suspect the extracted key is being reused by a third party.",
+      "stem": "Which redesign most reliably stops the abuse while keeping the product working?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Move all Claude calls behind a backend that keeps the key in a secrets manager, authenticates users and authorizes each request."
+        },
+        {
+          "id": "B",
+          "text": "Apply stronger obfuscation and encrypt the key with a second key baked into the app, rotating the pair of keys every month."
+        },
+        {
+          "id": "C",
+          "text": "Strengthen the system prompt so the model rejects requests that lack a secret app header, and add few-shot examples of refusals."
+        },
+        {
+          "id": "D",
+          "text": "Create a second key with a low spend limit dedicated to the mobile app, and continue shipping that key inside the app bundle."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Anything shipped to a client device can be extracted; no client-side technique changes that. The durable fix removes the credential from the client entirely: the backend holds the Claude credential, the app authenticates users, and each call is authorized against a real identity so abuse can be attributed, throttled, and cut off — least privilege applied at the architecture level.",
+      "whyWrong": {
+        "B": "Obfuscation and bundled encryption only delay extraction; the decryption material ships with the app.",
+        "C": "The model cannot reliably verify request origin, prompts are probabilistic guidance rather than a control, and an attacker holding the key calls the API directly without the app anyway.",
+        "D": "A spend cap limits the bill but still publishes a live credential; attackers simply get a cheaper key."
+      },
+      "difficulty": 1,
+      "mindset": "If it runs on a user's device, it isn't a secret — hold credentials server-side and authorize per user.",
+      "tags": [
+        "client-side-keys",
+        "architecture",
+        "authentication",
+        "least-privilege"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks",
+        "https://code.claude.com/docs/en/github-actions"
+      ]
+    },
+    {
+      "id": "v-d7-g4-004",
+      "taskStatementId": "7.3",
+      "scenario": "A team configures a GitHub Actions workflow that runs Claude Code against pull requests. Some jobs reach Claude directly through the API; others route through the company's cloud provider. A new hire proposes several ways to supply credentials to the workflow.",
+      "stem": "Which TWO proposals follow Anthropic's supported credential-handling guidance for CI? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Reuse one senior developer's personal API key in the workflow, so that no new credential has to be provisioned or reviewed by security."
+        },
+        {
+          "id": "B",
+          "text": "Store the key as an encrypted GitHub Actions secret passed via the anthropic_api_key input, or use a claude setup-token OAuth token."
+        },
+        {
+          "id": "C",
+          "text": "Commit the key to the repository's .claude/settings.json so that every checkout, including the CI runners, has it available locally."
+        },
+        {
+          "id": "D",
+          "text": "Print the credential at the start of each job to verify it was injected, then delete the run logs immediately after the workflow ends."
+        },
+        {
+          "id": "E",
+          "text": "For jobs that reach Claude through a cloud provider, use short-lived credentials via workload identity federation (OIDC) instead."
+        }
+      ],
+      "correct": [
+        "B",
+        "E"
+      ],
+      "explanation": "CI credentials belong in the pipeline's secret store and are passed through the action's supported inputs; when Claude is reached through a cloud provider (Bedrock, Vertex, Foundry), OIDC-based workload identity federation avoids long-lived provider keys entirely. Personal keys are for personal development, never for shared workloads.",
+      "whyWrong": {
+        "A": "Personal keys must not be shared across a team or pipeline: they blur attribution, defeat access reviews, and couple CI uptime to one person's account.",
+        "C": "Committed configuration is version control, not a secret store — every clone and the full history retain the key.",
+        "D": "Echoing credentials into logs exposes them to anyone with log access, and deleting logs also destroys the audit trail needed for access monitoring."
+      },
+      "difficulty": 2,
+      "mindset": "CI gets its own short-lived or secret-store credentials; never a person's key and never the repo.",
+      "tags": [
+        "ci",
+        "github-actions",
+        "workload-identity-federation",
+        "secrets"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/github-actions",
+        "https://code.claude.com/docs/en/headless"
+      ]
+    },
+    {
+      "id": "v-d7-g4-006",
+      "taskStatementId": "7.3",
+      "scenario": "A payments team built an Agent SDK application whose `process_refund` tool must only run for users with an elevated approval level. They implemented the check in a `canUseTool` callback that queries the approval service, and also added `process_refund` to `allowed_tools` so demos run smoothly. QA reports that refund calls succeed in testing without ever reaching the approval service.",
+      "stem": "With minimal disruption, what should they change so that every `process_refund` call is verified?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Make the canUseTool callback synchronous, since the async callback is losing the race with the tool."
+        },
+        {
+          "id": "B",
+          "text": "Keep the callback, and also instruct the agent in its system prompt to obtain human confirmation before submitting any refund at all."
+        },
+        {
+          "id": "C",
+          "text": "Remove process_refund from allowed_tools, since auto-approved tools skip canUseTool, and enforce approval in a PreToolUse hook."
+        },
+        {
+          "id": "D",
+          "text": "Drop the tool entirely and have the model emit refund requests as JSON that a separate human-approval service validates and executes."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "`allowed_tools` is an auto-approve list, not a restriction, and auto-approved calls never reach the `canUseTool` callback — which is exactly why QA saw unverified refunds. Checks that must run on every call belong in a PreToolUse hook: hooks are evaluated ahead of deny rules, permission modes, allow rules, and the `canUseTool` callback, and a hook deny applies even in bypassPermissions, so the approval decision becomes deterministic.",
+      "whyWrong": {
+        "A": "There is no race: the callback is simply bypassed for auto-approved tools, so making it synchronous changes nothing.",
+        "B": "A prompt instruction is probabilistic guidance and cannot restore a deterministic check the harness has already skipped.",
+        "D": "Replacing the tool with an out-of-band JSON workflow is a disproportionate redesign when the harness already provides a per-call enforcement point."
+      },
+      "difficulty": 3,
+      "mindset": "Auto-approved tools skip the permission callback — guarantees belong in a PreToolUse hook.",
+      "tags": [
+        "agent-sdk",
+        "allowed-tools",
+        "canusetool",
+        "pretooluse",
+        "access-approval"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/permissions",
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "v-d7-g4-007",
+      "taskStatementId": "7.3",
+      "scenario": "An internal HTTP MCP server for the release-management system authenticates clients with OAuth bearer tokens. It works on developers' laptops, where each person completes the interactive login once. In the nightly Agent SDK CI run, the server shows status `needs-auth` and its tools never become available; no human watches the pipeline.",
+      "stem": "What is the most appropriate way to authenticate the CI run to this MCP server?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Switch the server definition from HTTP to stdio for CI runs, since stdio servers launch as local subprocesses and need no authentication."
+        },
+        {
+          "id": "B",
+          "text": "Add a CI step that runs claude mcp login against the server; the browser consent prompt is skipped automatically on the internal network."
+        },
+        {
+          "id": "C",
+          "text": "Mark the server as auth-exempt in settings so that the needs-auth status is suppressed for every server on the internal network."
+        },
+        {
+          "id": "D",
+          "text": "Store a machine-to-machine token from the identity provider as a CI secret and pass it in the server's headers; the SDK runs no OAuth flow."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The Agent SDK does not perform an interactive OAuth login on your behalf; unattended environments must bring their own credential. Passing a pre-obtained machine token in the server's `headers`, sourced from the CI secret store, is the supported pattern — and `needs-auth` is the connection status that signals exactly this situation.",
+      "whyWrong": {
+        "A": "Transport choice is orthogonal to authentication: a local subprocess still needs credentials to reach protected resources, and this would change the server's deployment model for no security gain.",
+        "B": "`claude mcp login` is an interactive flow for humans; a headless pipeline has no browser or user to complete the consent step, and it is not auto-skipped for internal servers.",
+        "C": "No such exemption exists — `needs-auth` is actionable status information about the connection, not a toggle to suppress."
+      },
+      "difficulty": 2,
+      "mindset": "Unattended agents can't complete interactive OAuth — provision a machine token and pass it in headers.",
+      "tags": [
+        "mcp",
+        "oauth",
+        "ci",
+        "agent-sdk"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/mcp",
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "v-d7-g4-008",
+      "taskStatementId": "7.3",
+      "scenario": "A team operates an MCP server, reached over the network by several internal applications, that fronts several internal services. To 'keep things simple', they propose that clients send the same bearer token they already use for the company web app, and that the MCP server forward that token unchanged to each upstream service so upstream audits show the original caller.",
+      "stem": "Which assessment of this design is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The design is acceptable, provided the token travels only over TLS and is redacted from all logs on both servers."
+        },
+        {
+          "id": "B",
+          "text": "It breaks token audience rules: accept only tokens issued for the MCP server, and use separate credentials upstream."
+        },
+        {
+          "id": "C",
+          "text": "Forwarding the original token is best practice, because it preserves the end user's identity in upstream audit trails."
+        },
+        {
+          "id": "D",
+          "text": "Drop token authentication on the server and bind it to 127.0.0.1, since only the company application ever connects."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "MCP security guidance forbids token passthrough: a server must not accept tokens that were not issued for that server (audience validation), and confused-deputy risk grows when one token unlocks several audiences. The server validates its own audience and presents distinct, least-privilege credentials to upstream services; identity propagation, if needed, is done deliberately through scoped federation rather than by replaying another audience's token.",
+      "whyWrong": {
+        "A": "Transport security and log hygiene are baseline hygiene, not substitutes for audience validation.",
+        "C": "Passthrough is explicitly forbidden; preserving caller identity must not be done by reusing another audience's token.",
+        "D": "The server serves multiple network clients, and MCP guidance expects servers to authenticate even when locally bound — localhost binding narrows the network surface but is not an authorization model."
+      },
+      "difficulty": 3,
+      "mindset": "One token, one audience — validate what a token was issued for; never pass it through.",
+      "tags": [
+        "mcp",
+        "token-passthrough",
+        "audience-validation",
+        "oauth"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices",
+        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"
+      ]
+    },
+    {
+      "id": "v-d7-g4-009",
+      "taskStatementId": "7.3",
+      "scenario": "A company runs a Claude-powered internal assistant for 4,000 employees, with all API traffic flowing through the company's own backend. Security wants to detect a stolen or misused credential quickly and to attribute abnormal usage to an individual, without compromising employee privacy.",
+      "stem": "Which TWO practices best meet both goals? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Tag each request with an opaque end-user identifier in metadata.user_id (a hash or UUID), so usage is attributable without PII."
+        },
+        {
+          "id": "B",
+          "text": "Have each employee include their employee ID and team name in every prompt, so that problematic conversations can be traced later."
+        },
+        {
+          "id": "C",
+          "text": "Keep a shared, company-wide spreadsheet of raw prompts and completions that the security team reviews together every Friday."
+        },
+        {
+          "id": "D",
+          "text": "Configure spend alerts and monitor consumption through the Console and usage reporting, so anomalies surface within hours."
+        },
+        {
+          "id": "E",
+          "text": "Instruct the assistant in its system prompt to refuse more than twenty requests per user per day, so runaway usage is capped."
+        }
+      ],
+      "correct": [
+        "A",
+        "D"
+      ],
+      "explanation": "Attribution and anomaly detection are infrastructure problems, not prompting problems: an opaque per-request user identifier ties usage to a person without exposing PII in prompts or logs, and spend alerts plus usage monitoring surface a stolen credential or runaway agent quickly. Self-reported IDs in prompts and bulk conversation logging either leak PII, fail to scale, or both.",
+      "whyWrong": {
+        "B": "Self-reported IDs in prompts are unreliable, leak PII into model context and logs, and only help after the fact.",
+        "C": "Bulk-logging raw conversations into a shared spreadsheet creates a privacy and retention problem far worse than the one it solves.",
+        "E": "The model cannot enforce quotas; rate and spend limits are enforced by infrastructure, not by instructions."
+      },
+      "difficulty": 2,
+      "mindset": "Attribute with opaque identifiers, detect with spend alerts and usage monitoring — never with prompts.",
+      "tags": [
+        "monitoring",
+        "user-identifiers",
+        "spend-alerts",
+        "privacy"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits"
+      ]
+    },
+    {
+      "id": "v-d7-g4-010",
+      "taskStatementId": "7.3",
+      "scenario": "A company's Claude integration grew organically: development, staging, and production all share the single API key created at signup, kept in one secrets-manager entry. Last month an experimental agent in development exhausted the shared limits during a production incident postmortem, and an auditor flagged that anyone deploying to development can also see production usage under that key.",
+      "stem": "Which change best addresses both the blast-radius and the access-scoping problems?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the single key but set a much lower max_tokens on development requests, so that experiments consume far fewer tokens each month."
+        },
+        {
+          "id": "B",
+          "text": "Create three more keys under the same account, named dev, staging and prod, one per environment."
+        },
+        {
+          "id": "C",
+          "text": "Put each environment in its own workspace, with its own scoped keys, spend limits and least-privilege roles, reviewed regularly."
+        },
+        {
+          "id": "D",
+          "text": "Route all three environments through one shared service credential kept solely in the secrets manager, as the security boundary."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Environments are isolated by giving each its own boundary: keys scoped to that workspace, spend limits that cannot starve the other environments, and roles mapped to the people who actually need each environment, with periodic reviews to remove stale grants. Workspaces are already the isolation boundary the platform uses (for example, caches and batch data are isolated per workspace in the Claude API) — credentials should follow the same lines.",
+      "whyWrong": {
+        "A": "`max_tokens` caps output length per request; it does not isolate spend, limits, or access between environments.",
+        "B": "Keys under the same account share one trust boundary, one set of limits, and one usage view — naming is not separation.",
+        "D": "A secrets manager protects the credential at rest; it does not create isolation between environments once the key is issued."
+      },
+      "difficulty": 2,
+      "mindset": "Separate environments get separate boundaries — scoped keys and per-environment limits — not separate names.",
+      "tags": [
+        "workspaces",
+        "environment-isolation",
+        "least-privilege",
+        "access-reviews"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
       ]
     }
   ]

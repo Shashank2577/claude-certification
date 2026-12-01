@@ -1,0 +1,491 @@
+{
+  "certId": "developer",
+  "domainId": "d2-applications-integration",
+  "questions": [
+    {
+      "id": "v-d2-n2-012",
+      "taskStatementId": "2.2",
+      "stem": "The company has a zero-data-retention agreement with Anthropic, and the widget is meant for its customer portal. A front-end developer prototypes a chat widget that calls the Claude API directly from the browser with `fetch`. Every request fails:\n\n```json\n{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\n \"message\":\"CORS requests are not allowed for this Organization because of custom retention settings\"}}\n```\n\nThe key works fine from `curl`. What should the developer do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Rotate the API key, because this authentication_error means the key in the widget's bundle was revoked after it was exposed publicly."
+        },
+        {
+          "id": "B",
+          "text": "Add an Origin allowlist entry for the widget's domain in the Console, so that browser requests from that site are accepted."
+        },
+        {
+          "id": "C",
+          "text": "Remove the Origin header from the fetch call with a request option, so the API treats the browser call like a server-side request."
+        },
+        {
+          "id": "D",
+          "text": "Send the request from the app's own back end, which holds the key and relays the response to the browser; this is not a key problem."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "A 401 whose message begins \"CORS requests are not allowed for this Organization\" is **not a key problem**. Browsers add an `Origin` header, and this organization (here, because of custom data retention such as ZDR) cannot call the API directly from a browser. No change to the browser request fixes it; route the call through your back end. That is also where the API key belongs, rather than in a public bundle.",
+      "whyWrong": {
+        "A": "The docs say this specific 401 is not about the key; rotating it changes nothing (though a key shipped in a browser bundle should never be there anyway).",
+        "B": "There is no Console setting that allows browser origins for an organization blocked by its retention settings; the fix is architectural.",
+        "C": "Browsers set the Origin header themselves and scripts cannot remove it; the request would still be rejected."
+      },
+      "difficulty": 1,
+      "mindset": "Read the error message, not just the status: this 401 tells you the architecture is wrong.",
+      "tags": [
+        "data-boundary",
+        "browser",
+        "errors"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/manage-claude/authentication"
+      ]
+    },
+    {
+      "id": "v-d2-n2-013",
+      "taskStatementId": "2.2",
+      "stem": "The firm's compliance team reviewed the design before launch. A legal-research app shows Claude's answer in a chat pane. Requirements say users see only the final answer, never the model's reasoning. A developer enabled `thinking: {\"type\": \"adaptive\", \"display\": \"summarized\"}` to debug a prompt, and the UI now renders every content block in the response, so reasoning summaries appear above answers in production.\n\nWhich change meets the requirement?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Switch thinking to type disabled for production traffic, since disabled thinking is the only setting that stops thinking content appearing."
+        },
+        {
+          "id": "B",
+          "text": "Strip thinking blocks from the assistant turn before storing it, so later requests in the conversation no longer contain any reasoning."
+        },
+        {
+          "id": "C",
+          "text": "Ask Claude in the system prompt to keep its reasoning out of the answer text and to start the reply with the conclusion only."
+        },
+        {
+          "id": "D",
+          "text": "Render only text blocks in the UI and set display back to omitted, which returns thinking blocks with an empty thinking field."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Two controls apply. `display` decides whether thinking text is returned: `\"omitted\"` (the default on current models) returns thinking blocks with an empty `thinking` field, while `\"summarized\"` returns a summary. Separately, the UI should render only `text` blocks, because thinking blocks still arrive in `content`. Keep thinking blocks unchanged in history; they must be passed back as received.",
+      "whyWrong": {
+        "A": "Disabled thinking returns 400 on several current models (Opus 5.5 and Fable models always think; Sonnet 5.5 rejects disabled), and it would cost quality to fix a display problem.",
+        "B": "Modifying or dropping thinking blocks in the latest assistant turn can cause a 400 on tool-use continuations, and it does not change what the UI rendered.",
+        "C": "The visible reasoning comes from rendering thinking blocks, not from the answer text, so a prompt line does not remove it."
+      },
+      "difficulty": 2,
+      "mindset": "Separate what the API returns from what your UI renders.",
+      "tags": [
+        "thinking",
+        "display",
+        "ui-boundary"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/thinking"
+      ]
+    },
+    {
+      "id": "v-d2-n2-014",
+      "taskStatementId": "2.2",
+      "stem": "A company hosts an Agent SDK service on shared build servers. The same code behaves differently from server to server: on one host it refuses to run certain shell commands, and on another it follows formatting rules nobody on the team wrote. Each server has different files under `~/.claude/` and some checkouts contain `.claude/settings.local.json`. The requirement is identical behavior on every host, configured only in code.\n\nWhat is the right configuration?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Set setting_sources to an empty list and pass the needed prompt, tools and permissions explicitly in the options, so no host's files load."
+        },
+        {
+          "id": "B",
+          "text": "Use the claude_code preset with excludeDynamicSections enabled, which strips host-specific context out of the system prompt on every host."
+        },
+        {
+          "id": "C",
+          "text": "Delete ~/.claude on each build server during provisioning, and add a check to the deploy script that fails if the directory reappears."
+        },
+        {
+          "id": "D",
+          "text": "Pin the model ID and the SDK version in the service's lockfile, so all hosts resolve the same model and the same default settings files."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "With `setting_sources` omitted, `query()` loads the same filesystem settings as the CLI: user, project and local, including CLAUDE.md and permission rules from whatever host it runs on. Passing `setting_sources=[]` disables user, project and local settings, so behavior comes only from what the code passes (endpoint-managed policy still loads by design).",
+      "whyWrong": {
+        "B": "excludeDynamicSections moves per-user context such as the auto-memory location out of the system prompt for caching; it does not stop settings files or CLAUDE.md from loading.",
+        "C": "Deleting files on each host is a fragile operational control that misses project and local files in checkouts, and it fails silently when someone recreates them.",
+        "D": "Pinning versions makes the model and SDK identical, but the differences come from host files that the SDK still loads by default."
+      },
+      "difficulty": 3,
+      "mindset": "Hosted agents should take configuration from code, not from whatever files the host has.",
+      "tags": [
+        "agent-sdk",
+        "setting-sources",
+        "surfaces"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/python",
+        "https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts"
+      ]
+    },
+    {
+      "id": "v-d2-n2-015",
+      "taskStatementId": "2.2",
+      "stem": "The goal is a shared reference the whole team can rely on. During design review for a product that combines a Messages API back end, an Agent SDK worker and developers using Claude Code, the team keeps finding instructions that apply on one surface but not another. To settle it, an architect lists claims about where instructions come from. Which TWO claims are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "A Messages API request is shaped only by what it carries (system, messages, tools); nothing from other surfaces is added."
+        },
+        {
+          "id": "B",
+          "text": "In Claude Code and the Agent SDK, CLAUDE.md content is delivered in the conversation as project context, not inside the system prompt."
+        },
+        {
+          "id": "C",
+          "text": "Agent SDK query() with no system_prompt uses the full Claude Code prompt, so it behaves the same as claude -p in the same directory."
+        },
+        {
+          "id": "D",
+          "text": "A claude.ai Project's custom instructions also apply to API calls made with keys from the same organization and workspace."
+        },
+        {
+          "id": "E",
+          "text": "The Messages API loads a CLAUDE.md file automatically when the calling process runs in a directory that contains one."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "The API is a pure request/response surface: only `system`, `messages` and `tools` in the request shape it. Claude Code and the Agent SDK deliver CLAUDE.md as conversation context (system reminders), not inside the system prompt, which is why it applies with any system prompt option.",
+      "whyWrong": {
+        "C": "With no system_prompt, the SDK uses a **minimal** prompt covering tool calling only, without the claude_code preset's guidance and safety instructions; this deliberately differs from claude -p.",
+        "D": "claude.ai Project instructions apply inside claude.ai only; API requests never see them.",
+        "E": "CLAUDE.md is read by Claude Code and the Agent SDK, not by the Messages API."
+      },
+      "difficulty": 2,
+      "mindset": "Map every instruction to the surface and channel that actually delivers it.",
+      "tags": [
+        "surfaces",
+        "claude-md",
+        "agent-sdk"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts",
+        "https://code.claude.com/docs/en/memory"
+      ]
+    },
+    {
+      "id": "v-d2-n2-016",
+      "taskStatementId": "2.3",
+      "stem": "A team commits this change to the repository's project settings:\n\n```diff\n# .claude/settings.json\n- \"model\": \"claude-sonnet-5-5\"\n+ \"model\": \"claude-opus-5-5\"\n```\n\nThree environments use the repo: Priya's laptop has `\"model\": \"claude-sonnet-5-5\"` in `.claude/settings.local.json`; the CI review job runs `claude -p --model claude-haiku-5-5 ...`; Sam's laptop has no local settings and `\"model\": \"claude-fable-5-2\"` in `~/.claude/settings.json`. No managed settings exist. After the merge, which environments run Opus 5.5?",
+      "options": [
+        {
+          "id": "A",
+          "text": "All three, because the committed project file is the shared source of truth and is applied over each machine's personal settings."
+        },
+        {
+          "id": "B",
+          "text": "Priya's laptop and Sam's laptop, because a command-line flag outranks project settings but personal files never override committed ones."
+        },
+        {
+          "id": "C",
+          "text": "Only Sam's laptop, because local settings and the --model flag both outrank project settings, while user settings rank below them."
+        },
+        {
+          "id": "D",
+          "text": "Only the CI job, because the --model flag is ignored when project settings name a model, and both laptops keep their personal files."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Settings precedence is **managed > command-line arguments > local project > shared project > user**. Priya's `settings.local.json` outranks the project file, so she stays on Sonnet 5.5. The CI job's `--model` flag outranks both, so it stays on Haiku 5.5. Sam has only a user-level value, which ranks below the project file, so he moves to Opus 5.5. Before merging a config change, map which environments it actually reaches.",
+      "whyWrong": {
+        "A": "Project settings sit below local settings and CLI arguments, so the commit does not reach Priya or the CI job.",
+        "B": "Local settings outrank the shared project file by design (they are personal overrides), so Priya keeps Sonnet; and the CI flag outranks the project file too.",
+        "D": "The CLI flag outranks project settings, so CI keeps Haiku; and Sam's user-level value ranks below the project file, so he does move to Opus."
+      },
+      "difficulty": 3,
+      "mindset": "Before you ship a config change, trace precedence for each environment it touches.",
+      "tags": [
+        "settings-precedence",
+        "environments",
+        "model-config"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings"
+      ]
+    },
+    {
+      "id": "v-d2-n2-017",
+      "taskStatementId": "2.3",
+      "stem": "A repository's PR-review workflow uses the Claude Code GitHub Action:\n\n```yaml\n- uses: anthropics/claude-code-action@v1\n  with:\n    anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}\n    prompt: \"/review\"\n    claude_args: \"--max-turns 8\"\n```\n\nProduction evals for the review rubric were run against `claude-sonnet-5-5`. After a Claude Code update, review comments change style and the token cost per run jumps, though nothing in the repository changed. What is the best fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Pin the action itself to a commit SHA instead of @v1, so the workflow file cannot pick up newer action code between runs."
+        },
+        {
+          "id": "B",
+          "text": "Raise --max-turns so that the reviewer has room to finish, since the cost jump shows reviews are now being cut off partway."
+        },
+        {
+          "id": "C",
+          "text": "Add --model claude-sonnet-5-5 to claude_args, since without --model the action uses Claude Code's default model, which can change."
+        },
+        {
+          "id": "D",
+          "text": "Set the model in each developer's .claude/settings.local.json, so local runs and the GitHub Action both resolve the evaluated model."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Without `--model` in `claude_args`, the GitHub Action uses **Claude Code's default model**, which can change with a Claude Code release. Pin the model the rubric was evaluated against with a full model ID in `claude_args` (or in committed project settings), so a model change becomes a reviewed edit rather than a side effect of an update.",
+      "whyWrong": {
+        "A": "Pinning the action version is good supply-chain hygiene, but the action still runs Claude Code's default model unless the workflow names one.",
+        "B": "Nothing in the scenario points to truncation; more turns would raise cost further and leave the model unpinned.",
+        "D": "settings.local.json is personal and not committed, so the CI checkout never sees it."
+      },
+      "difficulty": 2,
+      "mindset": "Every environment that matters should name the model it was evaluated on.",
+      "tags": [
+        "model-pinning",
+        "ci",
+        "github-actions"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/github-actions",
+        "https://platform.claude.com/docs/en/models/overview"
+      ]
+    },
+    {
+      "id": "v-d2-n2-018",
+      "taskStatementId": "2.3",
+      "stem": "A team stores prompts in a config service. Both staging and production read the prompt tagged `latest` at startup and every 10 minutes. On Tuesday an engineer edited `latest` to try a new tone in staging, and within 10 minutes production users got the untested prompt. The eval suite runs only in the staging pipeline.\n\nWhich change gives each environment a controlled prompt?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a second tag called latest-prod that production reads, and ask engineers to edit it only after staging looks good to them."
+        },
+        {
+          "id": "B",
+          "text": "Run the eval suite against production traffic every 10 minutes too, so a bad prompt is caught there within one refresh cycle."
+        },
+        {
+          "id": "C",
+          "text": "Cache the prompt in production for 24 hours instead of 10 minutes, so staging edits take a day to reach users and can be reverted."
+        },
+        {
+          "id": "D",
+          "text": "Give prompts immutable version IDs and have each environment pin one in its deploy config; promote to prod only after evals pass."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The defect is that both environments follow a **mutable pointer**, so any edit is an unreviewed production deploy. Prompts should be versioned release artifacts with immutable IDs; each environment pins the version in its own deploy configuration, and production moves only by a reviewed promotion after the eval gate passes. Rollback is then redeploying the previous version.",
+      "whyWrong": {
+        "A": "A second mutable tag still lets one edit change production with no gate, and \"looks good\" is not an eval result.",
+        "B": "Evaluating after users already receive the prompt detects the damage rather than preventing it, at the cost of a constant eval load.",
+        "C": "A longer cache only delays the same uncontrolled change; production still follows whatever the tag says a day later."
+      },
+      "difficulty": 3,
+      "mindset": "Environments should pin versions; promotion is a decision, not a side effect.",
+      "tags": [
+        "prompt-versioning",
+        "environments",
+        "release-gates"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d2-n2-019",
+      "taskStatementId": "2.3",
+      "stem": "The plugin is distributed to about 200 engineers. A platform team publishes a `deploy-tools` plugin that needs the `secrets-vault` plugin from the same marketplace. Users report two problems: some installs run deploy commands without `secrets-vault` working, and a fix pushed last week never reached users even though the code changed. The manifest has `\"version\": \"1.2.0\"`, unchanged since the fix. Which TWO changes address these problems? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Declare secrets-vault in the manifest's dependencies field, with a version constraint if needed, so the requirement ships with the plugin."
+        },
+        {
+          "id": "B",
+          "text": "Bump the manifest version when releasing the fix, since a set version keeps users on that version until it changes."
+        },
+        {
+          "id": "C",
+          "text": "Remove the version field entirely, so every user is pinned to the release that the marketplace listed when they first installed it."
+        },
+        {
+          "id": "D",
+          "text": "Add a CLAUDE.md at the plugin root telling Claude to check that secrets-vault is installed before running any deploy command."
+        },
+        {
+          "id": "E",
+          "text": "Ask each user to add secrets-vault to enabledPlugins in their own ~/.claude/settings.json before installing deploy-tools."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "`dependencies` in `plugin.json` declares the other plugins this one needs (by name, `name@marketplace`, or an object with a `version` constraint), so the requirement lives in the manifest instead of in user instructions. And `version` pins users: setting it keeps them on that version until you change it, so a fix shipped without a version bump does not reach them. Running `claude plugin validate --strict` in CI is a good way to catch manifest warnings before release.",
+      "whyWrong": {
+        "C": "Removing version does not pin anyone to a marketplace listing; it changes how updates are detected, and it does nothing about the missing dependency.",
+        "D": "A CLAUDE.md at the plugin root is not loaded as context (claude plugin validate warns about it); instructions that must load belong in a skill, and a dependency belongs in the manifest.",
+        "E": "Per-user manual steps are exactly the drift that a declared dependency removes, and users who skip the step still get a broken install."
+      },
+      "difficulty": 2,
+      "mindset": "Declare dependencies and versions in the manifest; do not rely on users or prose.",
+      "tags": [
+        "plugins",
+        "dependencies",
+        "versioning"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/plugins-reference"
+      ]
+    },
+    {
+      "id": "v-d2-n2-020",
+      "taskStatementId": "2.4",
+      "stem": "The product team upgraded the model last week to improve answer quality. After a model upgrade with adaptive thinking on by default, a chat UI shows blank answers for complex questions, while simple ones still work. The stream handler:\n\n```python\nfor event in stream:\n    if event.type == \"content_block_delta\" and event.delta.type == \"text_delta\":\n        ui.append(event.delta.text)\n    elif event.type == \"content_block_stop\":\n        ui.finish()          # response complete\n        break\n```\n\nWhat is the defect?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The handler ends at the first content_block_stop, which on complex questions closes a thinking block that arrives before any text; finish on message_stop."
+        },
+        {
+          "id": "B",
+          "text": "Thinking deltas are being appended to the UI as text, which overwrites the visible answer; filter on delta.type so only text_delta events are rendered."
+        },
+        {
+          "id": "C",
+          "text": "The stream is missing an error-event branch, so overloaded_error events on complex questions abort the stream silently with no text."
+        },
+        {
+          "id": "D",
+          "text": "Adaptive thinking consumes the max_tokens budget on complex questions before text starts; raise max_tokens so the answer has room."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "`content_block_stop` closes **one content block**, not the message. With adaptive thinking, complex requests start with a thinking block (index 0); the handler sees that block's `content_block_stop`, declares the response complete and breaks before the text block begins. Simple requests skip thinking, which is why they work. Finish only on `message_stop`, track blocks by index and type, and read `stop_reason` from `message_delta`.",
+      "whyWrong": {
+        "B": "The handler already renders only text_delta events; thinking deltas (empty under the default display) are not appended.",
+        "C": "Handling error events is necessary, but these blanks are deterministic on complex prompts and occur on successful streams, which points at the terminal-event logic.",
+        "D": "A max_tokens stop would still emit message_delta and message_stop with stop_reason max_tokens; the handler breaks before any of that can happen."
+      },
+      "difficulty": 2,
+      "mindset": "Know which event ends a block and which ends the message.",
+      "tags": [
+        "streaming",
+        "terminal-events",
+        "thinking"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/streaming",
+        "https://platform.claude.com/docs/en/build-with-claude/thinking"
+      ]
+    },
+    {
+      "id": "v-d2-n2-021",
+      "taskStatementId": "2.4",
+      "stem": "A coding assistant calls Claude Opus 5.5 with `speed: \"fast\"` for interactive edits. At peak hours some requests fail with 429 and a short `retry-after`. The team's fallback logic catches every 429 and resends the request to Claude Haiku 5.5 at standard speed, and users report noticeably weaker edits during those periods:\n\n```python\nexcept anthropic.RateLimitError:\n    std = {k: v for k, v in req.items() if k != \"speed\"}\n    return client.messages.create(**{**std, \"model\": \"claude-haiku-5-5\"})\n```\n\nWhat is the better fallback?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the Haiku 5.5 fallback but add a retry loop first that waits 60 seconds on every 429, so the fast requests usually succeed in the end anyway."
+        },
+        {
+          "id": "B",
+          "text": "Retry the same model without speed (standard speed); fast mode has its own rate limit, and waiting on its short retry-after is also an option."
+        },
+        {
+          "id": "C",
+          "text": "Move the interactive edits to the Message Batches API at peak hours, since batch requests do not count against the fast mode rate limits."
+        },
+        {
+          "id": "D",
+          "text": "Request fast mode on Claude Haiku 5.5 instead, since smaller models get a larger fast mode rate limit and keep the edits responsive."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Fast mode has a **dedicated rate limit**, separate from standard limits, and its 429 carries a `retry-after` that is usually short. The documented fallback is to retry **without `speed: \"fast\"`** on the same model, which keeps quality and only gives up speed (expect a prompt-cache miss, since the two speeds don't share cached prefixes). Alternatively, let the SDK wait out the short `retry-after`. Switching model tier changes output quality for a capacity condition.",
+      "whyWrong": {
+        "A": "A fixed 60-second wait ignores the short retry-after the API sends, and the Haiku fallback still downgrades quality.",
+        "C": "Batches are for latency-tolerant work; interactive edits need realtime answers, and fast mode is not available with batches anyway.",
+        "D": "Fast mode is available only on a few models (Opus 5.5, Fable 5.2, Mythos 5.2); requesting it on Haiku 5.5 returns an error."
+      },
+      "difficulty": 2,
+      "mindset": "Fall back along the dimension that failed: speed, not model quality.",
+      "tags": [
+        "fallback",
+        "fast-mode",
+        "rate-limits"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/fast-mode",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d2-n2-022",
+      "taskStatementId": "2.4",
+      "stem": "A shared client wraps every Messages call:\n\n```python\nRETRYABLE = {400, 429}\nfor attempt in range(5):\n    try:\n        return client.with_options(max_retries=0).messages.create(**req)\n    except anthropic.APIStatusError as e:\n        if e.status_code in RETRYABLE:\n            time.sleep(1)\n            continue\n        raise    # 529, 500, everything else fails immediately\n```\n\nIncidents: malformed requests are retried five times, and during overload spikes users see hard failures. Which TWO changes correct the policy? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Increase the fixed sleep to 5 seconds, so that each retried 400 has more time for the server-side validation state to settle."
+        },
+        {
+          "id": "B",
+          "text": "Remove 400 from the retryable set: invalid_request_error is deterministic, so the request must be fixed rather than resent."
+        },
+        {
+          "id": "C",
+          "text": "Retry 529 overloaded_error and 5xx (unless x-should-retry is false) with exponential backoff and jitter, honoring retry-after."
+        },
+        {
+          "id": "D",
+          "text": "Switch to the Message Batches API for all traffic, since batches absorb overload and never return 429 or 529 errors to the caller."
+        },
+        {
+          "id": "E",
+          "text": "Retry every exception, including connection errors and 401s, so that no request is ever lost to a transient condition."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "The policy has the error classes inverted. **400 `invalid_request_error`** fails identically on every attempt, so retrying only adds latency. **529 `overloaded_error`** and most 5xx are transient and should be retried with exponential backoff and jitter, honoring `retry-after` and the `x-should-retry` header (the SDK's default retry logic does exactly this, for connection errors, timeouts, 408, 409, 429 and 5xx). 429 stays retryable, except the tier spend-cap 429 (`enforced_spend_limit_reached`), which needs an alert instead.",
+      "whyWrong": {
+        "A": "A longer sleep only delays the same guaranteed 400 failure; it fixes neither problem.",
+        "D": "Batches suit latency-tolerant bulk work, not interactive traffic, and the client would still need correct error handling for the requests it does send.",
+        "E": "A 401 means the key is malformed, revoked or expired; retrying cannot fix it and only delays the alert."
+      },
+      "difficulty": 3,
+      "mindset": "Classify before you retry: transient vs deterministic.",
+      "tags": [
+        "retries",
+        "error-classes",
+        "529",
+        "400"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    }
+  ]
+}

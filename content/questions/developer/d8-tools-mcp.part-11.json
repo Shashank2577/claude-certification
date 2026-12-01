@@ -1,0 +1,137 @@
+{
+  "certId": "developer",
+  "domainId": "d8-tools-mcp",
+  "questions": [
+    {
+      "id": "v-d8-n4-001",
+      "taskStatementId": "8.1",
+      "stem": "An order-support agent's `get_stock` tool wraps a read-only inventory service. During the nightly cache rebuild (about 20 seconds), the service returns HTTP 503 with `Retry-After: 2`. The tool passes the failure straight back:\n\n```json\n{\"type\":\"tool_result\",\"tool_use_id\":\"toolu_01\",\"is_error\":true,\n \"content\":\"inventory service error 503\"}\n```\n\nClaude then tells customers that stock information is unavailable, although a request two seconds later succeeds. What is the best change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Return the full 503 response body and stack trace in the tool_result, so that Claude has enough detail to decide by itself how to handle the outage."
+        },
+        {
+          "id": "B",
+          "text": "Add a system-prompt line telling Claude to apologize and ask customers to try again later whenever the stock tool returns any error to it."
+        },
+        {
+          "id": "C",
+          "text": "Inside the tool, retry the idempotent GET with a short backoff that honors Retry-After, and return a structured error only after a few attempts fail."
+        },
+        {
+          "id": "D",
+          "text": "Move the agent to a more capable model tier, which is better at recovering from tool errors and will retry the call on its own when it fails."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The failure is **transient and well-signalled** (503 with `Retry-After`) on an **idempotent read**, so the execution side should absorb it: retry briefly inside the tool, honoring the header, and only surface an error after a bounded number of attempts. When an error does reach the model it should be structured and actionable (retryable or not, and when). Pushing a transient blip up to the model turns a two-second wait into a failed conversation.",
+      "whyWrong": {
+        "A": "Raw stack traces add tokens without telling the model what to do; the tool knows the error is transient and should handle it.",
+        "B": "An apology instruction makes the failure polite, not rarer; customers still lose an answer that a two-second retry would have produced.",
+        "D": "Recovery from a transient backend error belongs in deterministic tool code; a model choice does not make retries reliable."
+      },
+      "difficulty": 2,
+      "mindset": "Tools absorb transient, retryable failures; the model gets minimal, actionable results.",
+      "tags": [
+        "retry",
+        "tool-errors",
+        "response-shaping"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/writing-tools-for-agents",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ]
+    },
+    {
+      "id": "v-d8-n4-002",
+      "taskStatementId": "8.3",
+      "stem": "A team's internal Q&A app calls the Messages API directly. Product wants every answer in the house style: a one-sentence summary first, then at most three bullets, no headings. An engineer proposes building either a `house-style` Skill or an MCP server with a `format_answer` prompt. The style applies to every request of this one app, never changes, and no other application needs it. What should the team do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Package the style as a Skill, so that Claude loads the formatting procedure only when it judges that a request needs a styled answer."
+        },
+        {
+          "id": "B",
+          "text": "Add a few lines describing the style, with one short example, to the app's system prompt, and check the format in the app's eval set."
+        },
+        {
+          "id": "C",
+          "text": "Expose a `format_answer` prompt from a new MCP server, so that the style lives in one place and can be versioned like other tooling."
+        },
+        {
+          "id": "D",
+          "text": "Add a custom `format_answer` tool that Claude must call last on every turn, passing in its draft so that the tool can return the styled version."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "This is a **fixed, always-on instruction for one application**. The simplest mechanism that fits is the system prompt, with an example and an eval check so the format stays correct. Skills earn their place for procedures loaded on demand; MCP servers for capabilities shared across applications or maintained by another team; custom tools for actions the app must execute. None of those is needed here.",
+      "whyWrong": {
+        "A": "A Skill loads on Claude's judgement, which is the wrong trigger for a rule that applies to every answer, and it adds a moving part for one app.",
+        "C": "An MCP server is for capabilities shared across apps or owned elsewhere; a single app's fixed style does not need a server to deploy and secure.",
+        "D": "A formatting tool round-trips every draft for something the model can do in one pass, adding latency and tokens to each turn."
+      },
+      "difficulty": 1,
+      "mindset": "Do not reach for a mechanism when a clear instruction in the right place is enough.",
+      "tags": [
+        "system-prompt",
+        "mechanism-selection",
+        "skills",
+        "mcp"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+        "https://platform.claude.com/docs/en/agents-and-tools/agent-skills/overview"
+      ]
+    },
+    {
+      "id": "v-d8-n4-003",
+      "taskStatementId": "8.1",
+      "stem": "A finance agent on Claude Sonnet 5.5 has six well-described tools. On a 120-task eval, tool selection and arguments are almost always right, but multi-step reconciliations fail at the final reasoning step:\n\n```text\nconfig                      correct tool calls   task success   p95 latency\nSonnet 5.5, effort high     98%                  71%            14 s\nSonnet 5.5, effort xhigh    98%                  73%            21 s\nOpus 5.5,   effort high     99%                  94%            19 s\n```\n\nThe latency limit is 30 s and the budget allows Opus. What is the best change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Split the six tools into twelve narrower tools, so that each reconciliation step maps to exactly one call and the model has less to reason about."
+        },
+        {
+          "id": "B",
+          "text": "Raise effort on Sonnet 5.5 to `max` for every request, since higher effort already improved task success slightly at the `xhigh` level."
+        },
+        {
+          "id": "C",
+          "text": "Rewrite the six tool descriptions with longer usage guidance and examples, so that the model sequences its calls better during reconciliations."
+        },
+        {
+          "id": "D",
+          "text": "Run the reconciliation agent on Claude Opus 5.5 at high effort, and keep the 120-task eval as the gate for this and future changes."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The eval separates the two layers: **tool use is already correct** (98-99% correct calls), so descriptions and tool-set shape are not the problem. The failures are in the final reasoning, where more effort on the same model barely helps (71% to 73%) and a stronger model fixes most of it (94%) within the latency and cost limits. A larger tier is the evidence-backed choice, with the eval kept as the regression gate.",
+      "whyWrong": {
+        "A": "More, narrower tools enlarge the tool set and the number of calls without touching the reasoning step that fails.",
+        "B": "The data show effort gains of two points per step; max effort adds latency for a small expected gain compared with the stronger model.",
+        "C": "Tool calls are already right 98% of the time; better descriptions address selection and arguments, which are not what is failing."
+      },
+      "difficulty": 2,
+      "mindset": "Read the eval by layer: when tool use is right and reasoning fails, the model tier is the lever.",
+      "tags": [
+        "model-tier",
+        "eval",
+        "tool-set",
+        "effort"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+        "https://platform.claude.com/docs/en/build-with-claude/effort"
+      ]
+    }
+  ]
+}

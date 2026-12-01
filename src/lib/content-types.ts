@@ -5,6 +5,8 @@ export type CertId = string;
 export interface TaskStatement {
   id: string;
   text: string;
+  /** Optional skill weight inside the domain (any unit; only ratios matter). Mocks sample in proportion when every task has one. */
+  weight?: number;
 }
 
 export interface Domain {
@@ -17,7 +19,10 @@ export interface Domain {
 }
 
 export interface ExamInfo {
+  /** Items on the real exam, scored and unscored. Mocks use this many and score all of them. */
   questionCount: number;
+  /** Items the real exam actually scores (e.g. 60 of 70). Display only. */
+  scoredCount?: number;
   durationMinutes: number;
   passingScore: number;
   scoreScale: string;
@@ -149,11 +154,68 @@ export interface Resource {
   estMinutes: number;
 }
 
-export interface Insights {
+/** Insight items may be scoped to some certs; no `certIds` (or an empty list) means every cert. */
+export interface CertScoped {
+  certIds?: CertId[];
+}
+
+export interface MindsetPrinciple extends CertScoped {
+  id: string;
+  title: string;
+  body: string;
+  example: string;
+}
+
+/** A plain string (shown for every cert) or `{ text, certIds }` in insights.json. */
+export type ScopedText = string | ({ text: string } & CertScoped);
+
+/** insights.json as stored. */
+export interface InsightsFile {
   candidateReports: { source: string; url: string; cert: string; summary: string; tips: string[] }[];
-  mindsetPrinciples: { id: string; title: string; body: string; example: string }[];
+  mindsetPrinciples: MindsetPrinciple[];
+  examDayChecklist: ScopedText[];
+  commonMistakes: ScopedText[];
+}
+
+/** Insights already filtered for one cert, ready to render. */
+export interface Insights {
+  candidateReports: InsightsFile["candidateReports"];
+  mindsetPrinciples: MindsetPrinciple[];
   examDayChecklist: string[];
   commonMistakes: string[];
+}
+
+function appliesTo(item: CertScoped, certId: CertId | null | undefined): boolean {
+  const ids = Array.isArray(item.certIds) ? item.certIds : [];
+  return ids.length === 0 || (!!certId && ids.includes(certId));
+}
+
+function scopedText(item: unknown): ({ text: string } & CertScoped) | null {
+  if (typeof item === "string") return item.trim() ? { text: item } : null;
+  if (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string" && (item as { text: string }).text.trim()) {
+    return item as { text: string } & CertScoped;
+  }
+  return null;
+}
+
+/**
+ * Keep global items plus those scoped to `certId`. Malformed entries are dropped.
+ * With no active cert, only global items show.
+ */
+export function filterInsights(file: Partial<InsightsFile>, certId: CertId | null | undefined): Insights {
+  const texts = (list: unknown) =>
+    (Array.isArray(list) ? list : [])
+      .map(scopedText)
+      .filter((t): t is { text: string } & CertScoped => !!t && appliesTo(t, certId))
+      .map((t) => t.text);
+  return {
+    candidateReports: Array.isArray(file.candidateReports) ? file.candidateReports : [],
+    mindsetPrinciples: (Array.isArray(file.mindsetPrinciples) ? file.mindsetPrinciples : []).filter(
+      (p) => !!p && typeof p === "object" && typeof p.id === "string" && appliesTo(p, certId),
+    ),
+    examDayChecklist: texts(file.examDayChecklist),
+    commonMistakes: texts(file.commonMistakes),
+  };
 }
 
 export type PlanBlockKind = "lesson" | "quiz" | "flashcards" | "mock" | "review" | "resource";

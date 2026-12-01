@@ -1,0 +1,1100 @@
+{
+  "certId": "professional",
+  "domainId": "d3-integration",
+  "questions": [
+    {
+      "id": "p-d3-n2-001",
+      "taskStatementId": "3.8",
+      "stem": "A nightly job re-scores 400,000 archived support tickets with Claude. Results are needed by 08:00; nobody reads them before then. The job starts at 02:00 by releasing all work to 300 workers at once. Error log from last night:\n\n```text\n02:00:04  429 rate_limit_error  error_code=ramp_limit_exceeded  retry-after: 12\n02:00:05  429 rate_limit_error  error_code=ramp_limit_exceeded  retry-after: 11\n...       (31% of requests in the first 20 minutes)\nConsole usage at 02:00-02:20: input tokens/min = 41% of the org's ITPM limit\n```\n\nThe platform lead proposes requesting a higher usage tier. Which change BEST removes the errors for this workload?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Request the higher usage tier as proposed, so the organization's ITPM and OTPM limits rise well above what the job sends in its first few minutes."
+        },
+        {
+          "id": "B",
+          "text": "Submit the re-scoring as Message Batches, which are not subject to ramp limits, cost 50% less and usually finish well inside the window."
+        },
+        {
+          "id": "C",
+          "text": "Keep the 300 workers but raise the SDK's max_retries to 10, so each request that hits the ramp limit eventually succeeds without manual reruns."
+        },
+        {
+          "id": "D",
+          "text": "Route each request that receives a 429 to a second model, whose separate rate limit absorbs the overflow until the first model has capacity again."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The trace shows `ramp_limit_exceeded` while usage is at 41% of ITPM. A ramp limit caps **how fast** token usage can grow after a sharp increase; it is not the per-minute rate limit, so a bigger tier does not address it. For a deferrable bulk job, the Message Batches API is the clean fix: batches are **not subject to ramp limits**, cost 50% less, and most finish within an hour (the hard window is 24 hours), so the 08:00 deadline is safe.\n\nThe other documented fix, starting low and increasing by at most one step per minute, would also work; it just keeps paying full price for a job nobody is waiting on. Batch is the wrong tool for live traffic, but here it is the right one.",
+      "whyWrong": {
+        "A": "The job is far below its ITPM limit. Ramp limits cap growth rate, not the ceiling, so a higher tier leaves the burst problem in place.",
+        "C": "More retries only replay the burst. The SDK already honours `retry-after`, and 300 workers retrying in lockstep keep the ramp exceeded longer.",
+        "D": "A second model has its own ramp limit and an empty prompt cache, so the overflow pays full input cost and can be ramp-limited too. It treats the symptom."
+      },
+      "difficulty": 2,
+      "mindset": "Read the error code before buying capacity: a growth-rate limit is fixed by changing the shape of the traffic, and deferrable work belongs in Batches.",
+      "tags": [
+        "rate-limits",
+        "ramp-limits",
+        "batch",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits",
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
+      ]
+    },
+    {
+      "id": "p-d3-n2-002",
+      "taskStatementId": "3.8",
+      "stem": "An order-enrichment service runs 200 identical workers. Each worker wraps Messages API calls in its own retry loop. During a traffic peak the team captured this from one worker (the others look the same, to the millisecond):\n\n```text\n14:02:10.000  429 rate_limit_error   retry-after: 18\n14:02:10.500  retry 1 -> 429         retry-after: 17\n14:02:11.500  retry 2 -> 429         retry-after: 16\n14:02:13.500  retry 3 -> 429         retry-after: 14\n14:02:17.500  retry 4 -> 429         (worker gives up, job marked failed)\n```\n\nWhich TWO changes to the retry policy address the failure pattern? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Raise the per-worker retry limit from 4 to 20 with the same doubling schedule, so a request keeps trying long enough to outlast a traffic peak."
+        },
+        {
+          "id": "B",
+          "text": "Wait at least the number of seconds in the `retry-after` header before retrying, instead of the fixed 0.5 to 4 second schedule the loop uses now."
+        },
+        {
+          "id": "C",
+          "text": "Add random jitter to each worker's backoff delay, so the 200 workers stop retrying at the same instant and re-creating the burst together."
+        },
+        {
+          "id": "D",
+          "text": "Treat every 429 as a permanent failure and send the order to a dead-letter queue at once, so retries never add load during the peak."
+        },
+        {
+          "id": "E",
+          "text": "Switch each worker to the streaming Messages API, because streamed requests count against a separate rate limit from non-streaming ones."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "Two defects show in the trace. First, the loop ignores `retry-after`: the API says how long to wait (18 s), and every earlier retry is guaranteed to fail and still count as a request. The docs say to wait at least that long; the official SDKs do this automatically. Second, the timestamps are identical across 200 workers, so their retries arrive as synchronized waves that re-create the burst. **Jitter** spreads them out. Together they turn wasted retries into successful ones without adding load.",
+      "whyWrong": {
+        "A": "More attempts on the same schedule still ignore `retry-after` and still arrive in lockstep, so they add load during the peak and mostly fail.",
+        "D": "A rate-limit 429 with `retry-after` is transient; it clears as the token bucket refills. Failing at once throws away work that would succeed seconds later.",
+        "E": "Streaming changes how the response is delivered, not which limits apply. Streamed requests draw on the same RPM, ITPM and OTPM limits."
+      },
+      "difficulty": 2,
+      "mindset": "Retry when and how the server tells you to, and never let a fleet retry in lockstep.",
+      "tags": [
+        "rate-limits",
+        "retry",
+        "backoff",
+        "jitter",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "p-d3-n2-003",
+      "taskStatementId": "3.8",
+      "stem": "A team's batch-of-the-day reports suddenly stop. Their client wrapper retries 429 and 5xx responses and pages on-call for anything else. The pager fired at 16:40 with this response, and every request since has failed the same way:\n\n```json\n{\n  \"type\": \"error\",\n  \"error\": {\n    \"type\": \"invalid_request_error\",\n    \"message\": \"You have reached your specified workspace API usage limits. You will regain access on 2026-12-01 at 00:00 UTC.\"\n  },\n  \"request_id\": \"req_01...\"\n}\n```\n\nThe on-call engineer's first idea is to add 400 responses to the retry policy. What is the MOST appropriate response?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add 400 to the retry policy with exponential backoff and jitter, since a usage limit is a rate condition that clears once the bucket refills."
+        },
+        {
+          "id": "B",
+          "text": "Inspect the request payload for a malformed field, because `invalid_request_error` always means the request body itself must be fixed before resending."
+        },
+        {
+          "id": "C",
+          "text": "Request a higher usage tier from the Console, because the organization has reached its tier's monthly spend cap and only a tier change restores access."
+        },
+        {
+          "id": "D",
+          "text": "Do not retry: this is a workspace spend limit the organization set, so have the workspace admin raise or remove it, or wait for access to resume."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "A spend limit **you set** (organization or workspace) returns HTTP **400** `invalid_request_error`, with a message that starts \"You have reached your specified … usage limits\" and states when access resumes. Retrying cannot succeed before then. The fix is an administrative decision: raise or remove the workspace limit, or accept the pause. That is different from the **tier spend cap**, which returns a 429 `rate_limit_error` with `error_code: enforced_spend_limit_reached` and no `retry-after`, and is resolved by moving to a higher tier.",
+      "whyWrong": {
+        "A": "Retries burn requests until December 1 and change nothing. The message says when access resumes; it is not a token-bucket limit.",
+        "B": "The 400 type also covers spend limits you set. The message names the cause, and the body was valid until the limit was reached.",
+        "C": "The tier spend cap returns a 429 with `enforced_spend_limit_reached`. This 400 names a workspace limit the organization configured, so a tier change is the wrong lever."
+      },
+      "difficulty": 2,
+      "mindset": "Classify the error by its type, code and message before choosing a control; some \"limits\" are policy decisions, not transient load.",
+      "tags": [
+        "spend-limits",
+        "errors",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "p-d3-n2-004",
+      "taskStatementId": "3.8",
+      "stem": "A support agent can refund customers through a `issue_refund` MCP tool. The tool server calls the payments API, which sometimes takes 35 to 40 seconds. Trace for one duplicated refund:\n\n```text\nturn 6  tool_use  issue_refund {order:\"A-7731\", amount:42.00}   id=toolu_01\n        tool_result is_error=true  \"timeout after 30s\"\nturn 7  tool_use  issue_refund {order:\"A-7731\", amount:42.00}   id=toolu_02\n        tool_result \"refund R-55102 created\"\npayments log: R-55098 created 14:03:39 (from toolu_01), R-55102 created 14:03:52\n```\n\nThe agent re-issued the call itself after seeing the timeout. Which change MOST directly prevents duplicate refunds?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Have the tool server derive an idempotency key from the business action (order and amount, or a refund-request ID) and pass it to payments, which returns the original refund on a repeat."
+        },
+        {
+          "id": "B",
+          "text": "Add `idempotentHint: true` to the tool's annotations, so the client and the model treat repeated calls with the same arguments as having no additional effect."
+        },
+        {
+          "id": "C",
+          "text": "Raise the tool server's timeout to 60 seconds, so the payments call almost always finishes and the agent receives a success result on the first attempt."
+        },
+        {
+          "id": "D",
+          "text": "Add a line to the tool description telling Claude never to call `issue_refund` twice for the same order, even when the first call reports a timeout error."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The side effect happened, but the agent saw a timeout and tried again. Here the retry comes from the **model**, with a new `tool_use` ID, so the key must come from the **business action**, not from the transport. With an idempotency key passed to payments, the repeated call returns refund R-55098 instead of creating R-55102. This is the guard the guide names for side-effecting tools.\n\nA longer timeout narrows the race but leaves the mechanism in place. `idempotentHint` is only an annotation that describes a tool; it does not make the tool idempotent. A tool-description rule asks the model to behave, but retries after an error are reasonable model behaviour and nothing enforces the rule.",
+      "whyWrong": {
+        "B": "Annotations are hints that describe the tool to clients. Setting the hint does not change what the payments API does on a second call, so the refund is still duplicated.",
+        "C": "This makes the race rarer but not impossible. Any payment slower than 60 seconds produces the same duplicate.",
+        "D": "A prompt rule relies on model behaviour, and retrying after a timeout error is a reasonable thing for an agent to do. The guard belongs in the tool."
+      },
+      "difficulty": 3,
+      "mindset": "When a side-effecting call can be repeated, make the repeat harmless at the tool, keyed on the business action.",
+      "tags": [
+        "idempotency",
+        "tool-design",
+        "mcp",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications",
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "p-d3-n2-005",
+      "taskStatementId": "3.8",
+      "stem": "A contract-Q&A service has run for months well under its Sonnet 5.5 limits. After Tuesday's release, 429 errors started at normal traffic. Per-minute usage at the daily peak:\n\n```text\n                       Mon (before)   Wed (after)\nrequests/min                 1,850         1,840\ninput tokens/min (total)    52.0M         52.4M\ncache_read_input_tokens     45.8M          1.1M\ninput + cache_creation       6.2M         51.3M\norg ITPM limit              10.0M         10.0M\n```\n\nThe release note says: \"System prompt now opens with the current date and time for better answers.\" What is the MOST effective fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Request a tier increase that lifts ITPM above 52M, since total input tokens per minute are now five times the current limit at the daily peak."
+        },
+        {
+          "id": "B",
+          "text": "Keep the release and add retries with exponential backoff and jitter, so requests that are rate limited at peak complete a few seconds later."
+        },
+        {
+          "id": "C",
+          "text": "Move the date and time out of the opening of the system prompt to after the last cache breakpoint, restoring cache reads, which don't count toward ITPM."
+        },
+        {
+          "id": "D",
+          "text": "Route peak traffic through the Message Batches API, which has its own limits that are shared across all models, until the rate limits are raised."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Traffic is unchanged; what changed is the cache. The timestamp at the top of the system prompt makes every prefix unique, so cache reads fell from 45.8M to 1.1M tokens per minute. ITPM is **cache-aware**: only uncached input and cache-creation tokens count, and that sum jumped from 6.2M to 51.3M against a 10M limit. Putting volatile content after the cached prefix restores the reads and the headroom, and cuts cost as well.",
+      "whyWrong": {
+        "A": "It would work, but it pays for capacity to carry a regression. The cause is the cache miss, and fixing it restores headroom at no cost.",
+        "B": "At five times the limit, backoff only delays failures and adds latency for every user. It does not restore the cache reads.",
+        "D": "Batch is asynchronous and unsuitable for a live Q&A service, and it leaves the broken cache in place for the requests that remain."
+      },
+      "difficulty": 3,
+      "mindset": "Before raising a limit, check whether caching was what kept you under it.",
+      "tags": [
+        "rate-limits",
+        "itpm",
+        "prompt-caching",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "p-d3-n2-006",
+      "taskStatementId": "3.8",
+      "stem": "A live chat assistant runs on Claude Opus 5.5. During a platform incident, the client log shows:\n\n```text\n10:02:11  POST /v1/messages  model=claude-opus-5-5  -> 529 overloaded_error   request-id req_01H...\n10:02:12  retry 1 (SDK)                              -> 529 overloaded_error\n10:02:14  retry 2 (SDK)                              -> 200 end_turn\n10:00-10:15  8% of requests 529 after SDK retries; p95 latency 2.1 s -> 7.8 s\n```\n\nAn engineer proposes adding `fallbacks: \"default\"` with the server-side fallback beta header, \"so the API moves overloaded requests to another model for us.\" The team has already qualified Claude Sonnet 5.5 for this assistant in evals. Which plan is MOST appropriate?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Adopt the proposal as written, since server-side fallback retries the request on Anthropic's recommended model whenever the requested model cannot serve it."
+        },
+        {
+          "id": "B",
+          "text": "Retry 529s with bounded backoff, then route to Sonnet 5.5 in the client, sized for its own rate limits and accepting a full cache write there."
+        },
+        {
+          "id": "C",
+          "text": "Request a higher usage tier, since 529 responses mean the organization exceeded its own capacity allocation for Opus 5.5 during the peak."
+        },
+        {
+          "id": "D",
+          "text": "Retry each 529 indefinitely with exponential backoff, since overload always clears and a user who waits longer still gets an answer from Opus 5.5."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "A 529 `overloaded_error` is temporary, platform-wide load, not the organization's limit. The `fallbacks` parameter only fires on a **safety-classifier refusal**; the docs say a rate limit, overload or server error on the requested model is returned as-is. So capacity fallback has to be routed in the client: a few bounded retries with backoff, then the qualified fallback model. Accept the cost: prompt caches are per model, so the first fallback requests write the prefix in full, and the fallback model draws on its own rate limits.",
+      "whyWrong": {
+        "A": "Server-side fallback handles refusals, not overload. The 529s would come back exactly as before.",
+        "C": "529 is not tied to the organization's limits; that is what a 429 means. A tier change does not remove platform overload.",
+        "D": "Unbounded retries leave users waiting through a 15-minute incident and add load to an overloaded service. Retries need a budget and a fallback path."
+      },
+      "difficulty": 2,
+      "mindset": "Match the control to the failure: refusal fallback, rate-limit backoff and overload routing are different mechanisms.",
+      "tags": [
+        "fallback",
+        "overloaded",
+        "529",
+        "model-fallback",
+        "reliability",
+        "artifact"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+        "https://platform.claude.com/docs/en/build-with-claude/fallback-credit"
+      ]
+    },
+    {
+      "id": "p-d3-n2-007",
+      "taskStatementId": "3.8",
+      "stem": "A company routes two workloads through one client-side policy: on the first 529 from Claude Opus 5.5, retry the request on Claude Sonnet 5.5, which both workloads have qualified in evals. Cost report (cache writes on Sonnet 5.5) for last week's 40-minute overload incident:\n\n```text\nworkload         cached prefix   user tolerance   turns on fallback   extra cost\nfaq-chat             2,800 tok      < 3 s               1,940            +$14\nresearch-agent     183,000 tok      ~ 2 min               410           +$188\n```\n\nPrompt caches are per model. Which policy change BEST cuts the incident cost while keeping both workloads available?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Turn model fallback off for both workloads and rely on retries alone, since the extra cost shows that falling back costs more than waiting out the incident."
+        },
+        {
+          "id": "B",
+          "text": "Redeem a fallback credit on every 529-driven retry, so each cache write on Sonnet 5.5 is repriced and neither workload pays to cache its prefix twice."
+        },
+        {
+          "id": "C",
+          "text": "Pre-warm a Sonnet 5.5 cache for every research conversation in parallel with the Opus call, so a fallback always finds its prefix already cached."
+        },
+        {
+          "id": "D",
+          "text": "Keep quick fallback for faq-chat; for research-agent, retry Opus with backoff inside its 2-minute tolerance first, and keep fallen-back sessions on Sonnet."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The binding fact is that **caches are per model**: each research-agent fallback writes a 183k-token prefix in full on Sonnet 5.5, while a faq-chat fallback rewrites under 3k tokens. Treat them differently. The chat workload's tolerance is seconds, so fast fallback is right and nearly free. The research agent tolerates about two minutes, so it should spend that budget retrying the primary with backoff, and fall back only if the overload persists. Once it has fallen back, it should stay there: switching back means paying for yet another write.",
+      "whyWrong": {
+        "A": "Without fallback, faq-chat users wait through a 40-minute incident well past their 3-second tolerance. The cost problem is confined to one workload.",
+        "B": "Fallback credit is minted on a classifier **refusal**. A retry after a 529 has no credit to redeem, so the writes are billed in full.",
+        "C": "This pays for a second 183k-token cache write on every research conversation, all the time, to save a write on the few that fall back. It raises cost."
+      },
+      "difficulty": 3,
+      "mindset": "Fallback has a price: a cache miss on the new model. Set the retry-versus-fallback point per workload from its prefix size and latency tolerance.",
+      "tags": [
+        "fallback",
+        "prompt-caching",
+        "cost",
+        "529",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+        "https://platform.claude.com/docs/en/build-with-claude/fallback-credit",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "p-d3-n2-008",
+      "taskStatementId": "3.8",
+      "stem": "A legal-tech platform serves two workloads from one Claude integration. To \"protect capacity\", an engineer changed the router last week so that any request arriving while the org is above 70% of its rate limit goes to the Message Batches API. Results:\n\n```text\nworkload                    volume/day   SLA            p50 after change   complaints\ninteractive clause review       18,000   reply < 10 s   41 min             +620\nnightly precedent re-index     900,000   done by 07:00  unchanged          0\n429s at peak (interactive)      3.1% before -> 0.2% after\n```\n\nWhich TWO changes BEST restore the service while keeping peak 429s under control? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the router as it is but lower its threshold to 90%, so fewer interactive requests are diverted to Batches at the daily peak."
+        },
+        {
+          "id": "B",
+          "text": "Tell users in the review UI that answers may take up to an hour at busy times, so that the complaints stop while the router stays in place."
+        },
+        {
+          "id": "C",
+          "text": "Send all interactive clause reviews to the real-time Messages API again, handling their 429s with `retry-after`-aware backoff and jitter."
+        },
+        {
+          "id": "D",
+          "text": "Move the whole nightly precedent re-index to Message Batches permanently, which frees real-time headroom and halves its cost."
+        },
+        {
+          "id": "E",
+          "text": "Send the nightly re-index through the real-time API at full speed during the day, so it finishes early and leaves the night free for retries."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "Batch is asynchronous: most batches finish within an hour, with up to 24 hours allowed. That is fine for a job due at 07:00 and unacceptable for a 10-second interactive SLA. Put each workload on the path that fits it. The re-index is deferrable, so it goes to Batches, where it no longer competes for real-time headroom and costs half as much. Interactive reviews stay real-time, and their remaining 429s are handled the documented way: honour `retry-after` and back off with jitter.",
+      "whyWrong": {
+        "A": "Any interactive request diverted to Batches still misses its 10-second SLA by minutes. The threshold changes how often that happens, not whether.",
+        "B": "This accepts a broken SLA instead of fixing the routing. Interactive work should never wait on an asynchronous queue.",
+        "E": "Running 900,000 requests at full speed during the day competes with interactive traffic for the same limits and can also hit ramp limits. It moves the problem."
+      },
+      "difficulty": 2,
+      "mindset": "Batch is for work nobody is waiting on; protect live traffic by moving deferrable load out of its way, not by making live traffic wait.",
+      "tags": [
+        "batch",
+        "rate-limits",
+        "routing",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
+        "https://platform.claude.com/docs/en/api/rate-limits"
+      ]
+    },
+    {
+      "id": "p-d3-n2-009",
+      "taskStatementId": "3.8",
+      "stem": "An Agent SDK job sends payment-reminder emails overnight. It checkpoints its progress after every 25 customers. Last night the container was evicted mid-run and the job resumed from the last checkpoint. Log excerpt:\n\n```text\n01:12:40 checkpoint saved   last_customer=C-1200\n01:13:02 tool send_email to=C-1213  -> provider id m-88a1\n01:13:05 tool send_email to=C-1214  -> provider id m-88a2\n01:13:06 CONTAINER EVICTED\n01:13:41 resume from checkpoint last_customer=C-1200\n01:13:58 tool send_email to=C-1213  -> provider id m-90f3\n```\n\nCustomers C-1201 to C-1214 received the reminder twice. Which change MOST directly prevents this on the next eviction?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Pass an idempotency key per reminder, such as job run plus customer ID, to the email provider or an outbox table, so a resumed run skips reminders already sent."
+        },
+        {
+          "id": "B",
+          "text": "Save a checkpoint after every single customer instead of every 25, so a resumed run starts at most one customer behind the point where it stopped."
+        },
+        {
+          "id": "C",
+          "text": "Resume the evicted run with the SDK's session resume, so Claude sees its own earlier tool calls and knows which reminders it has already sent."
+        },
+        {
+          "id": "D",
+          "text": "Add an instruction to the job prompt telling Claude to check the sent-mail folder before each send_email call and to skip customers it already emailed."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The side effect (an email) and the progress record (the checkpoint) are written at different times, so any crash between them replays sends. Narrowing the gap only shrinks the window. Making the send itself idempotent, with a key per reminder that the provider or an outbox table checks before sending, makes a replay harmless whatever the checkpoint interval. This is the same guard the guide names for retries that meet side-effecting tools.",
+      "whyWrong": {
+        "B": "A smaller interval narrows the window but cannot close it: an eviction between a send and the next checkpoint still causes a duplicate.",
+        "C": "Session history shows what Claude asked for, not what the provider completed before the crash. It also relies on model judgement rather than an enforceable guard.",
+        "D": "A prompt rule depends on the model choosing to check, every time, and the sent folder may lag the provider. It is not an enforceable guard."
+      },
+      "difficulty": 2,
+      "mindset": "Replays are certain in long-running jobs; design side effects so a replay changes nothing.",
+      "tags": [
+        "idempotency",
+        "agent-sdk",
+        "checkpointing",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d3-n2-010",
+      "taskStatementId": "3.8",
+      "stem": "A hand-written HTTP client (no official SDK) retries every 5xx response five times with a fixed 1-second delay. Error log for a request that failed:\n\n```text\nHTTP 500  {\"type\":\"error\",\"error\":{\"type\":\"api_error\",...}}\n  headers: x-should-retry: false   request-id: req_01HX...\nretry 1..5 -> identical 500, x-should-retry: false\n```\n\nThe team wants a retry policy that follows the API's own guidance. Which policy is BEST?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Retry every 5xx and every 429 ten times with a fixed 1-second delay, so that a short outage is always covered by the retry window before the job fails."
+        },
+        {
+          "id": "B",
+          "text": "Never retry 500 responses at all, because an `api_error` always means the request will fail every time it is sent, whatever the headers say."
+        },
+        {
+          "id": "C",
+          "text": "Follow `x-should-retry` when present, wait for `retry-after` when present, otherwise back off exponentially with a cap, and log the request ID."
+        },
+        {
+          "id": "D",
+          "text": "Retry only 529 overloaded errors and treat every other status, including 429 and 500, as a permanent failure to be investigated by a person."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The errors page describes exactly this policy, which is what the official SDKs implement. If the response carries `x-should-retry`, follow it. If it carries `retry-after`, wait that long. Otherwise retry connection errors, timeouts, 408, 409, 429 and 5xx with exponential backoff and a retry limit. Here the header says `false`, so all five retries were wasted. Logging the request ID lets support trace a persistent failure.",
+      "whyWrong": {
+        "A": "More fixed-delay retries ignore both headers, so they waste requests on errors the API has said will not succeed.",
+        "B": "Many 500s are transient. The API says when not to retry through `x-should-retry`, so a blanket rule throws away recoverable requests.",
+        "D": "429 with `retry-after` and most 500s are retryable. Treating them as permanent turns brief, routine conditions into failures."
+      },
+      "difficulty": 1,
+      "mindset": "Let the server's retry signals drive the client: x-should-retry, retry-after, then bounded backoff.",
+      "tags": [
+        "retry",
+        "errors",
+        "x-should-retry",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "p-d3-n2-011",
+      "taskStatementId": "3.8",
+      "stem": "A team is about to turn on automatic retries for an agent's tools when a call times out. Tool inventory:\n\n```yaml\n- get_order:        read-only lookup by order ID\n- issue_refund:     creates a refund in the payments system\n- send_sms:         sends a text message through a messaging provider\n- set_address:      overwrites the delivery address with the given value\n- search_kb:        read-only search of help articles\n```\n\nWhich TWO tools need an idempotency key (or equivalent dedupe) before retries are enabled? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "`get_order`, because a repeated lookup could return a newer version of the order than the first call returned to the agent."
+        },
+        {
+          "id": "B",
+          "text": "`issue_refund`, because a call that timed out may already have created the refund, and a retry would create a second one."
+        },
+        {
+          "id": "C",
+          "text": "`send_sms`, because a call that timed out may already have sent the message, and a retry would send the customer a duplicate."
+        },
+        {
+          "id": "D",
+          "text": "`set_address`, because any write tool must carry an idempotency key, even when repeating it with the same value changes nothing."
+        },
+        {
+          "id": "E",
+          "text": "`search_kb`, because repeated searches add load to the help-article index and can return results in a different order."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "Idempotency keys matter where a **repeat creates a second effect**. A refund and an SMS each create something new on every call, so a retry after a timeout can duplicate them. Read-only tools have no side effect to duplicate. `set_address` overwrites a field with a given value, so repeating it with the same arguments leaves the same state: it is idempotent by design. Spend the engineering on the tools where the guard matters.",
+      "whyWrong": {
+        "A": "Repeating a read has no side effect. A newer result is a freshness question, not a duplicate effect.",
+        "D": "Overwriting a field with the same value twice gives the same final state, so this write is already idempotent. A key adds nothing here.",
+        "E": "Extra load and changed ordering are not duplicate side effects. Read-only searches are safe to retry."
+      },
+      "difficulty": 1,
+      "mindset": "Ask of each tool: does calling it twice produce two effects? Only those need dedupe before retries.",
+      "tags": [
+        "idempotency",
+        "tool-design",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications",
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "p-d3-n2-012",
+      "taskStatementId": "3.8",
+      "stem": "A retailer will launch a Claude shopping assistant during a televised ad at 20:00. Load tests at a steady 30% of the org's ITPM passed. In a rehearsal, traffic jumped from near zero to 60% of ITPM within one minute, and the client recorded:\n\n```text\n20:00:14  429 rate_limit_error  error_code=ramp_limit_exceeded  retry-after: 9\n20:00:15  429 rate_limit_error  error_code=ramp_limit_exceeded  retry-after: 8\n... 22% of requests failed in the first 3 minutes; none after 20:06\n```\n\nWhich preparation BEST protects the real launch?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Request a higher usage tier before the launch, so the organization's ITPM limit is well above 60% of the current limit when the ad airs."
+        },
+        {
+          "id": "B",
+          "text": "Move launch-night traffic to the Message Batches API, which is not subject to ramp limits, and show each shopper the answer once the batch completes."
+        },
+        {
+          "id": "C",
+          "text": "Add a second model as an overflow route for 429s, so the ramp limit on the primary model is absorbed by the second model's separate ramp limit."
+        },
+        {
+          "id": "D",
+          "text": "Ramp real traffic up ahead of 20:00, raising it by at most one step a minute and holding it, and keep `retry-after`-aware retries for the rest."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "`ramp_limit_exceeded` while far below ITPM means usage grew too fast, not too high. The ramp limit is the recent per-minute peak plus a step, rising as successful usage grows. The docs' remedy is to hold traffic where it succeeds and increase by at most one step per minute. Before a known spike, that means building the recent peak up ahead of time (for example with real pre-launch traffic), then letting retries that honour `retry-after` absorb what is left.",
+      "whyWrong": {
+        "A": "The rehearsal never exceeded the rate limit. A ramp limit caps growth speed, so a higher ceiling does not change what happens at 20:00.",
+        "B": "Batches avoid ramp limits but are asynchronous. A shopper on a live assistant cannot wait for a batch to complete.",
+        "C": "The second model has its own ramp limit starting from near zero, plus an empty prompt cache, so the same burst trips it too."
+      },
+      "difficulty": 2,
+      "mindset": "A growth-rate limit is relieved by shaping the ramp, not by raising the ceiling.",
+      "tags": [
+        "ramp-limits",
+        "rate-limits",
+        "launch",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits"
+      ]
+    },
+    {
+      "id": "p-d3-n2-013",
+      "taskStatementId": "3.8",
+      "stem": "A mobile app calls the company's own endpoint `POST /agent/book`, which runs a Claude agent that searches flights and books one with a `book_flight` tool. The app retries the endpoint if it gets no reply within 20 seconds. Finance reports some travellers were booked twice. Gateway trace:\n\n```text\n10:41:02 POST /agent/book  trip=T-3310  (attempt 1)   agent run r-81 started\n10:41:22 app timeout -> POST /agent/book  trip=T-3310  (attempt 2)  agent run r-82 started\n10:41:27 r-81 book_flight -> PNR QX7H2 confirmed\n10:41:44 r-82 book_flight -> PNR QY1M8 confirmed\n```\n\nWhich change MOST directly prevents the double bookings?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Set `max_retries=0` on the Anthropic SDK client inside the endpoint, so the agent never re-sends a Messages request that has timed out or failed."
+        },
+        {
+          "id": "B",
+          "text": "Raise the app's timeout to 60 seconds, so the first agent run normally finishes and replies before the app decides to send the request again."
+        },
+        {
+          "id": "C",
+          "text": "Have the app send an idempotency key per booking attempt; the endpoint stores it, and a repeat with the same key returns the first run's result."
+        },
+        {
+          "id": "D",
+          "text": "Add a line to the agent's system prompt telling it to check for an existing booking for the trip before it calls `book_flight` in every run."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The trace shows **two agent runs** for one trip, started by the app's retry at the company's own endpoint. The duplicate is created above the model: each run legitimately books a flight. The guard therefore belongs at the request boundary that is being retried. A client-supplied idempotency key, stored by the endpoint, turns the second POST into \"return the result of r-81\" instead of starting r-82. Turning off SDK retries changes the wrong layer: the Messages API never executes `book_flight`, and nothing in the trace involves an SDK retry.",
+      "whyWrong": {
+        "A": "SDK retries resend Messages requests, which have no side effects of their own. The duplicate comes from the app re-calling the booking endpoint, which this does not touch.",
+        "B": "This makes the race rarer but leaves it in place. Any booking slower than 60 seconds is still duplicated.",
+        "D": "Two runs started 20 seconds apart can both check before either books. A prompt rule is not an enforceable guard against concurrent duplicates."
+      },
+      "difficulty": 3,
+      "mindset": "Put the idempotency guard at the layer that is actually retried.",
+      "tags": [
+        "idempotency",
+        "retry",
+        "agent",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://anthropic-partners.skilljar.com/page/partner-certifications",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "p-d3-n2-014",
+      "taskStatementId": "3.8",
+      "stem": "An event-ticketing agent asks for three tools in parallel in one turn. Executor log:\n\n```text\nturn 4 tool_use x3 (parallel)\n  hold_seat   {event:E9, seat:\"F12\"}   -> ok  hold H-501\n  get_prices  {event:E9}               -> ok\n  get_venue   {event:E9}               -> TIMEOUT after 15s\nexecutor: turn failed, retrying turn 4 (all 3 tools)\n  hold_seat   {event:E9, seat:\"F12\"}   -> ok  hold H-509\n```\n\nCustomers find two seats held in their name. What is the BEST change to the executor?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Run the three tool calls one after another instead of in parallel, so a timeout stops the turn before the remaining tools have a chance to run."
+        },
+        {
+          "id": "B",
+          "text": "Raise the executor's tool timeout to 60 seconds, so `get_venue` normally finishes and the executor seldom needs to retry turn 4 at all."
+        },
+        {
+          "id": "C",
+          "text": "Tell the model in the tool description that `hold_seat` must be called alone, in its own turn, and never alongside any other tool call."
+        },
+        {
+          "id": "D",
+          "text": "Return the two successful results and an error result for `get_venue` only, retrying just that call, and give `hold_seat` an idempotency key."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Each `tool_use` gets its own `tool_result`, so a partial failure can be reported as partial: two results plus an `is_error` result for the call that timed out, which Claude or the executor can retry on its own. Retrying the whole turn replays `hold_seat`, a side-effecting call that already succeeded. Keying `hold_seat` on event and seat makes even an accidental replay harmless.",
+      "whyWrong": {
+        "A": "Running tools one at a time adds latency and only changes which calls run before a failure. A retry of the turn would still replay `hold_seat` whenever it ran first.",
+        "B": "A longer timeout makes the retry rarer but leaves the replay mechanism in place for every slow call.",
+        "C": "This relies on model behaviour, adds a turn of latency, and does nothing about an executor that retries whole turns."
+      },
+      "difficulty": 2,
+      "mindset": "Retry the unit that failed, not the batch it arrived in, and make side-effecting calls safe to repeat.",
+      "tags": [
+        "idempotency",
+        "parallel-tools",
+        "partial-failure",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/implement-tool-use",
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d3-n2-015",
+      "taskStatementId": "3.8",
+      "stem": "A summarization service streams Messages API responses through the Python SDK. Its wrapper retries when the SDK raises on a non-2xx status. Users sometimes receive summaries that stop mid-paragraph. Captured stream for one of them:\n\n```text\nHTTP/1.1 200 OK\nevent: message_start ...\nevent: content_block_delta ... (412 tokens)\nevent: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\n```\n\nThe wrapper logged the request as a success. Which change BEST fixes the failure?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Switch to non-streaming requests with a very large `max_tokens`, because only a non-streaming request can return an overloaded error as a proper HTTP 529."
+        },
+        {
+          "id": "B",
+          "text": "Catch the error event in the stream, discard the partial text, and retry the request with backoff; count such failures separately from HTTP errors."
+        },
+        {
+          "id": "C",
+          "text": "Raise the SDK's `max_retries` from 2 to 6, so the client keeps retrying streamed requests until a complete response finally arrives."
+        },
+        {
+          "id": "D",
+          "text": "Ask the model to end every summary with a fixed marker, and treat any summary without the marker as complete enough to show the user."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Once a stream has started, the HTTP status is already 200; a later failure arrives as an `error` **event** inside the stream. The errors page notes that standard error handling does not apply there, and that the SDK does not retry an error in a stream. The wrapper has to catch it itself, discard the partial output, and retry with backoff. Counting stream errors as their own signal also stops them hiding as successes.",
+      "whyWrong": {
+        "A": "Large non-streaming requests risk idle-connection timeouts, which is why the docs recommend streaming for long outputs. It trades one failure for another.",
+        "C": "SDK retries do not apply to an error that arrives mid-stream, so a higher `max_retries` changes nothing here.",
+        "D": "A missing marker is only a weak way of detecting truncation. Treating such summaries as complete enough still ships the truncated text."
+      },
+      "difficulty": 2,
+      "mindset": "A 200 is not success for a stream; handle in-stream errors as their own failure path.",
+      "tags": [
+        "streaming",
+        "retry",
+        "overloaded",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/build-with-claude/streaming"
+      ]
+    },
+    {
+      "id": "p-d3-n2-016",
+      "taskStatementId": "3.8",
+      "stem": "During a 25-minute platform overload, every one of a company's 600 workers retried each failed request three times with exponential backoff. Metrics:\n\n```text\n                      before incident   during incident\nrequests sent/min            9,000            27,400\n529 rate                       0.1%              46%\nwork queue depth                 0           310,000\n```\n\nMost queued work is deferrable report generation; about 5% is interactive. Which control BEST limits the damage the next time this happens?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A shared retry budget or circuit breaker that stops retrying when the error rate passes a threshold, keeps interactive requests flowing, and queues deferrable work."
+        },
+        {
+          "id": "B",
+          "text": "Double each worker's retry count to six with the same backoff, so that more of the failed requests eventually succeed before the incident ends."
+        },
+        {
+          "id": "C",
+          "text": "Treat 529 as a permanent failure and drop the request with no retry, since an overload signals that the platform cannot serve this traffic today."
+        },
+        {
+          "id": "D",
+          "text": "Request a higher usage tier, so that the organization's own limits rise and the platform has more capacity reserved for its traffic during an overload."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Per-request backoff is correct but not sufficient at fleet scale: 600 workers each retrying three times roughly tripled the request rate into an already overloaded service. A **retry budget** or circuit breaker caps retries across the fleet once errors pass a threshold. Interactive work keeps a protected share, and deferrable report generation waits in the queue (or moves to Batches) until the overload clears. The retries stay bounded, and no work is duplicated or lost.",
+      "whyWrong": {
+        "B": "More retries per worker multiply the load further during the overload. Retry volume is exactly what grew the request rate from 9,000 to 27,400 a minute.",
+        "C": "529 is temporary. Dropping deferrable work throws away jobs that would succeed minutes later.",
+        "D": "529 is platform-wide overload, not the organization's limit, so a tier change does not reserve capacity against it."
+      },
+      "difficulty": 3,
+      "mindset": "Backoff protects one request; a retry budget protects the system. Shed or defer deferrable load during an overload.",
+      "tags": [
+        "retry",
+        "circuit-breaker",
+        "529",
+        "artifact",
+        "reliability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
+      ]
+    },
+    {
+      "id": "p-d3-n2-017",
+      "taskStatementId": "3.4",
+      "stem": "A research assistant on Claude Opus 5.5 serves 40,000 requests a day. Its dashboard tracks HTTP error rate, p95 latency and token spend, and all three stayed green last month. A customer escalation then revealed that for nine days about 3% of a biotech client's questions had come back with an empty answer. The request log shows:\n\n```text\nHTTP 200  stop_reason=\"refusal\"  stop_details.category=\"bio\"  content=[]  output_tokens=0\n```\n\nThe team uses no fallback. Which monitoring change would have surfaced this within a day?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Lower the HTTP error-rate alert threshold from 1% to 0.1%, so that a small rise in failed requests for one client pages the on-call engineer."
+        },
+        {
+          "id": "B",
+          "text": "Run a weekly LLM-as-judge review of a random sample of 50 answers across all clients, scoring each one for helpfulness and completeness."
+        },
+        {
+          "id": "C",
+          "text": "Emit an event for every response by `stop_reason`, and alert when the refusal share rises for any client; later, count fallback-served replies too."
+        },
+        {
+          "id": "D",
+          "text": "Alert when daily output tokens fall below the trailing average, since empty answers produce fewer output tokens than the full answers they replace."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "A classifier refusal is a **successful HTTP 200** with `stop_reason: \"refusal\"`, so monitoring built on error rates never sees it. The refusals-and-fallback guide says to instrument refusals as their own signal: emit one event per refusal (and one per fallback-served reply, once fallback is added) and alert on the rate, broken down by client or use case. A 3% spike for one client then shows up the same day, and the next step is clear: add fallback or review the prompts.",
+      "whyWrong": {
+        "A": "Refusals are not HTTP errors, so the error rate never moves however low the threshold is set.",
+        "B": "A 50-item weekly sample across all clients would likely contain one or two of these answers at most, and only after a week. It is too slow and too diluted.",
+        "D": "3% of one client is lost in fleet-wide output volume, which varies more than that every day. It is an indirect signal with no attribution."
+      },
+      "difficulty": 2,
+      "mindset": "Know which failures arrive as HTTP 200, and give each its own counter.",
+      "tags": [
+        "monitoring",
+        "refusals",
+        "stop-reason",
+        "artifact"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "p-d3-n2-018",
+      "taskStatementId": "3.4",
+      "stem": "A claims agent calls a `lookup_policy` tool backed by a vendor API. After the vendor rotated keys, the tool's code caught the 401 and returned an empty result. For eleven days the agent told claimants \"no policy found\" for valid policies. Monitoring covers Messages API errors, latency and cost, all normal throughout. Tool handler:\n\n```python\ndef lookup_policy(policy_id):\n    try:\n        return vendor.get(policy_id)\n    except VendorError:\n        return {\"results\": []}\n```\n\nWhich TWO changes would have surfaced this failure quickly? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Increase the Messages API sampling rate in tracing to 100%, so every model call made during the eleven days was captured in full for later review."
+        },
+        {
+          "id": "B",
+          "text": "Have the tool return its error as an `is_error` tool result with the reason, instead of an empty result that looks like a genuine miss."
+        },
+        {
+          "id": "C",
+          "text": "Record per-tool outcome metrics (success, error, empty result) and alert when a tool's error or empty-result rate departs from its baseline."
+        },
+        {
+          "id": "D",
+          "text": "Add a system-prompt rule telling the agent to say \"please try again later\" whenever a policy lookup returns no results for a claimant."
+        },
+        {
+          "id": "E",
+          "text": "Add a synthetic check that calls `lookup_policy` with a known test policy every five minutes and alerts if the call raises an exception."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "The failure was hidden **inside the tool layer**: the exception was turned into a normal-looking empty result, so neither the model nor the API monitoring could see it. Two changes surface it. Report errors as errors (`is_error` with the reason), so the agent can say the lookup failed and the error shows up in tool telemetry. And monitor each tool's outcomes against its baseline: a jump from about 2% to 100% empty results on `lookup_policy` would have alerted on day one.",
+      "whyWrong": {
+        "A": "More traces of model calls only record what the model saw, which was a clean empty result. The failure was in the tool, not the model call.",
+        "D": "This hides the failure from users more politely but still from the team. Nothing alerts, and valid claims are still turned away.",
+        "E": "The handler swallows the exception, so the synthetic call would also \"succeed\" with an empty result and never raise. The check needs to assert on the result, and the tool needs to report errors."
+      },
+      "difficulty": 2,
+      "mindset": "Silent failures live where errors are swallowed; make tools report errors and watch each tool's outcome rates.",
+      "tags": [
+        "monitoring",
+        "tool-errors",
+        "silent-failure",
+        "artifact"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/implement-tool-use",
+        "https://anthropic-partners.skilljar.com/page/partner-certifications"
+      ]
+    },
+    {
+      "id": "p-d3-n2-019",
+      "taskStatementId": "3.4",
+      "stem": "A document-drafting service's weekly report shows 99.95% request success. A finance review then finds the service's Claude spend up 35% month over month at flat traffic, and users say drafts \"sometimes take forever\". The client wrapper retries silently. One week of wrapper logs, which nobody had charted:\n\n```text\nrequests completed            1,204,000\nfirst-attempt successes         842,000\nretried (429/529/timeout)       362,000\n  succeeded on attempt 2        301,000\n  succeeded on attempt 3         58,800\n  failed after 3 attempts         2,200\n```\n\nWhich monitoring change would have surfaced the problem earliest?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep reporting success after retries, but lower its alert threshold from 99.9% to 99.99%, so the 2,200 final failures would have paged the team."
+        },
+        {
+          "id": "B",
+          "text": "Ask users to rate each draft's speed with a thumbs-up or thumbs-down control, and alert when the share of negative ratings rises above its baseline."
+        },
+        {
+          "id": "C",
+          "text": "Compare each month's invoice with the previous month's and open an investigation whenever the total rises by more than ten percent."
+        },
+        {
+          "id": "D",
+          "text": "Track first-attempt error rate by error type and attempts per request, with an alert on each, instead of reporting only success after retries."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Retries are working, which is why the success metric hides the problem: 30% of requests failed on the first attempt. Success after retries measures whether the wrapper eventually got an answer, not how healthy the integration is. Charting **first-attempt** errors by type (429, 529, timeout) and **attempts per request** exposes it at once, and points at the cause: rate limits call for capacity or caching fixes, overloads for routing. The extra latency and spend follow from the retries.",
+      "whyWrong": {
+        "A": "Final failures are 0.18% and would barely move the metric. The real signal, 362,000 retried requests, is invisible to any after-retry success rate.",
+        "B": "User ratings are slow, sparse and do not say why drafts are slow. They lag the logs the team already has.",
+        "C": "A monthly invoice comparison detects the cost weeks later and gives no attribution to retries or error types."
+      },
+      "difficulty": 2,
+      "mindset": "Measure the integration before the retry layer, or retries will hide the failures you most need to see.",
+      "tags": [
+        "monitoring",
+        "retries",
+        "metrics",
+        "artifact"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/rate-limits"
+      ]
+    },
+    {
+      "id": "p-d3-n2-020",
+      "taskStatementId": "3.5",
+      "stem": "An architect must pick a retrieval architecture for three workloads. All current models have 1M-token context windows.\n\n```text\nworkload  corpus                                   change rate        query pattern                          latency limit\nW1        14M tokens of research reports           monthly            open questions, wording varies widely   3 s\nW2        300k-token product handbook               twice a year       most queries touch several sections    5 s\nW3        live monorepo, 2M lines, 300 merges/day   continuous         exact symbols, follow references       minutes\n```\n\nWhich assignment BEST fits the corpora and query patterns?",
+      "options": [
+        {
+          "id": "A",
+          "text": "W1 full-corpus context; W2 pre-built RAG with a reranker; W3 nightly embedding index of code chunks, refreshed after each release."
+        },
+        {
+          "id": "B",
+          "text": "W1 agentic search with grep and read tools over the reports; W2 pre-built RAG with a reranker; W3 full-corpus context loaded at the start of each task."
+        },
+        {
+          "id": "C",
+          "text": "W1 pre-built RAG with contextual retrieval; W2 full-corpus context in a cached prefix; W3 agentic search with grep, glob and read tools."
+        },
+        {
+          "id": "D",
+          "text": "W1 pre-built RAG with contextual retrieval; W2 pre-built RAG with a reranker; W3 a nightly index refreshed hourly at peak times."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Match each architecture to the corpus and query pattern.\n\n- **W1:** at 14M tokens it cannot fit any context window, and the questions are semantic and varied with a 3-second budget. A pre-built index is the right shape, and contextual retrieval (chunk context plus BM25) maximizes recall.\n- **W2:** the handbook fits easily, rarely changes and most questions need several sections, so whole-corpus context in a cached prefix is simplest and avoids retrieval misses. Cache reads make repeated use cheap.\n- **W3:** a live codebase with exact identifiers and constant change is what agentic search handles best. The agent greps the current tree and follows references; any index would be stale within minutes.",
+      "whyWrong": {
+        "A": "W1 does not fit in 1M tokens, so full-corpus context is impossible. A nightly code index for W3 goes stale within minutes of 300 daily merges.",
+        "B": "Grepping 14M tokens of prose for open questions whose wording varies is slow and misses paraphrases, and W2 needs no index at all. Loading a 2M-line repository does not fit in context either.",
+        "D": "W2 needs no index: a small, stable corpus whose queries span sections fits in a cached prefix. Hourly refresh still leaves W3 stale between merges."
+      },
+      "difficulty": 2,
+      "mindset": "Pick retrieval by corpus size, change rate and query shape: index the large and semantic, load the small and stable, search the live and exact.",
+      "tags": [
+        "retrieval-architecture",
+        "agentic-search",
+        "full-corpus",
+        "rag",
+        "artifact"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/contextual-retrieval",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "https://code.claude.com/docs/en/best-practices"
+      ]
+    },
+    {
+      "id": "p-d3-n2-021",
+      "taskStatementId": "3.5",
+      "stem": "A compliance team chose a pre-built index over 2 million policy documents. Offline retrieval eval on 1,500 labelled questions (failure = the needed passage is not in the top 20):\n\n```text\nconfiguration                                      failure rate   index cost   p95 retrieval\n1  plain embeddings                                       5.8%     baseline        180 ms\n2  + contextual chunk headers (Claude-written)            3.9%     +one-off        180 ms\n3  #2 + BM25 on the same contextualized chunks             3.0%     +one-off        210 ms\n4  #3 + reranker over top 150 -> top 20                    2.0%     +one-off        480 ms\nretrieval budget: 600 ms p95; ~4% of questions have no answer in the corpus\n```\n\nWhich configuration should the architect specify?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Configuration 2, because contextual headers deliver most of the gain on their own, and adding BM25 or a reranker brings complexity for little further benefit."
+        },
+        {
+          "id": "B",
+          "text": "Configuration 3 with the generator told to answer from general knowledge whenever the top retrieved chunk scores low, so no question goes unanswered."
+        },
+        {
+          "id": "C",
+          "text": "Configuration 1 with top-k raised from 20 to 100, so that more candidate passages reach the generator and the failure rate falls without re-indexing."
+        },
+        {
+          "id": "D",
+          "text": "Configuration 4, plus a relevance-score threshold below which the system says it found no supporting policy and routes the question to a person."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The eval shows each step cutting failures, and configuration 4 still fits the 600 ms budget at 480 ms, so the most accurate configuration is affordable. The skill also asks for a **fallback**: about 4% of questions have no answer in the corpus, and for those the safe behaviour is to recognise low relevance and say so (with a handoff) rather than stitch an answer from loosely related passages. Configurations 2 and 3 leave measured accuracy unused; falling back to general knowledge breaks grounding, the property a compliance assistant exists to provide.",
+      "whyWrong": {
+        "A": "Configuration 2 leaves about half of the remaining failures unaddressed, and the budget allows configuration 4. The numbers do not support stopping early.",
+        "B": "Answering ungrounded from general knowledge is the wrong fallback for compliance: it produces confident answers with no supporting policy.",
+        "C": "More plain-embedding candidates do not fix chunks that lack context, and passing more loosely relevant text to the generator tends to hurt answers."
+      },
+      "difficulty": 3,
+      "mindset": "When indexing is chosen, take the retrieval stack the budget allows and define what happens when retrieval finds nothing good.",
+      "tags": [
+        "contextual-retrieval",
+        "reranking",
+        "fallback",
+        "artifact"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/contextual-retrieval"
+      ]
+    },
+    {
+      "id": "p-d3-n2-022",
+      "taskStatementId": "3.5",
+      "stem": "An insurer's underwriting assistant answers questions from a 420k-token underwriting manual that changes quarterly. About 6,000 questions a day; latency limit 8 s; answers often combine rules from distant sections. A vendor quotes six weeks to build a RAG pipeline. Cost model the architect prepared (Claude Sonnet 5.5, $2/MTok input; cache reads 5% of input price):\n\n```text\noption                              input tokens/query    est. input cost/day\nfull manual, cached prefix          ~420k cache read          ~$252\nRAG top-10 chunks                    ~8k uncached              ~$96 (+ pipeline build and upkeep)\n```\n\nWhich recommendation is MOST defensible?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Build the RAG pipeline, because it lowers daily input cost by more than half, and the vendor quote shows the six-week build is a fixed, one-off cost."
+        },
+        {
+          "id": "B",
+          "text": "Load the full manual as a cached prefix: it fits the window, needs no pipeline, and avoids missing rules in distant sections, at a cost the figures show is modest."
+        },
+        {
+          "id": "C",
+          "text": "Load the full manual with no prompt caching, since a quarterly change rate would invalidate the cache too often for caching to save anything."
+        },
+        {
+          "id": "D",
+          "text": "Fine-tune a model on the manual each quarter, so that no part of the manual needs to be sent with each question and input cost drops to near zero."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The manual fits easily in a 1M-token window, changes only quarterly and is used in nearly every question, and answers need rules from distant sections, which is where chunk retrieval most often misses. With cache reads at 5% of input price, full-corpus context costs about $252 a day: real money, but modest against a six-week build plus permanent pipeline upkeep. And it removes retrieval failures as a class. RAG becomes the right call if the corpus outgrows the window or the cost ceiling is tighter than the figures show.",
+      "whyWrong": {
+        "A": "The saving is about $156 a day, and it is bought with a pipeline to maintain and a new failure mode, missed sections, on exactly the cross-section questions this workload has.",
+        "C": "A cache that lives five minutes to an hour is refreshed by traffic; a quarterly change is irrelevant at 6,000 queries a day. Dropping caching multiplies the input cost twenty-fold.",
+        "D": "Fine-tuning bakes in a snapshot of the manual but gives no reliable recall of specific rules and no citations, and it must be redone every quarter. Retrieval or full context reads the current text."
+      },
+      "difficulty": 2,
+      "mindset": "Do the arithmetic: with caching, full-corpus context is often the cheapest reliable option for a small, stable corpus.",
+      "tags": [
+        "full-corpus",
+        "prompt-caching",
+        "retrieval-architecture",
+        "artifact"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "https://platform.claude.com/docs/en/about-claude/pricing"
+      ]
+    },
+    {
+      "id": "p-d3-n2-023",
+      "taskStatementId": "3.3",
+      "stem": "A procurement assistant flags risky clauses in supplier contracts. It runs on Claude Haiku 5.5 for cost. Accuracy, not latency, is now the binding constraint: missed indemnity clauses have cost the company twice this quarter. Eval on 600 labelled contracts (about 12k input and 600 output tokens per request; budget $0.05 per request; latency limit 8 s):\n\n```text\nconfiguration                                   recall (risky clauses)   p95     cost/request\nHaiku 5.5, effort=medium                                71%             1.4 s     $0.0015\nHaiku 5.5, effort=high, +6 few-shot examples            73%             2.6 s     $0.0030\nHaiku 5.5, retrieval depth 10 -> 30                     72%             1.9 s     $0.0024\nSonnet 5.5, effort=medium                               93%             3.4 s     $0.0300\nretrieval recall of the clause text (all configs)       98%\n```\n\nWhich change BEST relieves the binding constraint?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep Haiku 5.5 at high effort and add more few-shot examples of indemnity clauses, since the examples raised recall and more of them should raise it further."
+        },
+        {
+          "id": "B",
+          "text": "Move the assistant to Claude Sonnet 5.5 at medium effort; it is the only configuration near the accuracy needed, and it fits the cost and latency limits."
+        },
+        {
+          "id": "C",
+          "text": "Raise retrieval depth further, to 50 chunks, so that every risky clause in the contract is more certain to reach the model before it makes its decision."
+        },
+        {
+          "id": "D",
+          "text": "Keep Haiku 5.5 and add a second Haiku pass that re-checks each contract for indemnity clauses, so two independent reads catch what one read misses."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Read the table for the binding constraint. Retrieval already finds the clause text 98% of the time, so retrieval depth is not the problem, and prompt-side changes on Haiku moved recall by one or two points. That is a **capability ceiling** on this task. Sonnet 5.5 reaches 93% at $0.03 a request and 3.4 s, inside both limits. Here the tier upgrade is the right answer: it relieves the binding constraint at an acceptable cost to the others.",
+      "whyWrong": {
+        "A": "The eval already shows the ceiling: high effort plus six examples gained two points. More examples add tokens and latency without evidence of the 20-point gain needed.",
+        "C": "Retrieval recall is already 98%, and going from 10 to 30 chunks changed nothing. The model sees the clause; it misjudges it.",
+        "D": "A second pass by the same model repeats the same blind spot and doubles latency. Nothing in the eval suggests two weak reads add up to a strong one."
+      },
+      "difficulty": 3,
+      "mindset": "When the evals show a capability ceiling and the budget allows it, the bigger tier is the right lever.",
+      "tags": [
+        "model-tier",
+        "binding-constraint",
+        "eval",
+        "artifact"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+        "https://platform.claude.com/docs/en/about-claude/pricing"
+      ]
+    },
+    {
+      "id": "p-d3-n2-024",
+      "taskStatementId": "3.1",
+      "stem": "A triage agent reads new GitHub issues, labels nothing, and posts a summary to the team's chat. It reaches GitHub through an MCP server configured like this:\n\n```json\n{\n  \"github\": {\n    \"command\": \"github-mcp-server\",\n    \"args\": [\"stdio\"],\n    \"env\": { \"GITHUB_TOKEN\": \"${TRIAGE_PAT}\" }\n  }\n}\n```\n\n```text\nTRIAGE_PAT  classic token   scopes: repo, workflow, admin:org, delete_repo\nserver exposes 41 tools; the agent has called 3 (list_issues, get_issue, search_issues)\n```\n\nThe agent processes issue text written by anyone on the internet. Which change MOST reduces what a manipulated run could do, without changing what the agent does today?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Deny the server's write and admin tools by exact name in the agent's permission settings, leaving the token as it is because those tools can no longer be called."
+        },
+        {
+          "id": "B",
+          "text": "Rotate `TRIAGE_PAT` every 24 hours through the secret manager, so a token leaked through a manipulated run stops working within a day."
+        },
+        {
+          "id": "C",
+          "text": "Add a system-prompt rule saying the agent only reads issues and must never call tools that create, modify or delete anything on GitHub."
+        },
+        {
+          "id": "D",
+          "text": "Replace the token with a fine-grained, read-only token for the triaged repositories and start the server with only its issue-reading tools enabled."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Least privilege applies to the **connection's credential**, not only to the tool list. This token can delete repositories and administer the organization, so any path that reaches it (a mis-scoped tool, a server bug, a future tool added to the server) carries that power. A fine-grained read-only token limited to the triaged repositories caps the blast radius at the credential, and enabling only the issue-reading tools shrinks the surface the model sees. Today's behaviour, three read calls, is unchanged.",
+      "whyWrong": {
+        "A": "Denying tools by name is a useful second layer, but the credential behind the server can still delete repositories. Any tool you missed, or one added in a server update, inherits that power.",
+        "B": "Rotation shortens how long a stolen token works. During that window it still has `delete_repo` and `admin:org`.",
+        "C": "A prompt rule is not enforcement, and injected issue text is designed to override it. The token and the tools are unchanged."
+      },
+      "difficulty": 2,
+      "mindset": "Scope the credential to the role; tool-level denies are a second layer, not a substitute.",
+      "tags": [
+        "least-privilege",
+        "mcp",
+        "credentials",
+        "scopes",
+        "artifact"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp",
+        "https://modelcontextprotocol.io/specification/2025-11-25/basic/security_best_practices"
+      ]
+    }
+  ]
+}

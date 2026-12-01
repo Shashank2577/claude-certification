@@ -9,11 +9,11 @@
       "options": [
         {
           "id": "A",
-          "text": "Move all traffic to the smaller model and add a system-prompt line telling it to reason step by step and double-check its answer on any question spanning several clauses."
+          "text": "Move all traffic to the smaller model and turn on higher effort for questions that mention more than one clause, keeping one model for simplicity."
         },
         {
           "id": "B",
-          "text": "Add a lightweight routing step that sends simple lookups to the smaller model and complex or uncertain questions to the larger model, tracking accuracy per route."
+          "text": "Add a lightweight routing step that sends simple lookups to the smaller model and complex or uncertain ones to the larger model, tracking accuracy per route."
         },
         {
           "id": "C",
@@ -29,7 +29,7 @@
       ],
       "explanation": "This is the **routing / cascade** pattern: a cheap, fast path for the easy majority and the strong model for the hard tail. The eval numbers justify it directly. The smaller model is good enough on simple lookups (97%) and clearly not on complex ones (74%), so routing protects the counsel's requirement while cutting median latency. Sending *uncertain* cases to the larger model and measuring accuracy per route keeps the decision defensible over time.",
       "whyWrong": {
-        "A": "A prompt instruction does not close a 23-point capability gap on complex questions. The eval already shows the smaller model is not good enough there, and that is the requirement that must not slip.",
+        "A": "Effort helps, but the eval shows the smaller model at 74% on complex questions. Nothing shows that higher effort closes a 20-point gap, so the counsel's requirement is at risk.",
         "C": "Lowering effort for every request also cuts deliberation on the 30% of questions that need it, risking the exact accuracy the counsel protected. It treats easy and hard traffic the same.",
         "D": "Majority voting triples cost and adds orchestration, and three copies of a model that scores 74% on complex questions still lack the reasoning those questions need. It is over-engineered and doesn't meet the bar."
       },
@@ -50,7 +50,7 @@
     {
       "id": "p-d3-x2-002",
       "taskStatementId": "3.3",
-      "stem": "A travel-planning assistant answers \"Plan my trip to Lisbon next week\" by calling four tools one after another: flight search, hotel availability, weather forecast and entry-requirements lookup. None of the calls depends on another's result, and each takes about two seconds. Answer quality is good. Which change will MOST reduce the user's wait with the least effect on quality?",
+      "stem": "A travel-planning assistant answers \"Plan my trip to Lisbon next week\". Answer quality is good, but users wait too long. Trace of one request:\n\n```text\nt=0.0  model turn 1 -> tool_use flight_search\nt=2.9  tool_result  -> model turn 2 -> tool_use hotel_availability\nt=5.8  tool_result  -> model turn 3 -> tool_use weather_forecast\nt=8.6  tool_result  -> model turn 4 -> tool_use entry_requirements\nt=11.5 tool_result  -> model turn 5 -> final answer (t=13.9)\nnone of the four tool inputs uses another tool's output\n```\n\nWhich change will MOST reduce the user's wait with the least effect on quality?",
       "options": [
         {
           "id": "A",
@@ -83,7 +83,8 @@
       "tags": [
         "parallel-tool-use",
         "latency",
-        "tool-use"
+        "tool-use",
+        "artifact"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/parallel-tool-use",
@@ -102,7 +103,7 @@
         },
         {
           "id": "B",
-          "text": "Enable streaming on the request so that tokens start arriving sooner, showing the client partial text earlier while the full report is still generating."
+          "text": "Tighten the report template to cut the repeated background sections that readers skip, so the model produces fewer output tokens per report."
         },
         {
           "id": "C",
@@ -114,18 +115,18 @@
         },
         {
           "id": "E",
-          "text": "Tighten the report template to cut the repeated background sections that readers skip, so the model produces fewer output tokens per report."
+          "text": "Enable streaming on the request so that tokens start arriving sooner, showing the client partial text earlier while the full report is still generating."
         }
       ],
       "correct": [
         "A",
-        "E"
+        "B"
       ],
-      "explanation": "Here the bottleneck is **total generation time for a long output**, not time to first token, because the PDF step waits for the full text. Two levers help without touching accuracy. **Fast mode** (a research preview on supported top-tier models) runs the *same* model weights with a faster inference configuration, raising output tokens per second at a premium price, which finance has approved. Its gain is in output speed rather than time to first token, which is exactly the metric that matters here. **Generating fewer output tokens**, by dropping sections nobody reads, shortens generation directly. Both keep the model that passed the eval.",
+      "explanation": "Here the bottleneck is **total generation time for a long output**, not time to first token, because the PDF step waits for the full text. Two levers help without touching accuracy. **Fast mode** (`speed: \"fast\"`; available on Claude Fable 5.2, Claude Mythos 5.2 and Claude Opus 5.5, in preview on Claude Opus 5 and deprecated on Claude Opus 4.8) runs the *same* model weights with a faster inference configuration, raising output tokens per second by up to 2.5x at premium pricing, which finance has approved. Its gain is in output speed rather than time to first token, which is exactly the metric that matters here. **Generating fewer output tokens**, by dropping sections nobody reads, shortens generation directly. Both keep the model that passed the eval.",
       "whyWrong": {
-        "B": "Streaming improves *perceived* latency by showing tokens early, but the PDF renderer waits for the complete text, so the client's wait barely changes.",
         "C": "The smaller model already failed the accuracy eval. Adding examples is a hopeful prompt fix, not evidence, and it breaks the stated accuracy requirement.",
-        "D": "Batch processing is asynchronous and can take much longer to return, which is unacceptable when a client is waiting on screen."
+        "D": "Batch processing is asynchronous and can take much longer to return, which is unacceptable when a client is waiting on screen.",
+        "E": "Streaming improves *perceived* latency by showing tokens early, but the PDF renderer waits for the complete text, so the client's wait barely changes."
       },
       "difficulty": 3,
       "mindset": "Know which latency you are fixing: total generation time needs fewer or faster output tokens, not streaming.",
@@ -232,11 +233,11 @@
     {
       "id": "p-d3-x2-006",
       "taskStatementId": "3.3",
-      "stem": "A benefits-policy Q&A system retrieved the top 20 chunks for every question. To cut latency, the team reduced it to the top 3, and answer accuracy fell by 12 points. Analysis shows the chunk containing the answer usually ranks somewhere between 4th and 15th in the vector search results. The team wants to keep most of the latency gain. What is the MOST effective change?",
+      "stem": "A benefits-policy Q&A system retrieved the top 20 chunks for every question. To cut latency, the team reduced it to the top 3. Eval on 800 labelled questions:\n\n```text\nsetting      accuracy   p95 latency   rank of the answer-bearing chunk (vector search)\ntop-20          91%        6.2 s       1-3: 38%   4-15: 55%   16+: 7%\ntop-3           79%        2.4 s\n```\n\nThe team wants to keep most of the latency gain. What is the MOST effective change?",
       "options": [
         {
           "id": "A",
-          "text": "Return to the top 20 chunks but switch to a larger model, so that the stronger model can recover the lost accuracy while the team searches elsewhere for latency savings."
+          "text": "Return to the top 20 chunks but turn on fast mode, so generation runs faster and the latency lost by reading more chunks is recovered at a premium price."
         },
         {
           "id": "B",
@@ -256,7 +257,7 @@
       ],
       "explanation": "The problem is **ranking quality, not the number of chunks Claude reads**. A first-pass vector search finds the right chunk but ranks it low. Retrieving broadly (cheap) and then **re-ranking** to keep only the few most relevant chunks puts the answer chunk in front of Claude while keeping the prompt small. Measuring recall at each cut-off makes the chosen number defensible. Anthropic's contextual retrieval work shows re-ranking reducing retrieval failures further.",
       "whyWrong": {
-        "A": "Going back to 20 chunks gives up the latency gain, and a larger model adds more latency. It sidesteps the real issue, which is poor ranking.",
+        "A": "Fast mode speeds up output generation, but the extra latency here comes from processing 20 chunks of input, and it adds premium cost. It sidesteps the real issue, which is poor ranking.",
         "B": "Honest refusals are better than wrong answers, but accuracy still falls by 12 points. It accepts the failure rather than fixing retrieval.",
         "C": "Longer chunks bring back most of the input tokens and dilute relevance with surrounding text, and the answer chunk may still rank outside the top 3."
       },
@@ -267,7 +268,8 @@
         "reranking",
         "top-k",
         "latency",
-        "recall"
+        "recall",
+        "artifact"
       ],
       "sourceRefs": [
         "https://www.anthropic.com/engineering/contextual-retrieval",
@@ -289,26 +291,26 @@
         },
         {
           "id": "C",
-          "text": "Detect each truncated answer and automatically send a follow-up \"continue\" request, then join the two parts before showing the user the complete reply."
-        },
-        {
-          "id": "D",
           "text": "Track the share of responses ending with `stop_reason` `max_tokens` in evals and production, treating any rise as a defect to fix rather than a trade-off."
         },
         {
+          "id": "D",
+          "text": "Detect each truncated answer and automatically send a follow-up \"continue\" request, then join the two parts before showing the user the complete reply."
+        },
+        {
           "id": "E",
-          "text": "Set the temperature to 0 so that the model gives its most likely phrasing, which tends to be shorter, keeping answers under the 150-token cap more often than not."
+          "text": "Keep the 150-token cap and lower the effort setting, so the model spends fewer tokens before answering and the visible reply more often fits inside the cap."
         }
       ],
       "correct": [
         "B",
-        "D"
+        "C"
       ],
       "explanation": "`max_tokens` is a **blunt hard stop**: it cuts the response off wherever the limit falls. Anthropic's latency guidance is to shape length in the prompt with **sentence or paragraph limits** (models count tokens, not words, so word counts are unreliable), and keep `max_tokens` as a safety net. Monitoring the `max_tokens` stop-reason rate gives a direct, measurable signal that truncation has really stopped, so the trade-off stays visible.",
       "whyWrong": {
         "A": "Word-count targets are imprecise because the model works in tokens. A 50-word answer can still overrun 150 tokens, so truncation continues.",
-        "C": "A second request adds a full round trip, which undoes the latency win, and joining the two parts can produce awkward answers. It treats the symptom, not the cause.",
-        "E": "Temperature controls randomness. A lower value can *sometimes* produce more focused, shorter output, but it is not a dependable length control, and \"most likely\" does not mean \"shortest\". Answers would still hit the 150-token cap."
+        "D": "A second request adds a full round trip, which undoes the latency win, and joining the two parts can produce awkward answers. It treats the symptom, not the cause.",
+        "E": "Effort changes how much the model thinks and how thorough it is, but `max_tokens` is still a hard stop on the whole response. Answers that need more than 150 tokens are still cut off, and lower effort can weaken answers without fixing truncation."
       },
       "difficulty": 2,
       "mindset": "Control length with instructions; keep hard caps as a safety net and watch the truncation rate.",
@@ -370,11 +372,11 @@
     {
       "id": "p-d3-x2-009",
       "taskStatementId": "3.4",
-      "stem": "A team runs short Agent SDK tasks (about 10 to 20 seconds each) in serverless containers that are frozen or terminated as soon as the handler returns. They enabled OpenTelemetry export to their collector. Traces arrive for some runs, metrics almost never arrive, and the application shows no errors. What should they do FIRST to get reliable telemetry from these runs?",
+      "stem": "A team runs short Agent SDK tasks (10 to 20 seconds each) in serverless containers that are frozen or terminated as soon as the handler returns. They enabled OpenTelemetry export to their collector. A day of collector data and the container config:\n\n```text\nruns started            12,480\nruns with any trace      4,105\nruns with any metric        96\napplication errors           0\n```\n\n```bash\nCLAUDE_CODE_ENABLE_TELEMETRY=1\nOTEL_METRICS_EXPORTER=otlp\nOTEL_LOGS_EXPORTER=otlp\nOTEL_EXPORTER_OTLP_ENDPOINT=https://otel.internal:4318\n# export intervals left at their defaults\n```\n\nWhat should they do FIRST to get reliable telemetry from these runs?",
       "options": [
         {
           "id": "A",
-          "text": "Shorten the metric, log and trace export intervals so data is sent while the task runs, and turn on the CLI's OpenTelemetry diagnostics to surface exporter errors."
+          "text": "Shorten the metric, log and trace export intervals so data leaves while the task runs, and turn on OpenTelemetry diagnostics to surface exporter errors."
         },
         {
           "id": "B",
@@ -404,50 +406,8 @@
         "opentelemetry",
         "serverless",
         "agent-sdk",
-        "telemetry-delivery"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/agent-sdk/observability"
-      ]
-    },
-    {
-      "id": "p-d3-x2-010",
-      "taskStatementId": "3.4",
-      "stem": "A web service instrumented with OpenTelemetry calls the Agent SDK's `query()` inside each HTTP request handler. To \"connect the traces\", a developer computed a `TRACEPARENT` value once at service startup and placed it in the options `env` for every call. Now every agent run, from every request across several days, appears nested under one stale startup trace, and nobody can link an agent run to the HTTP request that caused it. What is the BEST fix?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Put the HTTP request ID into each prompt and instruct the agent to repeat it in its final answer, so that engineers can search for the ID and match runs to requests."
-        },
-        {
-          "id": "B",
-          "text": "Remove the static `TRACEPARENT` from the options and call `query()` inside the active request span, so the SDK injects the current trace context automatically."
-        },
-        {
-          "id": "C",
-          "text": "Set a different `OTEL_SERVICE_NAME` value for each incoming request, so that each agent run appears as a separate service in the tracing backend and is easy to isolate."
-        },
-        {
-          "id": "D",
-          "text": "Add a `PreToolUse` hook that creates a new random trace ID for every tool call, so that each tool invocation becomes its own independent and searchable trace."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "The SDK **propagates W3C trace context automatically**. When `query()` runs while an application span is active, it injects `TRACEPARENT`/`TRACESTATE` into the CLI subprocess, so the agent's `claude_code.interaction` span becomes a child of the request span. Auto-injection is **skipped when you set `TRACEPARENT` explicitly** in `options.env`, which is why the static value pinned every run to the startup trace. Removing it and calling within the active span restores per-request linkage.",
-      "whyWrong": {
-        "A": "Relying on the model to echo an ID is fragile and unstructured, and it gives no timing or parent/child spans. It also adds tokens to every response.",
-        "C": "Service name is meant to identify an application, not a request. One service per request explodes cardinality and still doesn't link to the HTTP span.",
-        "D": "Random trace IDs per tool call break the nesting that makes traces useful. Tool spans would no longer connect to their run or to the request."
-      },
-      "difficulty": 3,
-      "mindset": "Correlate with standard trace-context propagation, not hand-rolled IDs or model output.",
-      "tags": [
-        "opentelemetry",
-        "trace-context",
-        "agent-sdk",
-        "correlation"
+        "telemetry-delivery",
+        "artifact"
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/agent-sdk/observability"
@@ -506,7 +466,7 @@
     {
       "id": "p-d3-x2-012",
       "taskStatementId": "3.4",
-      "stem": "After a routine release, a document assistant's API spend rose about 40% and time to first token increased, although traffic, error rates and answer quality were unchanged. The assistant uses prompt caching on a large static system prompt. The team wants a monitoring signal that would have caught this immediately and pointed to its cause. Which signal is MOST appropriate?",
+      "stem": "After a routine release, a document assistant's API spend rose about 40% and time to first token increased, although traffic, error rates and answer quality were unchanged. The assistant caches a large static system prompt. Usage fields averaged per request:\n\n```text\n                          before release   after release\ninput_tokens                         820           1,050\ncache_creation_input_tokens          310          38,400\ncache_read_input_tokens           38,100               0\n```\n\nThe team wants a monitoring signal that would have caught this immediately and pointed to its cause. Which signal is MOST appropriate?",
       "options": [
         {
           "id": "A",
@@ -534,13 +494,14 @@
         "B": "Cache misses don't produce errors or timeouts. The error rate stayed flat in this incident, so the alert would never fire.",
         "C": "These are guesses rather than monitoring. If the prefix is changing on every request, a longer TTL or more breakpoints won't restore hits, and a monthly invoice is far too slow."
       },
-      "difficulty": 2,
+      "difficulty": 1,
       "mindset": "Monitor the mechanism (cache hit share per version), not just the symptoms (cost, latency).",
       "tags": [
         "prompt-caching",
         "usage-fields",
         "cost-monitoring",
-        "regression-detection"
+        "regression-detection",
+        "artifact"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
@@ -562,7 +523,7 @@
         },
         {
           "id": "C",
-          "text": "Have the assistant append a self-rated confidence score from 1 to 10 to each answer, and alert the team when the day's average confidence falls below its usual level."
+          "text": "Track the share of conversations escalated to a human agent each day, and alert when it rises above its trailing four-week average."
         },
         {
           "id": "D",
@@ -575,7 +536,7 @@
       "explanation": "LLM failures often **return HTTP 200 with a fluent, wrong answer**, so operational metrics can't see them. **Online evaluation** scores a sample of real traffic with automated graders (and humans for calibration), which detects quality drift within days. Feeding failures back into the offline eval set keeps the regression from recurring. That closes the loop between production monitoring and testing.",
       "whyWrong": {
         "A": "Errors and latency were normal; the problem is answer quality. Tighter thresholds on the wrong metrics just add noise.",
-        "C": "A model's self-reported confidence is not calibrated against correctness. A confidently wrong answer scores high.",
+        "C": "Escalation rate is a useful lagging signal, but customers who get confident wrong answers often do not escalate, so it can stay flat while quality drops. It also does not say what went wrong.",
         "D": "Reading everything doesn't scale, is slow and inconsistent, and produces no structured signal for alerting or regression tests."
       },
       "difficulty": 1,
@@ -688,7 +649,7 @@
     {
       "id": "p-d3-x2-016",
       "taskStatementId": "3.4",
-      "stem": "A company runs an Agent SDK coding agent in CI on every pull request. Finance discovered at month end that a handful of runs cost 30 times the median, and logs suggest the agent got stuck repeatedly running the same failing test and editing the same file. No alert fired, because each run eventually exited successfully. Which TWO measures BEST detect and contain this in future? Choose TWO.",
+      "stem": "A company runs an Agent SDK coding agent in CI on every pull request. No alert fired last month, because every run exited successfully. Per-run figures from the SDK result messages, which nobody was charting:\n\n```text\nrun      turns   tool calls   cost     outcome\nmedian      14           31   $0.42    success\np99         41           97   $1.60    success\n#88412     212          640   $13.10   success  (same test run 71 times, same file edited 64 times)\n#90117     198          585   $12.40   success\n```\n\nWhich TWO measures BEST detect and contain this in future? Choose TWO.",
       "options": [
         {
           "id": "A",
@@ -728,7 +689,8 @@
         "cost-monitoring",
         "agent-sdk",
         "guardrails",
-        "ci"
+        "ci",
+        "artifact"
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/agent-sdk/cost-tracking",
@@ -738,7 +700,7 @@
     {
       "id": "p-d3-x2-017",
       "taskStatementId": "3.4",
-      "stem": "An enterprise rolled out Claude Code to 1,500 developers and exports its OpenTelemetry metrics to a central dashboard. Leadership now wants token and cost usage broken down by department and team for chargeback. The platform team wants to avoid issuing new credentials, and the security team does not want prompt text collected. Which approach BEST meets these requirements?",
+      "stem": "An enterprise rolled out Claude Code to 1,500 developers and exports OpenTelemetry metrics to a central dashboard. Leadership now wants token and cost usage broken down by department and team for chargeback; the platform team won't issue new credentials, and security won't have prompt text collected. A sample exported datapoint today:\n\n```text\nclaude_code.cost.usage  value=0.0412\n  attributes: session.id=7f2c...  user.account_uuid=...  model=claude-sonnet-5-5\n```\n\nWhich approach BEST meets these requirements?",
       "options": [
         {
           "id": "A",
@@ -766,59 +728,17 @@
         "C": "It requires the new credentials the platform team wants to avoid, makes the chargeback a manual monthly process, and bypasses the existing telemetry dashboard.",
         "D": "It depends on every developer remembering a manual step, puts metadata in conversation content, and produces no structured attribute for the dashboard."
       },
-      "difficulty": 2,
+      "difficulty": 1,
       "mindset": "Attribute usage with structured metadata configured centrally, not with content or manual tagging.",
       "tags": [
         "claude-code",
         "opentelemetry",
         "cost-attribution",
-        "managed-settings"
+        "managed-settings",
+        "artifact"
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/monitoring-usage"
-      ]
-    },
-    {
-      "id": "p-d3-x2-018",
-      "taskStatementId": "3.4",
-      "stem": "A transcription-summary service sees intermittent HTTP 500 `api_error` responses from the Claude API, several dozen a day. When the team contacts Anthropic support, they are asked to identify specific failing requests. Their logs show only a timestamp and \"API call failed\". What should they add to their logging FIRST?",
-      "options": [
-        {
-          "id": "A",
-          "text": "The full prompt and response text for every request, so that support can see exactly what content was being processed whenever one of these intermittent errors occurs."
-        },
-        {
-          "id": "B",
-          "text": "A count of how many retries each request needed, so the team can show support how often failures are recovered automatically by the client's retry logic."
-        },
-        {
-          "id": "C",
-          "text": "Screenshots of the provider status page captured whenever an error occurs, so the team can show support whether a platform incident was underway at the time."
-        },
-        {
-          "id": "D",
-          "text": "The `request-id` header from each API response, with the error type and timestamp, so any failure can be identified exactly when working with support."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "Every API response includes a **`request-id` header** that uniquely identifies the request. Logging it with the error type and timestamp lets support trace specific failures on their side. It is cheap, structured and avoids storing content. This is a baseline operational field for any production Claude integration.",
-      "whyWrong": {
-        "A": "Full content is bulky and may be sensitive, and it still doesn't give support a key to find the request in their systems.",
-        "B": "Retry counts are useful operational metrics, but they don't identify which requests failed for the people investigating.",
-        "C": "A status-page snapshot gives general context at best. It can't tie a particular failed request to anything support can look up."
-      },
-      "difficulty": 1,
-      "mindset": "Log stable correlation IDs for every external call so you can trace failures across system boundaries.",
-      "tags": [
-        "request-id",
-        "errors",
-        "logging",
-        "support"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/api/errors"
       ]
     },
     {
@@ -832,7 +752,7 @@
         },
         {
           "id": "B",
-          "text": "Upgrade to a larger model for answer generation, since a stronger model is more likely to notice when retrieved passages are outdated or contradictory and correct for them."
+          "text": "Alert on the number of chunks retrieved per query and on average retrieval latency, comparing each week's values with those before the index rebuild."
         },
         {
           "id": "C",
@@ -849,7 +769,7 @@
       "explanation": "A RAG system has **two failure points**, and the trace must separate them. Recording retrieval as a distinct step (query, chunk IDs, scores, index build) shows whether the rebuild changed *what* was retrieved. A sampled **groundedness check** shows whether answers are faithful to what was retrieved. Tagging the index build version makes the weekly rebuild an attributable change rather than a mystery.",
       "whyWrong": {
         "A": "Models aren't reliably calibrated about their own uncertainty, and these answers were *confidently* wrong. It is a prompt fix, not monitoring.",
-        "B": "A larger model doesn't show whether retrieval broke, and it can't fix wrong or missing chunks. It adds cost without diagnosis.",
+        "B": "Chunk counts and latency can stay identical while the rebuild changes which chunks come back. These metrics cannot separate a retrieval problem from a generation problem.",
         "D": "Quarterly review is far too slow, and logging only final answers still can't distinguish a retrieval failure from a generation failure."
       },
       "difficulty": 3,

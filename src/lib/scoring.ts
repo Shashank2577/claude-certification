@@ -30,25 +30,50 @@ export interface AttemptSample {
   correct: boolean;
   /** Age of the attempt in days (0 = today). */
   ageDays: number;
+  /**
+   * Probability of guessing this question right (see `guessChance`). Omitted means a
+   * four-option single answer (25%). "Choose TWO" of five is 10%.
+   */
+  chance?: number;
 }
 
-const PRIOR = 0.25; // chance-level guess on a four-option question
+/** Chance-level guess on a four-option question: the prior when nothing else is known. */
+export const DEFAULT_CHANCE = 0.25;
 const PRIOR_WEIGHT = 4;
 const HALF_LIFE_DAYS = 14;
 
+function binomial(n: number, k: number): number {
+  let r = 1;
+  for (let i = 1; i <= k; i++) r = (r * (n - k + i)) / i;
+  return r;
+}
+
+/**
+ * Probability of guessing an exact-match answer: 1 / C(options, keys).
+ * 4 options, 1 key → 0.25; 5 options, 2 keys → 0.1. Invalid shapes fall back to DEFAULT_CHANCE.
+ */
+export function guessChance(optionCount: number, correctCount: number): number {
+  if (!Number.isInteger(optionCount) || !Number.isInteger(correctCount) || correctCount < 1 || optionCount < correctCount) return DEFAULT_CHANCE;
+  return 1 / binomial(optionCount, correctCount);
+}
+
 /**
  * Recency-weighted accuracy with a Bayesian prior toward chance.
- * Few attempts → close to 25%; many recent correct answers → close to 100%.
+ * The prior is the mean guess chance of the attempted questions, so a bank heavy in
+ * "choose TWO" items starts nearer 10% than 25%. No attempts → DEFAULT_CHANCE.
  */
 export function domainMastery(attempts: readonly AttemptSample[]): number {
   let w = 0;
   let c = 0;
+  let chanceSum = 0;
   for (const a of attempts) {
     const weight = Math.pow(0.5, Math.max(0, a.ageDays) / HALF_LIFE_DAYS);
     w += weight;
     if (a.correct) c += weight;
+    chanceSum += Number.isFinite(a.chance) ? Math.min(1, Math.max(0, a.chance!)) : DEFAULT_CHANCE;
   }
-  return (c + PRIOR * PRIOR_WEIGHT) / (w + PRIOR_WEIGHT);
+  const prior = attempts.length ? chanceSum / attempts.length : DEFAULT_CHANCE;
+  return (c + prior * PRIOR_WEIGHT) / (w + PRIOR_WEIGHT);
 }
 
 export interface DomainReadinessInput {

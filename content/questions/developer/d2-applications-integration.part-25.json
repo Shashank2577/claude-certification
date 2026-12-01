@@ -1,0 +1,775 @@
+{
+  "certId": "developer",
+  "domainId": "d2-applications-integration",
+  "questions": [
+    {
+      "id": "v-d4-g2-010",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge starts accepting scanned invoices up to 40 pages and starts returning HTTP 413 `request_too_large`. The retry helper treats it as a transient server condition.",
+      "stem": "What is the correct response to 413?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Retry 413 with exponential backoff, since the size check is relaxed automatically once the service's load drops again."
+        },
+        {
+          "id": "B",
+          "text": "Resubmit the unchanged requests through the Batch API, whose higher size ceiling makes it the standard path for large scans."
+        },
+        {
+          "id": "C",
+          "text": "Gzip the base64 payload and set a `Content-Encoding` header, since the API decompresses the body before applying the limit."
+        },
+        {
+          "id": "D",
+          "text": "Treat it as a hard size limit and shrink each request, for example by uploading the scan to the Files API."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Request size limits are fixed per endpoint on the first-party API: 128 MB for the Messages API and Token Counting API, 256 MB for the Batch API and 500 MB for the Files API, with a 413 `request_too_large` when you exceed them. Cloudflare returns this error before the request reaches the API servers. Nothing about load changes the answer, so retrying is pure latency. The engineering response is to shrink what you send: upload the scan once to the Files API and reference it by id, split long invoices into page ranges, or extract text before sending. Moving to the Batch API helps only if each request is genuinely under 256 MB, and it does not suit an interactive path.",
+      "whyWrong": {
+        "A": "413 is deterministic. The same payload fails identically forever; backoff only delays the same rejection.",
+        "B": "The Batch API raises the ceiling to 256 MB but does not remove it, and it does not suit an interactive extraction path. Shrinking what each request carries is the fix either way.",
+        "C": "There is no documented request decompression. The limit applies to the request you send, so the fix is to send less, not to encode it differently."
+      },
+      "difficulty": 2,
+      "mindset": "413 is a size ceiling, not a hiccup — reduce what you send instead of retrying it.",
+      "tags": [
+        "error-identification",
+        "http-status",
+        "request-limits"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/errors#request-size-limits"
+      ]
+    },
+    {
+      "id": "v-d4-g2-011",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge's client aborts reconciliation calls with its own 60-second timeout. The logs show `ClientTimeoutError` with no `request_id` and no HTTP status, and the on-call engineer concludes \"the API is flaky.\"",
+      "stem": "What is the most accurate diagnosis and response?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Retry aggressively, because a request aborted client-side never reached the API, so nothing was processed or billed for it."
+        },
+        {
+          "id": "B",
+          "text": "Lower `max_tokens` so every call finishes inside 60 seconds, which removes any need for a longer client timeout."
+        },
+        {
+          "id": "C",
+          "text": "No response ever arrived, so the client gave up first; move long calls to streaming or batches with a realistic timeout."
+        },
+        {
+          "id": "D",
+          "text": "It is a server-side 504 `timeout_error` whose status code was dropped by the logger; add 504 handling that retries with backoff."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The absence of evidence is the evidence. Every API response carries a `request_id`, in the header and in the error body; a client-side timeout produces neither, which means no response came back at all. So this is not the documented 504 `timeout_error` — nothing on the server failed as far as the trace can show. The root cause is a transport choice: a long non-streaming call with a large `max_tokens` is outside what the SDKs expect (\"not expected to exceed a 10-minute timeout\"), and idle connections get dropped. The fix is streaming or Message Batches, plus a realistic client timeout — and being aware that the abandoned request may still have consumed tokens server-side, so treat it as unknown rather than free.",
+      "whyWrong": {
+        "A": "A client-side abort does not prove the request was cheap or unreceived. The work may have run and been billed before the connection was dropped.",
+        "B": "Shrinking `max_tokens` is not the documented mitigation and trades away real output budget to paper over a transport problem.",
+        "D": "A 504 is a server response with a status code and a `request_id`. This log has neither, so it is not a 504 and a status-code branch will never fire."
+      },
+      "difficulty": 3,
+      "mindset": "No `request_id` means no server response — diagnose the transport, and stop calling it a flaky API.",
+      "tags": [
+        "timeout",
+        "trace-analysis",
+        "streaming",
+        "origin-isolation"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/errors#long-requests"
+      ]
+    },
+    {
+      "id": "v-d4-g2-016",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge rotates the API key used by the extraction pipeline. For about forty minutes the pipeline retries steadily, each attempt failing with HTTP 401 `authentication_error`, and the on-call engineer sees a growing retry log rather than an alert.",
+      "stem": "What should the pipeline do, and why?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Switch the pipeline to a different model, since keys are provisioned per model and the new key may not cover this one."
+        },
+        {
+          "id": "B",
+          "text": "Treat 401 as a non-retryable credential failure: stop retrying, dead-letter the batch, and alert with the `request_id`."
+        },
+        {
+          "id": "C",
+          "text": "Fall back to cached extractions for the affected invoices so throughput holds while the key issue resolves itself."
+        },
+        {
+          "id": "D",
+          "text": "Keep retrying with exponential backoff, since a rotated key can take a while to propagate and may start working on its own."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "401 `authentication_error` means \"there's an issue with your API key (for example, it's malformed, revoked, or expired)\". That is a credential condition, not a load condition: the identical request will fail identically for as long as the key is bad, so retries add latency, burn the retry budget and bury the signal. The correct response is the same shape as any deterministic 4xx — fail fast, route to a dead-letter path, and escalate with the `request_id`. The operational fix belongs in the rotation procedure itself: stage the new key, verify it, then cut over.",
+      "whyWrong": {
+        "A": "Authentication is a property of the API key, not of the model. Any model returns the same 401 with a bad key.",
+        "C": "Silently substituting cached or stale extractions for invoices nobody verified turns a credential outage into a data-integrity incident, and the key issue will not resolve itself.",
+        "D": "There is no documented delayed-propagation behaviour that a retry loop is designed to ride out. The condition persists until the credential changes."
+      },
+      "difficulty": 1,
+      "mindset": "A 401 is a credential fact, not a transient condition — fail fast and escalate instead of retrying.",
+      "tags": [
+        "error-identification",
+        "http-status",
+        "retry-strategy"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d4-g2-024",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge is writing the recovery matrix for its extraction pipeline. Five distinct failures have shown up this quarter, and the team wants each one matched to a recovery strategy rather than to a blanket retry policy.",
+      "stem": "Which TWO pairings of failure to recovery strategy are correct? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "400 because a `tool_use` lacks its immediately following `tool_result`: fix how the message history is built."
+        },
+        {
+          "id": "B",
+          "text": "A tool exception the wrapper swallows: prompt Claude to call the tool again, since it will otherwise guess the value."
+        },
+        {
+          "id": "C",
+          "text": "529 `overloaded_error`: retry with exponential backoff and jitter, capped by both an attempt limit and a time budget."
+        },
+        {
+          "id": "D",
+          "text": "`stop_reason: \"pause_turn\"`: re-send the assistant's content as a new user turn so the server-side tool loop resumes."
+        },
+        {
+          "id": "E",
+          "text": "`stop_reason: \"refusal\"`: resend the identical request until a non-refusing response arrives, as refusals are transient."
+        }
+      ],
+      "correct": [
+        "A",
+        "C"
+      ],
+      "explanation": "A recovery matrix has one question per row: will time change the outcome? For 529 the answer is yes — the API is overloaded across users and clears — so bounded backoff with jitter is right, and it is the class the SDKs already auto-retry. For the 400 the answer is no: request validation runs before generation, so every model receives the same rejection. That is a code fix in the integration layer, and note it is specifically about message history, not the tool call itself — every `tool_use` must be immediately followed by its `tool_result`. The other three rows each confuse a distinct mechanism: `pause_turn` is resumed by sending the assistant content back unaltered with the same tools (never by appending it as a new user turn), a refusal is a deliberate decision that the same request will reach again, and a swallowed tool exception must be surfaced as a `tool_result` with `is_error: true` rather than hidden from the model.",
+      "whyWrong": {
+        "B": "Hiding the failure leaves the model reasoning from absence, which is how a timed-out lookup becomes a confident \"no matching records\". Return the failure as a `tool_result` with `is_error: true` and enough context to act on.",
+        "D": "`pause_turn` is resumed by echoing the assistant message back as-is with the same tools so the server-side loop continues. Appending it as a user turn changes who said it and does not resume the loop.",
+        "E": "Refusals are not transient. Resending the identical request typically refuses again; the documented response is to read `stop_details` and adjust the request or route to a fallback model."
+      },
+      "difficulty": 2,
+      "mindset": "Ask \"will time change the outcome?\" — yes means bounded backoff, no means fix the code that built the request.",
+      "tags": [
+        "recovery-strategy",
+        "error-identification",
+        "stop-reasons"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "v-d4-y4-002",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge runs a support agent on a model with preserved thinking. A new feature lets a user edit an earlier message and continue the conversation. Every subsequent request fails with `messages.2.content.0: Invalid signature in thinking block. The block is bound to a different conversation. Remove the block, or set thinking.block_binding.prefix_mismatch_behavior to \"drop_block\"`.",
+      "stem": "Which TWO statements about this failure are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep history append-only, or send the beta header with `prefix_mismatch_behavior: \"drop_block\"` on this and later requests."
+        },
+        {
+          "id": "B",
+          "text": "The edit corrupted the block's signature, so retrying the same history a few times with backoff lets the API re-verify it."
+        },
+        {
+          "id": "C",
+          "text": "Remove every `thinking` block from stored history before each resend, since only the latest assistant turn's blocks are ever checked."
+        },
+        {
+          "id": "D",
+          "text": "Dropping the block needs administrator approval in the Console, so the application must abandon the conversation and start over."
+        },
+        {
+          "id": "E",
+          "text": "The block fails a prefix check: replayed thinking is accepted only while `system`, `tools` and the earlier messages are unchanged."
+        }
+      ],
+      "correct": [
+        "A",
+        "E"
+      ],
+      "explanation": "This is the prefix check, a different failure from the 'thinking blocks cannot be modified' error. A replayed thinking block is bound to the conversation that produced it: the API accepts it only while the `system` prompt, `tools` and the messages before it are unchanged. Editing an earlier user message changes that prefix, so the block now looks bound to a different conversation and the request fails with a 400 naming the first failing block. Resending the same history fails the same way. To continue, send the `thinking-binding-controls-2026-08-01` beta header with `thinking.block_binding.prefix_mismatch_behavior` set to `\"drop_block\"` on the retry and every later request in that conversation, or strip the named block and every thinking block after it. To stop new conversations failing, keep history append-only, for example by branching a new conversation when a user edits an earlier message.",
+      "whyWrong": {
+        "B": "Resending the same history fails identically. The check compares the block against the conversation prefix, which is deterministic, so retries cannot change the outcome.",
+        "C": "Blanket removal is not the documented fix. You strip the failing block and the thinking blocks after it, or use `drop_block`; deleting all thinking from history also discards blocks a tool loop must pass back unchanged.",
+        "D": "`drop_block` is a request-level setting the application sends with a beta header. No administrator approval is involved, and the conversation can continue."
+      },
+      "difficulty": 3,
+      "visualId": "error-recovery",
+      "mindset": "A preserved thinking block is bound to the prefix before it: edit earlier history and the replay 400s — go append-only, or drop the block explicitly.",
+      "tags": [
+        "thinking",
+        "error-identification",
+        "integration-layer",
+        "statefulness"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking"
+      ]
+    },
+    {
+      "id": "v-d4-y4-006",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge's triage service sees three new statuses after a procurement change: a 402 on the nightly run, a 403 on one specific claims tool but not the others, and a 409 when two adjudicators touch the same claim. None of the three is currently classified in the retry matrix.",
+      "stem": "Which classification of these three is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "All three are terminal, including 409, since a concurrent modification leaves the client's view stale and unrecoverable."
+        },
+        {
+          "id": "B",
+          "text": "Fix billing for 402 and permissions for 403 without retrying; for 409, resolve the conflict and then retry."
+        },
+        {
+          "id": "C",
+          "text": "Treat 403 like a 429 and honour `retry-after`, since it signals throttling on that tool, while 402 and 409 are permanent."
+        },
+        {
+          "id": "D",
+          "text": "All three should be retried with exponential backoff, since any 4xx other than 400 clears once the request is repeated."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The general rule holds — a 4xx other than 429 is a deterministic client-side condition, so retrying it repeats the failure and hides the defect — and the interesting part is that the three statuses want different *non-retry* responses. `billing_error` is a billing or payment problem to fix in the console, and there is no client action that clears it. `permission_error` means the API key does not have permission for the specified resource, to be checked against organisation and workspace settings; when it appears on one tool and not others it is a scope problem on that tool, which is a configuration fix and definitely not something the model caused. `conflict_error` is the documented exception within the 4xx family: the request conflicts with the current state of a resource — modified concurrently, or a value that must be unique already in use — and the instruction is to resolve the conflict and then retry. So 'never retry 4xx' is right as a default and wrong as a rule if it swallows 409.",
+      "whyWrong": {
+        "A": "It extends the never-retry rule to 409, which the docs specifically carve out. Resolve the conflict — re-read the current state, or let the uniqueness constraint tell you it already happened — and then retry.",
+        "C": "It misreads 403 as a rate limit. Rate limiting is 429 `rate_limit_error`, the only member of the family that carries `retry-after` in the ordinary case; `permission_error` is an authorisation decision.",
+        "D": "It applies the transient classification to the entire non-429 4xx family. Retrying a billing or permission failure only converts a clear error into a slow one, and the defect stays where it is."
+      },
+      "difficulty": 2,
+      "visualId": "error-recovery",
+      "mindset": "4xx other than 429 is deterministic: 402 and 403 need a fix outside the request, and 409 is the documented exception where you resolve, then retry.",
+      "tags": [
+        "error-identification",
+        "http-status",
+        "retry-strategy",
+        "permissions"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d4-y4-007",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge's classifier switches exhaustively on the error body's `type` field: `not_found_error`, `rate_limit_error`, `overloaded_error`, `api_error`, `timeout_error`. A colleague points out that the error response also carries a `message`, and asks whether the `type` field is safe to treat as a closed set.",
+      "stem": "What is the documented position, and what does it mean for Ironbridge's design?",
+      "options": [
+        {
+          "id": "A",
+          "text": "`type` values can grow under the versioning policy, so branch on status and add a default that reports unknown types."
+        },
+        {
+          "id": "B",
+          "text": "Neither field is contractual, so discard both in code and branch only on the HTTP status, keeping them out of the logs too."
+        },
+        {
+          "id": "C",
+          "text": "`type` is a closed enumeration, since adding a value would be a breaking change under the versioning policy; the switch is fine."
+        },
+        {
+          "id": "D",
+          "text": "`type` is stable and only `message` may change, so switch exhaustively on `type` and log `message` for human readers only."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The versioning statement is short and it changes how an error classifier should be written. Errors always return JSON with a top-level `error` object that always includes a `type` and a `message`, and the response includes `request_id`. But the docs also state that in accordance with the versioning policy, the values within these objects may expand and it is possible that the `type` values will grow over time. So `type` is a good primary discriminator and a bad exhaustive enumeration. The robust design derives its *decision* from something you can rely on — the HTTP status, and whether the resulting class is retryable, idempotent or terminal — and uses `type` and `message` for classification detail, logging and human triage. The fallback branch is what turns a new value from an outage into a logged unknown, which is the difference between a classifier that degrades and one that crashes in the handler chain.",
+      "whyWrong": {
+        "B": "It throws away the useful discriminator. The HTTP status is the reliable decision input, but `type` is what tells a 429 tier spend cap from a 429 with `retry-after`, so discarding it costs the classifier real information.",
+        "C": "It inverts the versioning policy. The policy says these values may expand, which is precisely why an exhaustive switch without a default is unsafe.",
+        "D": "It singles out `message` as the unstable field. Both `type` and `message` live inside the object the policy covers, and `message` is documented as human-facing text that you should not parse at all."
+      },
+      "difficulty": 2,
+      "mindset": "`error.type` is a discriminator, not a closed enum — decide on status plus retryability, log the type, and always have a fallback branch.",
+      "tags": [
+        "error-identification",
+        "observability",
+        "error-taxonomy",
+        "versioning"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/versioning"
+      ]
+    },
+    {
+      "id": "v-d4-y4-009",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge's shared API wrapper is used by nine services. It begins with `except APIError: retry_with_backoff()` and then a series of narrow handlers beneath it. Reviewers have separately complained that the wrapper matches on substrings of the error message.",
+      "stem": "Which assessment of the wrapper is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Only the substring matching is wrong; Python picks the most specific matching `except` clause regardless of declaration order."
+        },
+        {
+          "id": "B",
+          "text": "Only the handler order is wrong; matching message substrings is fine because the SDK documents message text as a stable contract."
+        },
+        {
+          "id": "C",
+          "text": "Neither is a defect, because the SDK's base exception already excludes deterministic statuses and re-raises them unhandled."
+        },
+        {
+          "id": "D",
+          "text": "Both are defects: the broad `APIError` handler shadows the specific ones and retries 400s, and message matching is brittle."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Two independent correctness problems that happen to reinforce each other, which is why the wrapper's behaviour is so confusing in production. The SDKs raise typed exceptions instead of returning raw JSON — a 404 surfaces as the not-found class, and the documented guidance is to catch the typed classes rather than string-matching error messages, handling the most specific classes first. Handler order is therefore load-bearing: a broad base-class handler above the narrow ones makes every specific handler unreachable, and the wrapper's behaviour collapses to whatever the base branch does. If that base branch retries, a deterministic 400, 401, 403 or 404 is retried like a transient one, which adds latency and hides the defect. The structural fix is to separate classification from handling: one function that decides retryable versus terminal, shared across all nine services so the decision cannot drift between them, handlers ordered most-specific-first, and a final branch that reports an unrecognised failure rather than optimistically retrying it.",
+      "whyWrong": {
+        "A": "It gets the semantics of exception handling backwards. A handler that matches first wins; a broad class placed above a narrow one shadows it, so ordering is exactly what determines reachability.",
+        "B": "It clears the message matching, which is the second half of the problem. Error message text is human-facing and not a contract, so substring matching there is brittle even if the handler order were correct.",
+        "C": "It assumes the base class filters statuses for you. The base class is a supertype covering the whole hierarchy, so the broad handler catches everything and the wrapper decides the behaviour for every status."
+      },
+      "difficulty": 2,
+      "mindset": "Order exception handlers most-specific-first, classify once in a shared place on status plus retryability, and never string-match error messages.",
+      "tags": [
+        "error-taxonomy",
+        "observability",
+        "integration-layer",
+        "retry-strategy"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/python"
+      ]
+    },
+    {
+      "id": "v-d4-y4-022",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge's extraction service starts returning HTTP 500 `api_error` on a small fraction of calls. The retry helper already backs off and honours `retry-after`, and after five attempts the errors persist.",
+      "stem": "What does the documentation direct you to do at that point, and what does it say the error means?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Fail over permanently to a fallback model, since a 500 is a model-specific fault that a different model will not share."
+        },
+        {
+          "id": "B",
+          "text": "An internal Anthropic error: retry with backoff unless `x-should-retry` is false, then escalate with the `request_id`."
+        },
+        {
+          "id": "C",
+          "text": "Nothing more: a persistent 500 is internal, and retrying then giving up already matches the documented guidance exactly."
+        },
+        {
+          "id": "D",
+          "text": "It is a capacity condition equivalent to 529, so lengthen the backoff and raise the attempt cap; support is only for 4xx errors."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "`api_error` at 500 is an unexpected error internal to Anthropic's systems. The documented handling is to retry with backoff (only if the response's `x-should-retry` header is not `false`) and, if the error persists, to contact support with the request ID. A bounded retry budget followed by escalation is the complete answer; raising the attempt cap further only delays it. The escalation has to carry the `request_id`, which is why it is captured on every response: support cannot investigate a percentage and a symptom.",
+      "whyWrong": {
+        "A": "It invents a model-specific remedy for a platform fault. Switching models does not address an internal error, and it would also change the behaviour of every other request in the pipeline for no stated reason.",
+        "C": "It concludes nothing needs changing while omitting half the documented instruction. Retry-then-give-up is the first half; contacting support with the request id is the second, and it is the part that resolves the incident.",
+        "D": "It merges 500 with 529 and misdirects the escalation. Overloaded capacity clears with time, whereas the documented response to a persistent `api_error` is to contact support with the request id."
+      },
+      "difficulty": 1,
+      "mindset": "500 `api_error` is retry-with-backoff then escalate with the request id — persistence is the signal, not a reason for a bigger attempt cap.",
+      "tags": [
+        "error-identification",
+        "http-status",
+        "escalation",
+        "retry-strategy"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d4-y4-026",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge's adjudicator has a 30-second end-to-end latency budget per claim. During a 529 incident the retry helper runs five attempts with exponential backoff, and the p99 climbs to four minutes while only a handful of claims succeed.",
+      "stem": "What is the wrong parameterisation, and what should bound the retries instead?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Remove retries during a 529 and fail every claim over to a fallback model, since a degraded answer beats a slow one."
+        },
+        {
+          "id": "B",
+          "text": "Drop the latency budget from the client, report the 529s, and let the upstream gateway retry with its own deadline."
+        },
+        {
+          "id": "C",
+          "text": "Bound retries by total elapsed time as well as attempts, with jitter, and queue the claim once the 30 seconds run out."
+        },
+        {
+          "id": "D",
+          "text": "Attempt count is the right bound: cutting it to two attempts brings p99 inside the budget without ever tracking elapsed time."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Two budgets were being confused. An attempt cap bounds work per call; a total time budget bounds what the caller experiences, and only the second one can protect a 30-second SLO — five attempts at growing intervals can occupy four minutes while still being 'only five'. The documented discipline is to bound both attempts and total elapsed time, with exponential backoff and jitter so the attempts do not synchronise into a wave, and to make an exhausted budget a distinct recorded outcome rather than a generic failure — so the runbook can tell a budget stop from a network fault. What happens then is a design choice with a cost: route the claim to a queued or dead-letter path rather than dropping it, which is what keeps the SLO intact without losing work. The adjacent tool is a circuit breaker, and it operates at a different scope — after a threshold of consecutive failures it opens and fails fast without touching the network, returning a distinguishable provider-unavailable signal, and after a cooldown it admits limited probe requests. That is the right answer when the whole fleet is being hit; a per-request time budget is right when your own SLO is the binding constraint.",
+      "whyWrong": {
+        "A": "It trades correctness of record for latency without being asked to. Degrading to a fallback model changes the answer for every claim in the incident, which is a decision that belongs in the recovery matrix rather than in an incident response.",
+        "B": "It externalises a constraint you already own. Relying on a gateway deadline gives up the ability to record the attempt count, elapsed time and last error class that make the budget stop diagnosable.",
+        "D": "It treats attempts as a latency control. Two attempts at long intervals can still exceed the budget, and capping attempts alone says nothing about how long a single attempt is permitted to take."
+      },
+      "difficulty": 2,
+      "visualId": "deployment-topology",
+      "mindset": "Bound retries by attempts *and* elapsed time, record which budget stopped the run, and queue rather than drop — a breaker is a fleet-scope tool, not an SLO tool.",
+      "tags": [
+        "retry-strategy",
+        "circuit-breaker",
+        "deployment",
+        "observability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://code.claude.com/docs/en/agent-sdk/hosting"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-018",
+      "taskStatementId": "2.4",
+      "scenario": "Harrowgate Health's client starts sending `retry-after` with 429 responses. The team's retry helper honours exponential backoff but treats `retry-after` as advisory and uses whichever delay is smaller, reasoning that a shorter wait recovers faster.",
+      "stem": "What is wrong with this, and what is the correct rule?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Honour the header only on spend-cap 429s and ignore it for ordinary rate limits in favour of the computed backoff schedule."
+        },
+        {
+          "id": "B",
+          "text": "Always retry slightly sooner than the header says, so a freed slot is claimed before the next waiting client takes it."
+        },
+        {
+          "id": "C",
+          "text": "Nothing is wrong: a shorter wait recovers faster, and the header is only a hint for clients that cannot compute backoff."
+        },
+        {
+          "id": "D",
+          "text": "Treat `retry-after` as a floor: when present, wait at least that long, and never let a computed backoff shorten it."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Taking the minimum of the two delays is the bug. The SDKs wait as long as `retry-after` says when the header is present and fall back to exponential backoff only when it is absent, because the header reflects the server's own view of when capacity returns, which a local schedule can only guess. Shortening it has two costs: you retry into a limit that is still closed, turning one clean rate-limit response into several failures, and you add load to a system that has explicitly asked you to back off, which can prolong the throttling. The rule is that when `retry-after` is present you wait at least that long. Note also that a spend-cap 429 carries no `retry-after` and keeps failing until access resumes, so its absence should raise an alert rather than trigger a retry.",
+      "whyWrong": {
+        "A": "It inverts the cases. A tier spend-cap 429 is the one that carries no `retry-after`, and ordinary rate-limit 429s are exactly where the header should be honoured.",
+        "B": "It inverts the instruction into a race. Retrying sooner than asked does not claim a slot first — it adds load to a system that is already capacity-constrained, which is how a rate limit becomes a cascade.",
+        "C": "It reduces the header to a hint for clients that cannot compute backoff, which is not what it is. It is the platform communicating when capacity returns, and the SDKs treat it as authoritative."
+      },
+      "difficulty": 2,
+      "mindset": "`retry-after` is a floor, not a hint — never let a computed backoff shorten it, and recognise its absence as the spend-cap signal.",
+      "tags": [
+        "rate-limits",
+        "retry-strategy",
+        "backoff",
+        "error-identification"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d4-z3-001",
+      "taskStatementId": "2.4",
+      "scenario": "Brantley Insurance submits its overnight claims-extraction job through the Message Batches API: 180,000 invoices, each tagged with a `custom_id` derived from the claim number. Last night 4,200 results came back `errored` with an `invalid_request_error`, 900 came back `expired`, and the rest `succeeded`. The on-call engineer re-submits the entire batch of 180,000 requests.",
+      "stem": "What is wrong with that recovery, and what is the correct design?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Abandon batching and switch to synchronous calls, since batch results cannot be correlated back to their input requests."
+        },
+        {
+          "id": "B",
+          "text": "Select retries by `custom_id` from the results: resend the `expired` ones, and fix or quarantine the `errored` ones first."
+        },
+        {
+          "id": "C",
+          "text": "Resubmitting everything is wasteful but harmless, since `errored` and `expired` entries are never billed and simply run again."
+        },
+        {
+          "id": "D",
+          "text": "A batch is processed as a unit, so any `invalid_request_error` result makes the whole batch unusable and it must all be resent."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Message Batches gives four result types and each one means something different for recovery. `succeeded` holds the message. `errored` means the request encountered an error and no message was created — and a batch can contain `invalid_request_error` entries whose individual requests were rejected, so resubmitting them byte-identical reproduces the same failure. `canceled` means a user cancelled before the request was sent, and `expired` means the batch hit its 24-hour expiration before the request was sent to the model. Only `errored` and `expired` belong in a retry batch, and only the `expired` ones are safe to resend verbatim; the `errored` ones need triage first. Correlation is not the obstacle to synchronous calls either: each request carries a `custom_id`, so a retry batch is built by reading the results file and selecting by `custom_id` rather than by position. Brantley is not billed for `errored`, `canceled` or `expired` results.",
+      "whyWrong": {
+        "A": "Batch results do correlate: each result carries the `custom_id` the caller supplied. Nothing about correlation requires leaving the Batches API.",
+        "C": "Unsucceeded results are not billed, but re-running 180,000 requests pays again for the 174,900 that already succeeded, consumes batch capacity, and re-sends thousands of requests known to be malformed, which will fail identically.",
+        "D": "Each request in a batch is processed independently, so the docs explicitly say you can mix request types within a single batch. One bad request does not invalidate the rest."
+      },
+      "difficulty": 2,
+      "visualId": "error-recovery",
+      "mindset": "In a batch, classify every non-succeeded result before retrying: `expired` never reached the model, `errored` needs triage, and only then does a retry batch make sense.",
+      "tags": [
+        "message-batches",
+        "recovery",
+        "custom-id"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
+      ]
+    },
+    {
+      "id": "v-d4-z3-007",
+      "taskStatementId": "2.4",
+      "scenario": "Brantley's platform team writes a client wrapper used by nine services. It adds its own three-attempt exponential backoff on top of the SDK's defaults, and the SDK is configured with `max_retries: 4` because a previous owner read that connection errors 'sometimes' happen. During last month's provider incident, one `post_adjudication` call reached Brantley's claims system five times.",
+      "stem": "What is the actual retry behaviour here, and what should the standard say?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Remove retries entirely: fail fast and page a human, because automated retries cannot ride out a provider incident safely."
+        },
+        {
+          "id": "B",
+          "text": "`max_retries: 4` gives five calls and the wrapper caused the duplicates, so raise the SDK limit and drop the wrapper's loop."
+        },
+        {
+          "id": "C",
+          "text": "The layers multiply, up to 15 attempts per call; make one layer own retries and make side-effecting posts idempotent."
+        },
+        {
+          "id": "D",
+          "text": "The SDK's retries switch off once application code adds its own backoff loop, since it detects the outer loop and stands down."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The documented SDK behaviour is that it automatically retries transient failures — connection errors, rate limits and 5xx server errors — with exponential backoff, twice by default, honouring `retry-after` when present, and that `max_retries` configures or disables that. It does not detect a surrounding application retry loop and stand down, so two layers multiply: five inner attempts times three outer attempts is fifteen potential calls, and any of them can arrive after the ERP-style side effect has already committed. That is why the standard has to answer two questions rather than one: which layer owns retries (pick one, and configure the other deliberately), and what makes a retried operation safe. The second is the idempotency requirement, because a retry that duplicates an adjudication is a data-integrity incident, not a latency problem. Neither raising the limit nor removing retries addresses that.",
+      "whyWrong": {
+        "A": "Failing fast on every transient failure turns a 30-second provider blip into a page. Retrying transient classes with backoff is the documented behaviour; what needs fixing is the layering and the idempotency of side effects.",
+        "B": "Raising the SDK limit multiplies attempts further, and dropping the wrapper alone still leaves a non-idempotent post that any retry can duplicate. The layers together allow up to fifteen attempts, not five.",
+        "D": "There is no such hand-off. The SDK retries according to its own configuration regardless of what the application does, which is exactly why the two layers compound."
+      },
+      "difficulty": 3,
+      "visualId": "error-recovery",
+      "mindset": "Name one layer as the retry owner and make every retried side effect idempotent — nested backoff plus non-idempotent tools is how one call becomes fifteen.",
+      "tags": [
+        "retries",
+        "idempotency",
+        "observability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
+      ]
+    },
+    {
+      "id": "v-d4-z3-009",
+      "taskStatementId": "2.4",
+      "scenario": "Brantley's adjudicator is a Claude app with a small toolset. During last month's provider incident, every request in the pipeline retried 529s at full concurrency, so 8,000 claims retried simultaneously and the recovery attempt extended the overload for eleven minutes. A colleague proposes adding `max_retries` tuning; another proposes a circuit breaker.",
+      "stem": "What does a circuit breaker buy here that more backoff does not, and what should it do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "After repeated failures it opens and fails fast locally with a distinct signal, then lets a few probes through later."
+        },
+        {
+          "id": "B",
+          "text": "It caches the last 529 error body and replays it for later calls, so clients skip the cost of parsing each error again."
+        },
+        {
+          "id": "C",
+          "text": "It belongs in front of the claims database, since only a persistent store can record whether the provider is available."
+        },
+        {
+          "id": "D",
+          "text": "Nothing useful; raising `max_retries` loses fewer claims while the provider recovers, whereas a breaker fails more claims."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The distinguishing property is that a breaker stops sending requests. Backoff with jitter spreads attempts but, with 8,000 independent callers, still produces waves that arrive together and keep a struggling provider loaded; that is a plausible reading of why the overload lasted eleven minutes. A circuit breaker is a state machine around the dependency: closed and passing traffic, open after a threshold of consecutive failures and failing fast locally with a distinguishable signal, half-open after a cooldown admitting a limited number of probes, and closed again on success. Two properties matter for Brantley specifically. First, latency: an open breaker returns in microseconds instead of after five timeouts, which is the difference between a degraded pipeline and a stalled one. Second, the signal is semantically different from a 529, so the pipeline can queue, shed load or degrade to a smaller model deliberately rather than reporting eight thousand identical provider errors. Breakers belong around the network dependency, whatever that dependency is.",
+      "whyWrong": {
+        "B": "A breaker does not cache or replay error bodies. It makes no network call while open, which is the entire point.",
+        "C": "The breaker belongs around the failing dependency, here the model API. No store is required, and putting it in front of the database would not observe provider availability at all.",
+        "D": "More retries against an overloaded provider is what deepened the incident. The goal is not to lose fewer claims to the provider but to stop adding load and to fail in a way the pipeline can act on."
+      },
+      "difficulty": 3,
+      "visualId": "deployment-topology",
+      "mindset": "Backoff spreads load; a circuit breaker stops sending — with thousands of independent callers, stopping is what shortens the incident.",
+      "tags": [
+        "circuit-breaker",
+        "rate-limits",
+        "recovery"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/rate-limits"
+      ]
+    },
+    {
+      "id": "v-d5-g5-010",
+      "taskStatementId": "2.4",
+      "scenario": "Foldspace's first Message Batches submission was accepted with HTTP 200 and `processing_status: \"in_progress\"`. Twenty minutes later the results file showed dozens of `errored` results whose error was `invalid_request_error`, all from a batch whose requests had each passed validation during integration testing. A colleague also wanted to add `speed: \"fast\"` to the batch so overnight results felt fresher.",
+      "stem": "What does the API's behaviour tell the team, and what should they change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Per-request validation is asynchronous, so a 200 at submit time proves nothing; validate request shapes first, and drop `speed`, which batches reject."
+        },
+        {
+          "id": "B",
+          "text": "The batch was accepted but too large to validate, so the fix is to split it into submissions of at most a few thousand requests each and resubmit them."
+        },
+        {
+          "id": "C",
+          "text": "`speed: \"fast\"` is supported in batches and is the recommended way to make overnight results arrive sooner, so add it once the shapes are fixed."
+        },
+        {
+          "id": "D",
+          "text": "`invalid_request_error` inside a batch is a transient condition; resubmitting the identical batch once clears it, exactly as it does for 529 errors."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Two documented behaviours collide here. First, **validation of the `params` object for each request is performed asynchronously**, and validation errors surface when processing ends - which is why the docs suggest verifying request shapes against the Messages API before batching. Their passing integration tests validated each request in isolation; the batch exercised the same shapes and still errored, so the correct response is to trust the per-request error, not the submission status.\n\nSecond, three parameters are rejected in batch requests: `stream: true` (results come back as a file, not a stream), `speed` (fast mode tunes synchronous latency, which does not apply to asynchronous processing), and `max_tokens: 0` (a cache pre-warm entry would expire before the follow-up request ran). And `invalid_request_error` is a 4xx client error in every context - replaying an identical invalid request fails identically.",
+      "whyWrong": {
+        "B": "There is no small per-batch request cap to discover this way. The documented limits are 100,000 requests or 256 MB per batch, and batch size does not produce per-request validation errors.",
+        "C": "The docs list `speed` as unsupported in batch requests alongside `stream: true` and `max_tokens: 0`. Using it returns a validation error rather than making results arrive sooner.",
+        "D": "`invalid_request_error` is a 4xx client error. The documented retry guidance covers connection errors, 429 and 5xx; replaying a malformed request just fails the same way again."
+      },
+      "difficulty": 3,
+      "mindset": "A 200 on batch create says nothing about the requests inside - validate first.",
+      "tags": [
+        "batch-api",
+        "validation",
+        "fast-mode",
+        "error-handling"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
+      ]
+    },
+    {
+      "id": "v-d5-z6-017",
+      "taskStatementId": "2.4",
+      "scenario": "Corvid Analytics' platform team standardises on the official Python SDK. Their existing error handling wraps calls in a `try` block and inspects `str(exc)` for substrings like 'rate limit' and 'overloaded', and their integration lead wants to know what the SDK actually gives them.",
+      "stem": "What should the team know about the SDK's error surface?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The SDK returns the raw JSON error object, and the typed exceptions are a convenience layer you get only by opting in through a beta namespace."
+        },
+        {
+          "id": "B",
+          "text": "String matching on messages is the documented approach, because error `type` values can change between versions while message text stays stable."
+        },
+        {
+          "id": "C",
+          "text": "The SDK raises typed exceptions, such as `NotFoundError` for a 404; catch the most specific classes first instead of matching message text."
+        },
+        {
+          "id": "D",
+          "text": "The SDK's retries are disabled by default, so the application must implement its own backoff to avoid duplicate side effects on transient errors."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The SDK surface is typed by design, and the reason is a documented stability property of the API rather than taste. The official SDKs raise typed exceptions for these errors instead of returning raw JSON — 404 becomes `anthropic.NotFoundError` in Python, with the equivalents named per language — and the guidance is to catch the typed classes and handle the most specific first. The API side of the argument is in the error shapes documentation: in accordance with the versioning policy the values within the error objects may expand, and `type` values may grow over time. So a substring match is a dependency on a string the API explicitly does not promise to keep stable, while a typed class is the interface the SDK maintains. Two related facts belong in the same review. Retries are on by default — transient failures such as connection errors, rate limits and 5xx are retried with exponential backoff twice by default, honouring `retry-after`, configurable or disableable with `max_retries` — so the existing substring approach is also unaware of the retries already happening above it. And every response carries a `request-id` header, repeated as `request_id` in error bodies, which is what support needs.",
+      "whyWrong": {
+        "A": "Reverses the SDK's documented default. Typed exceptions are what the official SDKs raise for these status codes; there is no beta namespace required to get them.",
+        "B": "Has the stability claim exactly backwards. The versioning policy says the `type` values may grow, which is why typed classes are the supported handle — and messages are prose, not an API contract.",
+        "D": "Inverts the default in a way that would reintroduce the documented nesting problem. The SDK retries transient failures twice by default with exponential backoff, so removing them means every application reimplements backoff — and the duplicate-side-effect risk is about idempotency, not about the SDK's retry setting."
+      },
+      "difficulty": 1,
+      "mindset": "Catch the SDK's typed exception classes, most specific first — error `type` values may grow, so substring matching depends on a string the API does not promise.",
+      "tags": [
+        "sdk",
+        "errors",
+        "engineering-practices"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/client-sdks"
+      ]
+    },
+    {
+      "id": "v-d6-z6-017",
+      "taskStatementId": "2.4",
+      "scenario": "Belmont's support agent streams token by token to the web UI. A contractor has written a parser that tries to JSON.parse the accumulated text as soon as it looks complete, and last week it fired on the first `}` inside a quoted string and rendered a tariff code with a missing band.",
+      "stem": "What is the correct client design, and what is the underlying principle?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Parse only once the stream signals completion, never from partial text; a stream is fragments with explicit boundaries, not a document."
+        },
+        {
+          "id": "B",
+          "text": "Stop streaming and buffer the whole response before rendering anything, since any incremental render risks showing a partial JSON value."
+        },
+        {
+          "id": "C",
+          "text": "Scan the accumulated text for balanced braces while tracking quoted strings, and parse when the count returns to zero, which is deterministic."
+        },
+        {
+          "id": "D",
+          "text": "Render the partial text as it arrives and patch the UI once parsing succeeds, since users value instant feedback over a correct first render."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The bug is a category error: it treats a stream as a document to be pattern-matched when it is a sequence of fragments with declared boundaries. The contractor's first `}` can be inside a quoted string, so brace counting is not a boundary condition — it is a guess, and the string-tracking version is only less wrong, not safe, because the escape and nesting rules are exactly what a JSON grammar already encodes. Parse at the stream's completion signal, which is the same discipline the API documents for `tool_use` blocks: the `input` deltas are partial JSON strings while the final `input` is always an object, so you accumulate and parse once at `content_block_stop`. And for this case there is a better answer than defensive parsing, which is to stop producing free text: with structured output the schema constrains generation, so there is nothing to parse ambiguously, and validation becomes the boundary. Latency and correctness are not in tension here — streaming the constrained output and rendering after validation is still a fast path.",
+      "whyWrong": {
+        "B": "Right instinct, wrong conclusion. Buffering is one way to avoid parsing partial text, but it is not required — the stream provides a completion signal, and streaming a constrained output keeps the latency benefit.",
+        "C": "Balanced-brace counting with string tracking is a reimplementation of a grammar, and reimplementations of JSON grammars are where escaping bugs live. The stream already tells you where the value ends.",
+        "D": "Trades a correctness defect for a cosmetic one. A partially rendered structured answer with a missing band is worse than a slightly later complete one, and this is exactly the confident-but-wrong output the guidance warns against."
+      },
+      "difficulty": 2,
+      "visualId": "structured-output",
+      "mindset": "Never parse partial output — wait for the stream's own boundary, and if the output is constrained, stop emitting free text at all.",
+      "tags": [
+        "streaming",
+        "defensive-parsing",
+        "structured-output"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/streaming",
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+      ]
+    }
+  ]
+}

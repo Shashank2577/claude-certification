@@ -1,0 +1,683 @@
+{
+  "certId": "developer",
+  "domainId": "d5-model-optimization",
+  "questions": [
+    {
+      "id": "v-d5-n3-001",
+      "taskStatementId": "5.1",
+      "stem": "A support assistant runs on Claude Opus 5.5 with the thinking display set to omitted. Finance flags that output spend is about twenty times what the visible answers suggest: answers average roughly 150 words. A logged response looks like this:\n\n```json\n{\"stop_reason\": \"end_turn\",\n \"content\": [{\"type\": \"thinking\", \"thinking\": \"\"}, {\"type\": \"text\", \"text\": \"...150 words...\"}],\n \"usage\": {\"input_tokens\": 2140, \"cache_read_input_tokens\": 0,\n           \"output_tokens\": 3912}}\n```\n\nWhat explains the gap between the visible answer and `output_tokens`?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The tokenizer on current models splits English text into far more pieces than older models, so 150 words genuinely cost close to 4,000 tokens."
+        },
+        {
+          "id": "B",
+          "text": "Adaptive thinking is always on for this model; its thinking tokens are billed as output even though the display setting returns them empty."
+        },
+        {
+          "id": "C",
+          "text": "The usage object double-counts streamed tokens, once in each content_block_delta and once in message_delta, so the real figure is about half."
+        },
+        {
+          "id": "D",
+          "text": "The empty thinking block shows that thinking was skipped, so the extra tokens must come from the system prompt being echoed into the output."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "On Claude Opus 5.5, adaptive thinking is always on and cannot be turned off. Thinking tokens are generated and billed as **output tokens** whether the thinking is displayed, summarized or omitted, so an empty `thinking` field means only that the text was not returned. 3,912 output tokens against a 150-word answer (about 200 tokens) means most of the output was reasoning. To spend less, lower `output_config.effort` on this route where evals show quality holds; Opus 5.5 already defaults to `medium`.",
+      "whyWrong": {
+        "A": "The newer tokenizer produces roughly 30% more tokens for the same text, not twenty times more; 150 words are still a few hundred tokens.",
+        "C": "Usage is cumulative on `message_delta` and reported once; nothing is double-counted, and this response's figures come from the final usage object.",
+        "D": "An empty thinking block is how omitted thinking is returned; the thinking still ran. The model does not echo the system prompt into output tokens."
+      },
+      "difficulty": 2,
+      "mindset": "Reason about output_tokens as answer plus thinking; the display setting changes what you see, not what you pay for.",
+      "tags": [
+        "adaptive-thinking",
+        "usage",
+        "output-tokens",
+        "effort"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/thinking",
+        "https://platform.claude.com/docs/en/build-with-claude/effort"
+      ]
+    },
+    {
+      "id": "v-d5-n3-002",
+      "taskStatementId": "5.1",
+      "stem": "A team moved its contract-analysis route from Claude Opus 5 to Claude Opus 5.5 by changing only the model ID. The request sets no `effort` and no `thinking` field. Cost per request fell by about a third, but the regression suite shows the hardest multi-clause cases dropping from 91% to 82%, and logs show visibly shorter reasoning on those cases. Every response still ends with `stop_reason: \"end_turn\"`, and the longest contract is about 300K tokens. Simple cases are unchanged. What is the most likely cause, and the right first fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Opus 5.5 turns adaptive thinking off unless a `thinking` field is sent, so add `thinking: {\"type\": \"adaptive\"}` to the hard requests."
+        },
+        {
+          "id": "B",
+          "text": "The new tokenizer splits contract text into more tokens, so long contracts now crowd out reasoning; trim each contract before sending it."
+        },
+        {
+          "id": "C",
+          "text": "Opus 5.5 defaults to `medium` effort where Opus 5 defaulted to `high`; set effort explicitly for the hard class and re-run the suite."
+        },
+        {
+          "id": "D",
+          "text": "The cheaper model has a smaller output limit, so reasoning is being truncated; raise `max_tokens` until the hard cases pass again."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Effort defaults differ by model: Opus 5 and earlier Opus models default to `high`, while **Opus 5.5 defaults to `medium`**, so a request that omits `effort` runs one level lower after the switch. That explains both the lower cost and the shallower reasoning on hard cases, with no error raised. The documented advice is to set effort explicitly and run an effort sweep on your own evals rather than carry settings over. Raising effort only for the hard class keeps the savings on simple cases.",
+      "whyWrong": {
+        "A": "Adaptive thinking is always on for Opus 5.5 and cannot be disabled; adding the field changes nothing.",
+        "B": "The tokenizer change affects counts and cost, but these contracts already fit the 1M window; trimming them would remove clauses the analysis needs.",
+        "D": "Opus 5.5 has a 128K output limit, and the logs show complete answers with `end_turn`, not truncation; a higher cap does not make the model reason longer."
+      },
+      "difficulty": 3,
+      "mindset": "After a model swap, re-declare every default you relied on; an unchanged request can silently run at a different effort.",
+      "tags": [
+        "effort",
+        "model-migration",
+        "adaptive-thinking",
+        "regression-evals"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/effort",
+        "https://platform.claude.com/docs/en/about-claude/models/migration-guide"
+      ]
+    },
+    {
+      "id": "v-d5-n3-003",
+      "taskStatementId": "5.1",
+      "stem": "An intern adds sampling settings to make a classifier more repeatable. Every request now fails:\n\n```http\nPOST /v1/messages\nanthropic-version: 2026-10-21\n\n{\"model\": \"claude-sonnet-5-5\", \"max_tokens\": 256,\n \"temperature\": 0, \"top_p\": 0.9,\n \"messages\": [{\"role\": \"user\", \"content\": \"Classify: ...\"}]}\n\nHTTP 400 invalid_request_error\n```\n\nWhat is the correct diagnosis and fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Remove both parameters: on API version 2026-10-21 they are rejected on every model; get consistency from the prompt and structured outputs."
+        },
+        {
+          "id": "B",
+          "text": "`temperature` and `top_p` cannot be combined in one request; keep `temperature: 0` and drop `top_p`, which restores greedy decoding."
+        },
+        {
+          "id": "C",
+          "text": "Pin the older `anthropic-version: 2023-06-01` header so sampling parameters are accepted again, then keep `temperature: 0`."
+        },
+        {
+          "id": "D",
+          "text": "`top_p` must be 1.0 whenever `temperature` is 0; set it to 1.0 so the two settings agree and the request validates."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "From API version `2026-10-21`, `temperature`, `top_p` and `top_k` return a 400 on **every** model. On older API versions they already errored at non-default values on Opus 4.7 and later, which includes Sonnet 5.5, so pinning an old version does not rescue the request either. Remove the parameters and control variability where it can be controlled: explicit criteria and examples in the prompt, a constrained output (structured outputs with an enum), and evals that measure consistency across repeated runs.",
+      "whyWrong": {
+        "B": "The error is not about the combination; either parameter alone is rejected on this API version.",
+        "C": "Even on 2023-06-01, non-default sampling values error on Opus 4.7 and later models such as Sonnet 5.5, and downgrading the API version is not a durable fix.",
+        "D": "There is no valid value to choose: the parameter itself is rejected on API version 2026-10-21."
+      },
+      "difficulty": 1,
+      "mindset": "Sampling parameters are gone on current models; consistency comes from prompt design, constrained output and evals.",
+      "tags": [
+        "sampling",
+        "temperature",
+        "non-determinism",
+        "api-version"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/about-claude/models/migration-guide",
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency"
+      ]
+    },
+    {
+      "id": "v-d5-n3-004",
+      "taskStatementId": "5.1",
+      "stem": "A latency-sensitive chat route on Claude Sonnet 5.5 should answer without up-front reasoning. The developer added `thinking: {\"type\": \"disabled\"}` with `effort: \"low\"`, and every request now returns HTTP 400 `invalid_request_error`. The route must keep Sonnet 5.5 and answer as quickly as possible. Which change is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Omit the `thinking` field and keep `effort: \"low\"`; the request then validates and the model will skip thinking on every request at that level."
+        },
+        {
+          "id": "B",
+          "text": "Replace the field with `thinking: {\"type\": \"enabled\", \"budget_tokens\": 0}` so thinking is formally on but has no budget to spend."
+        },
+        {
+          "id": "C",
+          "text": "Lower `max_tokens` to about 200 so there is no room for thinking, which forces the model to answer directly and avoids the error."
+        },
+        {
+          "id": "D",
+          "text": "Send `thinking: {\"type\": \"between_tools\"}` instead; Sonnet 5.5 rejects `disabled`, and `between_tools` is accepted at `high` effort or below."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Claude Sonnet 5.5 does not accept `thinking: {\"type\": \"disabled\"}`. To have it respond without thinking first, the documented setting is `thinking: {\"type\": \"between_tools\"}`, which is accepted at `high` effort or below. Omitting the field avoids the error but leaves adaptive thinking on, so the model may still reason before answering.",
+      "whyWrong": {
+        "A": "Omitting `thinking` leaves adaptive thinking on by default; at low effort the model thinks less but can still think up front, so the latency goal is not met.",
+        "B": "Manual `budget_tokens` thinking is rejected on current models, so this request also returns a 400.",
+        "C": "Thinking counts toward `max_tokens`, so a tiny cap truncates responses with `stop_reason: max_tokens` instead of preventing thinking."
+      },
+      "difficulty": 2,
+      "mindset": "Know each current model's thinking switches: Sonnet 5.5 uses between_tools, not disabled.",
+      "tags": [
+        "adaptive-thinking",
+        "sonnet-5-5",
+        "effort",
+        "400-errors"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/effort",
+        "https://platform.claude.com/docs/en/build-with-claude/thinking"
+      ]
+    },
+    {
+      "id": "v-d5-n3-005",
+      "taskStatementId": "5.1",
+      "stem": "A product team on Claude Fable 5.2 wants shorter replies. They lowered `effort` from `high` to `low`. Latency and output spend dropped modestly, but the visible replies are about as long as before, and the hardest questions now get noticeably weaker answers. What should they do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Restore `high` effort on the hard questions and ask for the length they want in the prompt; effort barely changes reply length."
+        },
+        {
+          "id": "B",
+          "text": "Lower effort further, to the minimum level, since `low` still leaves the model room to write long replies on easy questions."
+        },
+        {
+          "id": "C",
+          "text": "Cap `max_tokens` near the target reply length so long answers stop early, and keep `low` effort to protect the output spend savings."
+        },
+        {
+          "id": "D",
+          "text": "Switch to a smaller model tier, which writes shorter replies by design, and keep effort at `low` so the cost falls further."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Effort controls how much work the model puts into a response, mainly thinking, tool calls and thoroughness. The Fable 5.2 guidance says effort barely changes how long the model's replies are, so you change reply length and tone with the prompt. Lowering effort here traded away quality on hard questions without delivering the shorter replies. Ask for the length you want (for example, a sentence or paragraph limit) and set effort where evals show quality holds.",
+      "whyWrong": {
+        "B": "`low` is already the lowest effort level, and lowering effort further would not shorten replies; it would only weaken reasoning more.",
+        "C": "`max_tokens` is a hard cap on thinking plus text; it truncates answers mid-sentence (`stop_reason: max_tokens`) instead of producing shorter complete ones.",
+        "D": "Changing tier is a quality and behavior change that needs its own evals, and it does not address the actual lever for length, which is the prompt."
+      },
+      "difficulty": 1,
+      "mindset": "Effort tunes depth of work; the prompt tunes reply length.",
+      "tags": [
+        "effort",
+        "response-length",
+        "fable-5-2",
+        "output-control"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/effort",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
+      ]
+    },
+    {
+      "id": "v-d5-n3-006",
+      "taskStatementId": "5.1",
+      "stem": "A long research chat on Claude Opus 5.5 caches its growing history. The client sets the top-level `output_config.effort` per question: `low` for quick lookups, `high` for analysis. Usage over five consecutive turns:\n\n```text\nturn  effort  cache_creation  cache_read  input_tokens\n 12   low         2,100        81,400        310\n 13   high       84,200             0        290\n 14   high        1,900        84,200        340\n 15   medium     86,600             0        305\n 16   medium      2,300        86,600        280\n```\n\nWhat explains the pattern, and what is the best fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Each effort switch exceeds the 20-block lookback window, so the cache cannot find the earlier write; add a second breakpoint to every turn."
+        },
+        {
+          "id": "B",
+          "text": "Changing top-level effort changes the rendered prompt and invalidates cached prefixes; use per-message effort, which keeps the cache, or hold effort constant."
+        },
+        {
+          "id": "C",
+          "text": "High-effort turns write their thinking into the cached prefix, which low-effort turns cannot read; strip thinking blocks before every request."
+        },
+        {
+          "id": "D",
+          "text": "The five-minute TTL expires on turns where the user switches modes; set the one-hour TTL on the history breakpoint so entries survive the switches."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The top-level effort value shapes the rendered prompt, so changing it between requests can invalidate all or part of the prompt cache. The table shows exactly that: every turn where effort changes rewrites the whole prefix (`cache_creation` near the full history, `cache_read` 0), and the next turn at the same effort reads it again. On models that support it, including Opus 5.5, a **per-message effort** change (beta: a `system` message inside `messages` carrying `output_config.effort`) leaves the cached prefix intact. Otherwise pick one level per conversation and vary effort across workloads instead.",
+      "whyWrong": {
+        "A": "Lookback misses happen when a breakpoint sits 20 or more blocks past the last write. Here the misses line up with effort changes, not with how many blocks each turn adds.",
+        "C": "Cached prior-turn thinking is read like other content; the misses follow effort changes, and stripping thinking would itself change the prefix and invalidate the cache.",
+        "D": "The turns are consecutive in one session and the miss pattern tracks the effort value, not elapsed time; a longer TTL would not stop the prefix from changing."
+      },
+      "difficulty": 3,
+      "mindset": "When cache reads drop to zero on a schedule, find the request field that changed on that schedule.",
+      "tags": [
+        "prompt-caching",
+        "effort",
+        "cache-invalidation",
+        "usage"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/effort",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "v-d5-n3-007",
+      "taskStatementId": "5.1",
+      "stem": "A ticket router on Claude Haiku 5.5 uses `max_tokens: 300`, which was plenty on the previous Haiku 4.5 setup without thinking. After the switch, about 20% of responses come back like this:\n\n```json\n{\"stop_reason\": \"max_tokens\",\n \"content\": [{\"type\": \"thinking\", \"thinking\": \"...\"}],\n \"usage\": {\"output_tokens\": 300}}\n```\n\nThe route needs a label quickly and cheaply. Which TWO changes fix this? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Raise `max_tokens` so it leaves room for thinking plus the label, since thinking counts toward the cap on this model."
+        },
+        {
+          "id": "B",
+          "text": "Lower effort to `low`, or send `thinking: {\"type\": \"disabled\"}`, which Haiku 5.5 accepts at `high` effort or below."
+        },
+        {
+          "id": "C",
+          "text": "Retry each truncated response with exponential backoff until a response arrives that contains the label text."
+        },
+        {
+          "id": "D",
+          "text": "Prefill the assistant turn with `Label:` so the model writes the label before it starts any reasoning."
+        },
+        {
+          "id": "E",
+          "text": "Switch the route back to manual thinking with `budget_tokens: 50` so the reasoning can never exceed a fixed allowance."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "On Haiku 5.5 thinking is on by default and **counts toward `max_tokens`**, so a 300-token cap sized for answer-only output can be spent entirely on thinking, leaving no text block and `stop_reason: max_tokens`. Two fixes address the cause: give the cap room for thinking plus the answer, and reduce or remove thinking where the route does not need it. The Haiku 5.5 guidance says to lower effort for less thinking, and that `thinking: {\"type\": \"disabled\"}` is accepted at `high` effort or below (it returns a 400 at `xhigh` or `max`).",
+      "whyWrong": {
+        "C": "Truncation at the cap is deterministic for the same request; retries pay again and fail the same way.",
+        "D": "Assistant-turn prefill returns a 400 on current models.",
+        "E": "Manual `budget_tokens` thinking is rejected on current models, including Haiku 5.5."
+      },
+      "difficulty": 2,
+      "mindset": "Thinking shares the output cap; size max_tokens for thinking plus answer, or turn thinking down.",
+      "tags": [
+        "max-tokens",
+        "adaptive-thinking",
+        "haiku-5-5",
+        "stop-reason"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/effort",
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "v-d5-n3-008",
+      "taskStatementId": "5.2",
+      "stem": "A fraud-screening step must label 2 million transactions a day with p95 latency under 1.5 s and at least 95% recall on the labeled set. The team ran this eval:\n\n```text\nconfig                      recall   p95 latency   cost / 1K requests\nHaiku 5.5, effort low        94.1%      0.6 s          $0.21\nHaiku 5.5, effort medium     96.3%      1.1 s          $0.34\nSonnet 5.5, effort medium    97.2%      2.3 s          $3.10\nOpus 5.5, effort medium      97.6%      3.4 s          $6.40\n```\n\nWhich configuration should they choose?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Haiku 5.5 at low effort, since it is the cheapest and fastest configuration and the recall gap is within normal run-to-run noise."
+        },
+        {
+          "id": "B",
+          "text": "Sonnet 5.5 at medium effort, since its higher recall gives a safety margin over the 95% floor at a moderate price per request."
+        },
+        {
+          "id": "C",
+          "text": "Haiku 5.5 at medium effort: the cheapest configuration that clears both the recall floor and the latency limit."
+        },
+        {
+          "id": "D",
+          "text": "Opus 5.5 with fast mode enabled, since fast mode brings its latency under the limit while keeping the highest recall."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Treat the requirements as binding constraints and pick the **cheapest configuration that satisfies all of them**. Only Haiku 5.5 at medium effort clears both the 95% recall floor (96.3%) and the 1.5 s p95 limit (1.1 s). The low-effort run misses the floor; Sonnet and Opus miss the latency limit outright. Model and effort are chosen together, and the eval, not tier reputation, decides.",
+      "whyWrong": {
+        "A": "94.1% is below a stated floor; calling it noise is a judgment the eval does not support, so the floor binds.",
+        "B": "Sonnet's 2.3 s p95 breaks the 1.5 s limit, and it costs about nine times more per request than the passing Haiku configuration.",
+        "D": "Fast mode raises output tokens per second, not time to first token, at a premium price; a short-label workload at 3.4 s is unlikely to drop under 1.5 s, and it would cost far more."
+      },
+      "difficulty": 2,
+      "mindset": "Every stated requirement is a filter; among the configs that pass all of them, choose the cheapest.",
+      "tags": [
+        "model-selection",
+        "binding-constraints",
+        "effort",
+        "eval-table"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/about-claude/models/overview",
+        "https://platform.claude.com/docs/en/build-with-claude/effort"
+      ]
+    },
+    {
+      "id": "v-d5-n3-009",
+      "taskStatementId": "5.2",
+      "stem": "A team plans to move its support assistant from Claude Sonnet 5 to Claude Sonnet 5.5. The regression suite results:\n\n```text\nslice              n    Sonnet 5   Sonnet 5.5 (same prompt, default effort)\nbilling           400     93%        96%\nshipping          350     90%        94%\nrefund policy     150     92%        78%\noverall           900     91.7%      92.2%\n```\n\nWhich TWO actions belong in the release plan? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Gate the rollout on per-slice thresholds rather than the overall score, and hold the refund-policy route on Sonnet 5 until it passes."
+        },
+        {
+          "id": "B",
+          "text": "Ship Sonnet 5.5 to all traffic now, since the overall score improved and the refund slice is small relative to total volume."
+        },
+        {
+          "id": "C",
+          "text": "Investigate the refund slice on Sonnet 5.5 with an effort sweep and prompt revision, then re-run the full suite before any canary."
+        },
+        {
+          "id": "D",
+          "text": "Point the route at a moving model alias so future releases arrive automatically and the team never falls behind again."
+        },
+        {
+          "id": "E",
+          "text": "Rerun only the refund-policy cases after each prompt change, since the other slices already improved on the new model."
+        }
+      ],
+      "correct": [
+        "A",
+        "C"
+      ],
+      "explanation": "Model releases change behavior unevenly, so an improved aggregate can hide a regression. Here the refund slice fell 13 points while the overall score rose. A sound release plan **gates on slice-level thresholds**, keeps the regressed route pinned on the old snapshot, and works the regression on the new model (effort defaults and behavior can shift between releases, so the migration guidance is to set effort explicitly and run a fresh effort sweep, plus prompt revision). Then it re-runs the **whole** suite, because a fix for one slice can move the others.",
+      "whyWrong": {
+        "B": "Shipping on the aggregate accepts a 13-point drop on refund-policy answers, which is a visible customer-facing failure.",
+        "D": "Pinned snapshot IDs exist so behavior changes only when you decide; auto-adopting releases skips the eval gate that caught this regression.",
+        "E": "Prompt or effort changes made for one slice can regress others; only the full suite shows that."
+      },
+      "difficulty": 3,
+      "mindset": "Release on slices, not averages, and re-run everything after each fix.",
+      "tags": [
+        "release-planning",
+        "regression-evals",
+        "model-migration",
+        "eval-table"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/about-claude/models/migration-guide",
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d5-n3-010",
+      "taskStatementId": "5.2",
+      "stem": "A team runs a high-volume extraction service on the previous-generation Claude Haiku 4.5 with manual thinking (`budget_tokens: 2000`), a 4,500-token cached system prompt, and token budgets measured against Haiku 4.5. They want to move to Claude Haiku 5.5 for its lower price and 1M window. Which migration plan is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Swap the model ID only: Haiku 5.5 shares Haiku 4.5's tokenizer and request parameters, so budgets, caching and thinking settings carry over unchanged."
+        },
+        {
+          "id": "B",
+          "text": "Move to Claude Sonnet 5.5 instead, because Haiku 5.5 lacks an effort parameter and cannot replace a manual thinking budget with anything equivalent."
+        },
+        {
+          "id": "C",
+          "text": "Keep `budget_tokens` since small-tier models still accept manual thinking, and only re-measure cost after the first month of production invoices."
+        },
+        {
+          "id": "D",
+          "text": "Replace `budget_tokens` with effort, recount tokens with `count_tokens` on Haiku 5.5, and run the regression suite before shifting traffic in stages."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Haiku 5.5 is the current small tier: 1M context, adaptive thinking on by default with effort (default `medium`), $0.10/$0.50 per MTok for prompts up to 100K tokens, and a 512-token minimum cacheable prompt. Manual `budget_tokens` thinking is rejected on current models, so thinking depth moves to effort. The newer tokenizer produces about 30% more tokens for the same text, so budgets must be re-measured with `count_tokens` on the target model. As with any release, the regression suite gates a staged rollout.",
+      "whyWrong": {
+        "A": "The tokenizer changed (about 30% more tokens for the same text) and manual thinking budgets are rejected, so an ID-only swap breaks requests and budgets.",
+        "B": "Haiku 5.5 supports all five effort levels, with `medium` as its default.",
+        "C": "Manual `budget_tokens` thinking returns a 400 on current models, and waiting for invoices to re-measure cost skips the pre-flight `count_tokens` check."
+      },
+      "difficulty": 2,
+      "mindset": "A cheaper successor still needs its parameters, token budgets and evals re-checked before traffic moves.",
+      "tags": [
+        "model-migration",
+        "haiku-5-5",
+        "tokenizer",
+        "effort"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/about-claude/models/overview",
+        "https://platform.claude.com/docs/en/about-claude/models/migration-guide",
+        "https://platform.claude.com/docs/en/build-with-claude/token-counting"
+      ]
+    },
+    {
+      "id": "v-d5-n3-011",
+      "taskStatementId": "5.3",
+      "stem": "A help-desk bot on Claude Sonnet 5.5 ($2 input, $10 output per MTok; cache reads 0.05x) handles 200,000 requests a day. Every request starts with the same 20,000 tokens of tools and system prompt, then about 2,000 tokens of conversation. Caching is not enabled. Average usage per request:\n\n```json\n{\"input_tokens\": 22000, \"cache_creation_input_tokens\": 0,\n \"cache_read_input_tokens\": 0, \"output_tokens\": 400}\n```\n\nWhat is the dominant cost driver, and what does a breakpoint at the end of the static prefix save, ignoring the occasional cache write?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Output dominates at $10 per MTok; capping replies at 200 tokens halves the bill from about $9,600 to about $4,800 a day."
+        },
+        {
+          "id": "B",
+          "text": "Uncached input dominates; with prefix reads at 0.1x the daily cost falls from about $9,600 to about $2,400, a saving near 75%."
+        },
+        {
+          "id": "C",
+          "text": "Uncached input dominates; at 0.05x reads the daily cost falls from about $9,600 to about $2,000, a saving of roughly 79%."
+        },
+        {
+          "id": "D",
+          "text": "Uncached input dominates, but caching saves little at this size, because each request must pay the 1.25x write before any read."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Per request today: input 22,000 x $2/MTok = **$0.044**, output 400 x $10/MTok = $0.004, so input is about 92% of the $0.048 total, or $9,600 a day. With a breakpoint after the identical 20,000-token prefix, nearly every request reads it at the Sonnet 5.5 cache-read rate of 0.05x ($0.10/MTok): 20,000 x $0.10/MTok = $0.002, plus 2,000 uncached x $2/MTok = $0.004, plus $0.004 output = **$0.010** per request, or about $2,000 a day. That saves about $7,600 a day (~79%) with no change to what the model sees. Writes (1.25x) happen only when the entry is first created or has expired, not on every request.",
+      "whyWrong": {
+        "A": "Output is $0.004 of a $0.048 request; halving it saves about 4%, not 50%, and the arithmetic in this option halves the whole bill.",
+        "B": "The driver is right, but 0.1x is the general rate; Opus 5.5 and Sonnet 5.5 read cache at 0.05x, so the saving is larger than this.",
+        "D": "The write premium is paid only when an entry is created or refreshed after expiry; steady traffic of 200,000 identical prefixes a day reads it almost every time."
+      },
+      "difficulty": 3,
+      "mindset": "Price each usage field separately, find the biggest line, then apply the model's own cache multipliers.",
+      "tags": [
+        "prompt-caching",
+        "cost-diagnosis",
+        "usage",
+        "arithmetic"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "https://platform.claude.com/docs/en/about-claude/pricing"
+      ]
+    },
+    {
+      "id": "v-d5-n3-012",
+      "taskStatementId": "5.3",
+      "stem": "A compliance Q&A service on Claude Opus 5.5 ($4 input, $20 output per MTok; cache write 1.25x, read 0.05x) sends 12,000 static tokens of tools and system prompt, then a 30,000-token tenant policy pack that changes a few times a day, then a 500-token question. One breakpoint sits after the question. Typical usage per request:\n\n```json\n{\"input_tokens\": 0, \"cache_creation_input_tokens\": 42500,\n \"cache_read_input_tokens\": 0, \"output_tokens\": 300}\n```\n\nWhich change gives the largest saving, and about how much per request?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Switch the breakpoint to the one-hour TTL so entries survive longer between requests; cost falls to about $0.09 per request."
+        },
+        {
+          "id": "B",
+          "text": "Add a breakpoint after the static prefix and another after the policy pack; steady-state cost falls from about $0.22 to about $0.016."
+        },
+        {
+          "id": "C",
+          "text": "Move the single breakpoint to the end of the static prefix; cost falls from about $0.22 to about $0.13 per request, a saving near 40%."
+        },
+        {
+          "id": "D",
+          "text": "Route the service to Claude Sonnet 5.5 at half the per-token price, which cuts the cost from about $0.22 to about $0.11 per request."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "With the breakpoint after the question, every prefix is unique, so each request writes all 42,500 tokens at $5/MTok = $0.2125, plus $0.006 output = about **$0.22**. Layering by change cadence fixes it: one breakpoint after the static 12,000 tokens (shared by every tenant) and one after the policy pack (shared by each tenant's questions). In steady state both layers are read at $0.20/MTok: 42,000 x $0.20/MTok = $0.0084, plus 500 uncached x $4/MTok = $0.002, plus $0.006 output = about **$0.016**, a ~93% saving. A tenant pays one $0.15 write for the policy layer when it changes or expires, which is small at this volume. The model sees exactly the same input.",
+      "whyWrong": {
+        "A": "A longer TTL cannot help entries that are never matched. A one-hour write costs 2x, so the price rises to about $0.35 per request.",
+        "C": "Caching only the static layer is better than today, at 12,000 x $0.20 + 30,500 x $4 per MTok + output, about $0.13. But it leaves the 30,000-token policy pack at full price on every request.",
+        "D": "A model change alters behavior and needs evals, and it leaves the root cause (no reusable prefix) in place; caching on the current model saves far more."
+      },
+      "difficulty": 3,
+      "mindset": "Place breakpoints where content changes cadence, then price the steady state with real multipliers.",
+      "tags": [
+        "prompt-caching",
+        "layered-breakpoints",
+        "cost-diagnosis",
+        "arithmetic"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "https://platform.claude.com/docs/en/about-claude/pricing"
+      ]
+    },
+    {
+      "id": "v-d5-n3-013",
+      "taskStatementId": "5.3",
+      "stem": "Each night a job summarizes 50,000 distinct customer documents on Claude Sonnet 5.5 ($2 input, $10 output per MTok) using realtime requests. Results are read the next morning. The only shared content is a 300-token instruction; each document is unique. Average usage per request is `input_tokens` 6,000 and `output_tokens` 800, so the job costs about $1,000 a night. Which change cuts the cost most without changing what the model does?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a cache breakpoint after the shared instruction so every request after the first reads it at the discounted cache rate."
+        },
+        {
+          "id": "B",
+          "text": "Submit the job through the Message Batches API, which halves input and output prices; the nightly cost falls to about $500."
+        },
+        {
+          "id": "C",
+          "text": "Move the job to the smallest current tier, which costs a small fraction of Sonnet's price, and spot-check a sample of summaries."
+        },
+        {
+          "id": "D",
+          "text": "Enable fast mode so the job finishes sooner and holds its rate-limit capacity for a shorter part of the night."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Per request: 6,000 x $2/MTok = $0.012 input plus 800 x $10/MTok = $0.008 output, $0.020 x 50,000 = **$1,000** a night. Nothing large repeats across requests, so caching has nothing to work on. The job is latency-tolerant, so the **Message Batches API** applies a 50% discount to both input and output with the same model and the same prompts, bringing it to about **$500**. Most batches finish within an hour and all within 24 hours, which fits a next-morning deadline.",
+      "whyWrong": {
+        "A": "300 tokens is below Sonnet 5.5's 512-token minimum cacheable prompt, so nothing is cached; even if it were, it is 5% of the input.",
+        "C": "Changing tier changes behavior and must pass evals first; a spot check is not an eval gate.",
+        "D": "Fast mode costs a premium per token and is not available with batch processing; finishing sooner has no value for a next-morning job."
+      },
+      "difficulty": 1,
+      "mindset": "When nothing repeats and nobody is waiting, batch is the lever.",
+      "tags": [
+        "batch-processing",
+        "cost-diagnosis",
+        "prompt-caching",
+        "arithmetic"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "v-d5-n3-014",
+      "taskStatementId": "5.3",
+      "stem": "An interactive research agent on Claude Opus 5.5 ($4 input, $20 output per MTok; cache write 1.25x, read 0.05x) already caches its prefix. A typical session sums to:\n\n```text\ncache_read_input_tokens       2,400,000\ncache_creation_input_tokens     300,000\ninput_tokens                    150,000\noutput_tokens                   300,000   (mostly thinking)\n```\n\nEval runs show that the medium-difficulty tasks pass at lower effort. Which TWO changes target the dominant driver? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add more cache breakpoints along the history so an even larger share of each request is read from the cache."
+        },
+        {
+          "id": "B",
+          "text": "Lower `effort` on the task types where evals show quality holds, which cuts thinking and tool-call tokens."
+        },
+        {
+          "id": "C",
+          "text": "Set `output_config.task_budget` from measured per-task spend and keep `max_tokens` as the hard ceiling."
+        },
+        {
+          "id": "D",
+          "text": "Move the agent's sessions to the Message Batches API so each session's tokens are billed at half price."
+        },
+        {
+          "id": "E",
+          "text": "Switch the history breakpoint to the one-hour TTL so that cache writes are replaced by cheaper cache reads."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "Price each line: reads 2.4M x $0.20/MTok = $0.48; writes 0.3M x $5/MTok = $1.50; uncached input 0.15M x $4/MTok = $0.60; output 0.3M x $20/MTok = **$6.00**. Output is about 70% of the ~$8.58 session, and it is mostly thinking. Effort is the control for how many tokens the model spends, including thinking, and evals already show some task types hold quality at lower effort. A **task budget** (`output_config.task_budget`, beta, minimum 20,000 tokens) gives the model a running countdown so it paces and finishes gracefully. It is advisory, so `max_tokens` stays as the hard cap. Size it from measured spend; a budget that is too small causes early stops or refusal-like behavior.",
+      "whyWrong": {
+        "A": "Input is already mostly cached reads ($0.48); more breakpoints cannot touch the $6.00 output line.",
+        "D": "The agent is interactive, and batches can take up to 24 hours; that breaks the product.",
+        "E": "Writes are $1.50 of the session; a one-hour TTL writes at 2x, and the change does nothing about output, the dominant cost."
+      },
+      "difficulty": 3,
+      "mindset": "Find the biggest line item before choosing a lever; caching cannot fix an output-dominated bill.",
+      "tags": [
+        "task-budgets",
+        "effort",
+        "cost-diagnosis",
+        "usage"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/task-budgets",
+        "https://platform.claude.com/docs/en/build-with-claude/effort",
+        "https://platform.claude.com/docs/en/about-claude/pricing"
+      ]
+    },
+    {
+      "id": "v-d5-n3-015",
+      "taskStatementId": "5.3",
+      "stem": "A legal team sends 140,000-token contract bundles to Claude Haiku 5.5. Their forecast priced every request at the Haiku 5.5 headline rate of $0.10 input and $0.50 output per MTok, but invoices run about five times higher. Each bundle carries a 120,000-token cached clause library that is read from the cache on almost every request, plus 20,000 uncached tokens. What explains the gap?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The headline rate covers prompts up to 100K tokens; longer prompts bill at $0.50/$2.50, and cached tokens count toward that length."
+        },
+        {
+          "id": "B",
+          "text": "Cache reads on Haiku 5.5 are billed at the full input rate once a prompt passes 100K tokens, so the cached library gives no discount at all."
+        },
+        {
+          "id": "C",
+          "text": "Prompts over 100K tokens on Haiku 5.5 are routed to Sonnet 5.5 automatically and billed at Sonnet's rates for both input and output."
+        },
+        {
+          "id": "D",
+          "text": "The forecast ignored the new tokenizer, which roughly quintuples token counts on legal text compared with earlier Haiku models."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Claude Haiku 5.5 is priced by prompt length: $0.10/$0.50 per MTok for prompts up to 100,000 tokens and $0.50/$2.50 above, with cache writes and reads scaled the same way (reads $0.01/MTok below 100K, $0.05 above). On a model priced by prompt length, **cache reads and writes count toward the request's prompt length**, so a 140,000-token request lands in the higher tier even though most of it is cached. That is a 5x difference, matching the invoices. To use the lower tier, keep each request under 100K tokens, for example by retrieving only the relevant clauses.",
+      "whyWrong": {
+        "B": "Cache reads keep their discount in the higher tier: $0.05/MTok against $0.50 base input.",
+        "C": "There is no automatic re-routing between models; the higher price is Haiku 5.5's own long-prompt tier.",
+        "D": "The newer tokenizer yields about 30% more tokens for the same text, not five times more."
+      },
+      "difficulty": 2,
+      "mindset": "Check whether the model's price depends on prompt length, and count cached tokens toward that length.",
+      "tags": [
+        "pricing",
+        "haiku-5-5",
+        "long-context",
+        "cost-diagnosis"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/about-claude/pricing",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    }
+  ]
+}

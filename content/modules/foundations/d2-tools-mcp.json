@@ -413,6 +413,58 @@
         }
       ],
       "visualId": "capability-ladder"
+    },
+    {
+      "id": "f-d2-scenario-drill",
+      "title": "Scenario drill: tool contracts, errors and MCP scope",
+      "estMinutes": 12,
+      "level": "core",
+      "taskStatementIds": [
+        "2.1",
+        "2.2",
+        "2.3",
+        "2.4",
+        "2.5"
+      ],
+      "eli5": "Tools are like labelled drawers. If the labels are vague, Claude opens the wrong drawer; if a drawer is jammed and just says 'error', Claude cannot tell whether to try again. Most Domain 2 answers fix the label, the error message or who gets which drawers.",
+      "visualId": "tool-design",
+      "body": "## How Domain 2 questions are built\n\nDomain 2 items usually describe a symptom in tool behaviour: the wrong tool gets picked, a failure is retried forever, an agent misuses a tool outside its role, or a team's MCP setup does not reach everyone. The fix almost always sits in **the tool contract itself** (its name, description, inputs, outputs and error shape) or in **who gets which tools**, not in a bigger prompt or new infrastructure.\n\nUse the same funnel as the other drills:\n\n1. **Find the symptom and the layer.** Misrouting points at descriptions and names. Bad recovery points at error responses. Misuse points at tool scope. \"Only on my machine\" points at MCP scope.\n2. **Strip the disguises.** Few-shot routing examples, keyword routers, consolidating everything into one tool, or giving an agent every tool all look active but leave the root cause in place.\n3. **Pick the smallest fix at the contract.** Rewrite the description, return structured error metadata, scope the tool set, or move the server config to the right file.\n\n## Distractor families in Domain 2\n\n| Family | Looks like | Why it is usually wrong |\n|---|---|---|\n| Few-shot routing | \"Add 5-8 examples of the right tool\" | Token overhead; the descriptions are still ambiguous |\n| Routing layer | \"Parse input and pre-select the tool\" | Over-engineered first step; bypasses the model's understanding |\n| Mega-tool | \"Merge into one lookup_entity tool\" | Valid sometimes, but more effort than a first step needs |\n| Generic error | \"Return 'Operation failed'\" | The agent cannot tell retry from give-up |\n| Silent success | \"Return an empty list when the call fails\" | Hides an access failure as a valid empty result |\n| Over-provisioning | \"Give the synthesis agent all search tools\" | Breaks least privilege and role separation |\n\n## Drill 1: two tools, one guess (support scenario)\n\n*Setup:* Logs show the agent calls `get_customer` when users ask \"check my order #12345\". The two descriptions read \"Retrieves customer information\" and \"Retrieves order details\", and both accept similar identifiers.\n\n- Symptom and layer: misrouting between near-identical tools, so the **descriptions**.\n- Disguises: few-shot examples, a keyword router, merging the tools.\n- Fix: expand each description with the input formats it handles, example queries, edge cases and a boundary (\"use this, not get_customer, when the user gives an order number\"). Also check the system prompt for keyword-sensitive instructions that override good descriptions.\n\n## Drill 2: the error that looks like nothing (research scenario)\n\n*Setup:* A document-analysis tool returns `{\"results\": []}` both when an archive is unreachable and when it genuinely has no matching documents. The coordinator reports \"no evidence found\" on topics where evidence exists.\n\n- Symptom and layer: the agent cannot tell an **access failure** from a **valid empty result**.\n- Disguises: retry every empty result; tell the coordinator to distrust empty lists.\n- Fix: on failure, set `isError: true` and return structured metadata: `errorCategory` (transient, validation, business or permission), `isRetryable`, and a short description. Keep a real empty result as success. Let the subagent retry transient errors locally and propagate only what it cannot resolve, with what it tried and any partial results.\n\n## Drill 3: the synthesis agent that keeps calling home (research scenario)\n\n*Setup:* Synthesis returns to the coordinator for every fact-check, adding 2-3 round trips. 85% of checks are simple (dates, names, figures).\n\n- Symptom and layer: tool **distribution** across roles.\n- Disguises: give synthesis every web-search tool; batch all checks to the end; pre-cache context speculatively.\n- Fix: a **scoped cross-role tool** such as `verify_fact` for the common case, while deep investigations still go through the coordinator. Least privilege, sized to the frequent need.\n\n## Drill 4: \"it must call a tool\" (extraction scenario)\n\n*Setup:* An extraction pipeline sometimes gets a conversational reply instead of a tool call. Several extraction schemas exist and the right one depends on the document.\n\n- Key the guide's semantics: `tool_choice: \"auto\"` lets the model answer in text; `\"any\"` requires some tool call while the model still picks which; `{\"type\": \"tool\", \"name\": ...}` forces one named tool, for example to make sure a classification step runs first.\n- Here the answer is `\"any\"`. Forcing one named tool would lock out the other schemas.\n- *Current-docs note:* on Opus 5.5, Sonnet 5.5 and the Fable/Mythos 5.x models, `any` and forced `tool` return a 400; the docs point to `auto` with strict tools or structured outputs instead. The exam keys the classic behaviour.\n\n## Drill 5: the MCP server only one person has (developer productivity scenario)\n\n*Setup:* A shared issue-tracker MCP server works for its author but not for teammates. Its config lives in the author's `~/.claude.json` with a token pasted in.\n\n- Symptom and layer: **scope**. User scope is personal; project scope is shared.\n- Fix: move the server to the project's `.mcp.json` in version control, and use environment-variable expansion (`${TRACKER_TOKEN}`) so no secret is committed. Keep experimental servers in user scope. Prefer an existing community server for standard integrations over building one.\n- Remember that tools from all configured servers are discovered at connection time and available together; you do not need one session per server.\n\n## Drill 6: built-in tools in the right order (developer productivity scenario)\n\n*Setup:* An agent asked to trace how `applyCoupon` is used reads 300 files \"to understand the codebase\" and runs out of context.\n\n- Fix: **Grep** for the function name to find call sites, **Glob** for files by name pattern (`**/*.test.tsx`), then **Read** only what the trail points to. For wrappers, first find every exported alias, then Grep for each one. When **Edit** fails because its anchor text is not unique, widen the anchor; if that is impossible, fall back to Read plus Write.\n",
+      "keyTakeaways": [
+        "Misrouting is fixed first in tool descriptions and names, not with few-shot routing or a router.",
+        "Failures return isError with errorCategory, isRetryable and a description; valid empty results stay successes.",
+        "Give each agent the few tools its role needs, plus scoped cross-role tools for frequent needs such as verify_fact.",
+        "tool_choice: auto may answer in text, any requires a tool call, forced tool requires one named tool.",
+        "Shared MCP servers go in project .mcp.json with ${ENV_VAR} expansion; personal ones in ~/.claude.json.",
+        "Grep finds content, Glob finds file paths, Read then Write is the fallback when Edit cannot find a unique anchor."
+      ],
+      "examTips": [
+        "Ask which layer the symptom points to: description, error shape, tool scope or config scope.",
+        "'Most effective first step' usually means the low-effort fix at the tool contract.",
+        "When an option merges or removes tools, check whether a description rewrite would solve the stated problem with less change."
+      ],
+      "commonTraps": [
+        "Choosing few-shot examples or a keyword router to fix ambiguous tool descriptions.",
+        "Returning an empty result as success when the backend was unreachable.",
+        "Giving a subagent every tool to save round trips.",
+        "Putting a team server in user scope, or committing a literal token in .mcp.json."
+      ],
+      "resources": [
+        {
+          "title": "Define tools (Claude API docs)",
+          "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+          "type": "docs"
+        },
+        {
+          "title": "Connect Claude Code to tools via MCP",
+          "url": "https://code.claude.com/docs/en/mcp",
+          "type": "docs"
+        },
+        {
+          "title": "Writing effective tools for agents (Anthropic Engineering)",
+          "url": "https://www.anthropic.com/engineering/writing-tools-for-agents",
+          "type": "blog"
+        }
+      ]
     }
   ]
 }

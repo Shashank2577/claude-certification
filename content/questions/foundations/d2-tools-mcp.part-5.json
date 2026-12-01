@@ -49,45 +49,46 @@
     {
       "id": "f-d2-x2-002",
       "taskStatementId": "2.4",
-      "scenario": "Developer Productivity with Claude: a nightly Agent SDK job writes \"codebase health\" reports. It relies on an internal `code-index` MCP server for cross-repository reference data and also has the built-in tools. Some mornings the reports are clearly weaker: they miss cross-repo callers and look like they were built from plain text search. The job's logs show no exceptions, and every run ends with a `success` result.",
-      "stem": "What is the MOST reliable way to stop weak reports from being published without anyone noticing?",
+      "scenario": "Scenario: Developer Productivity with Claude. A nightly Agent SDK job writes \"codebase health\" reports for 140 services, using the built-in tools plus an internal `service-registry` MCP server.",
+      "stem": "Each run begins with 30 to 40 calls to the registry's `list_services` and `get_service` tools, paging through results just to learn which services, owners and repositories exist before any analysis starts. These calls take a large share of the run time and fill the agent's context. The catalog changes only a few times a week. What is the MOST effective change?",
       "options": [
         {
           "id": "A",
-          "text": "Check each server's `status` in the init message (re-polling if still `pending`), and fail or retry the run when `code-index` is `failed` or `needs-auth`."
+          "text": "Raise the page size of `list_services` so that it returns all 140 services with full details in one call, and the discovery step needs only a single tool call."
         },
         {
           "id": "B",
-          "text": "Wrap the `query()` call in a try/except block and mark the run as failed whenever an exception about an MCP server connection is raised during the run."
+          "text": "Expose the service catalog (names, owners, repositories and one-line summaries) as an MCP resource, so the agent can see what exists without exploratory calls."
         },
         {
           "id": "C",
-          "text": "Add to the system prompt: \"If the code-index tools are unavailable, say so clearly at the top of the report so that a reviewer knows to discard it.\""
+          "text": "Paste the full list of services and owners into the agent's system prompt, and ask engineers to update it by hand whenever a service is added or retired."
         },
         {
           "id": "D",
-          "text": "Remove Grep and Bash from the agent so that it cannot fall back to plain text search whenever the index server happens to be unavailable."
+          "text": "Save each run's discovery results to a local file, and have the agent Read that file the next night instead of calling the registry tools again."
         }
       ],
       "correct": [
-        "A"
+        "B"
       ],
-      "explanation": "An MCP server that fails to connect **does not throw**. The run continues without that server's tools, and Claude quietly falls back to whatever is left, here Grep and Bash. The SDK reports each server's connection state in the `system` init message (`connected`, `pending`, `failed`, `needs-auth`, `disabled`). Checking that status in code is a deterministic gate: when `code-index` is `failed` or `needs-auth`, the job retries or stops instead of publishing a degraded report. A server still `pending` at init isn't a failure on its own (it may connect later or be served from a cached tool list), so the job rechecks it with the SDK's status method before trusting the result.",
+      "explanation": "The guide names this use directly: **MCP resources expose content catalogs** (issue summaries, documentation hierarchies, database schemas) so the agent can **see what data is available without exploratory tool calls**. A service catalog is the same kind of content. Publishing it as a resource replaces dozens of discovery calls with one compact view the agent can use up front.",
       "whyWrong": {
-        "B": "MCP connection failures don't raise exceptions, so this handler would never fire for the failure seen here.",
-        "C": "This relies on the model noticing and reporting a missing tool. Code that checks the status is more reliable than a prompt instruction.",
-        "D": "Removing the fallback tools doesn't detect the outage. The agent would still finish, just with even less evidence, and nothing flags the run."
+        "A": "This cuts the call count but loads every service's full detail into context on every run. A lightweight catalog gives visibility without the bulk.",
+        "C": "A hand-maintained copy drifts from the registry and goes stale the first time someone forgets to update it.",
+        "D": "This is an ad hoc cache that can go stale between runs. The server can publish the catalog itself as a resource."
       },
-      "difficulty": 3,
-      "mindset": "Detect integration failures in code from status signals; don't count on exceptions or on the model to report them.",
+      "difficulty": 2,
+      "mindset": "Use resources to show what exists; use tools to act on it.",
       "tags": [
-        "agent-sdk",
-        "mcp-status",
-        "silent-failure",
-        "reliability"
+        "mcp-resources",
+        "content-catalog",
+        "exploratory-calls"
       ],
       "sourceRefs": [
-        "https://code.claude.com/docs/en/agent-sdk/mcp"
+        "https://code.claude.com/docs/en/mcp",
+        "https://code.claude.com/docs/en/agent-sdk/mcp",
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
       ]
     },
     {
@@ -131,7 +132,8 @@
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/mcp"
-      ]
+      ],
+      "scenario": "Scenario: Code Generation with Claude Code. You are using Claude Code to accelerate software development. Your team uses it for code generation, refactoring, debugging, and documentation. You need to integrate it into your development workflow with custom slash commands, CLAUDE.md configurations, and understand when to use plan mode vs direct execution."
     },
     {
       "id": "f-d2-x2-004",
@@ -174,142 +176,145 @@
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/mcp"
-      ]
+      ],
+      "scenario": "Scenario: Code Generation with Claude Code. You are using Claude Code to accelerate software development. Your team uses it for code generation, refactoring, debugging, and documentation. You need to integrate it into your development workflow with custom slash commands, CLAUDE.md configurations, and understand when to use plan mode vs direct execution."
     },
     {
       "id": "f-d2-x2-005",
       "taskStatementId": "2.4",
-      "stem": "An engineer wrote a small internal MCP server that Claude Code launches over stdio. It worked until they added `print()` statements to trace incoming requests while debugging. Since then, Claude Code reports that the server failed to connect, though the server runs without errors when started by hand. What is the BEST fix?",
+      "scenario": "Scenario: Code Generation with Claude Code. Your team uses Claude Code for code generation, refactoring, debugging and documentation, with shared CLAUDE.md files, custom slash commands and MCP integrations.",
+      "stem": "The team's committed `.mcp.json` configures the error-tracking server like this:\n\n```json\n\"sentry\": {\n  \"type\": \"http\",\n  \"url\": \"https://errors.example.com/mcp\",\n  \"headers\": {\"Authorization\": \"Bearer ${SENTRY_TOKEN}\"}\n}\n```\n\nIt works for everyone except a new hire, whose calls to the server are rejected as unauthorized. A colleague suggests pasting the new hire's token in place of `${SENTRY_TOKEN}`, \"just locally\". What is the BEST fix?",
       "options": [
         {
           "id": "A",
-          "text": "Switch the server to the SSE transport, which keeps logging separate from protocol messages over HTTP."
+          "text": "Have the new hire set `SENTRY_TOKEN` in their own environment, leave `.mcp.json` unchanged, and restart Claude Code so that the variable is expanded."
         },
         {
           "id": "B",
-          "text": "Raise the `MCP_TIMEOUT` setting, since the extra logging is slowing startup past the connection deadline."
+          "text": "Paste the token into the local copy of `.mcp.json` and take care not to stage that file when committing other work, so that the secret stays on the laptop."
         },
         {
           "id": "C",
-          "text": "Send the debug output to stderr (or a log file) so that stdout carries only MCP protocol messages."
+          "text": "Move the `sentry` server out of `.mcp.json` into each engineer's `~/.claude.json` with their own token typed in, so that no shared file depends on a variable."
         },
         {
           "id": "D",
-          "text": "Format each debug line as a JSON object, so that the client can parse it alongside the protocol messages."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "With the **stdio transport**, the client reads JSON-RPC messages from the server's stdout. The spec says the server **must not write anything to stdout that isn't a valid MCP message**. Logging should go to stderr. The `print()` calls inject text into the protocol stream, so the client can't parse it. Redirecting them to stderr or a log file fixes the problem without changing anything else.",
-      "whyWrong": {
-        "A": "Changing transports is a big redesign for a logging mistake, and HTTP+SSE is deprecated in favour of Streamable HTTP anyway.",
-        "B": "The failure comes from corrupted output, not slowness. More time doesn't make stray text on stdout parseable.",
-        "D": "Debug lines in JSON still aren't valid JSON-RPC messages, so they still break the stream. They belong on stderr."
-      },
-      "difficulty": 2,
-      "mindset": "Over stdio, stdout belongs only to the protocol; logs go to stderr.",
-      "tags": [
-        "mcp-transport",
-        "stdio",
-        "debugging",
-        "custom-server"
-      ],
-      "sourceRefs": [
-        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"
-      ]
-    },
-    {
-      "id": "f-d2-x2-006",
-      "taskStatementId": "2.4",
-      "stem": "A company is publishing a central, remotely hosted MCP server for its internal knowledge base. Every engineer will connect from Claude Code. The server supports Streamable HTTP and SSE, and it signs users in with OAuth so results respect each person's document permissions. Which TWO steps should the setup guide recommend? Choose TWO.",
-      "options": [
-        {
-          "id": "A",
-          "text": "Connect with `--transport sse`, since knowledge-base answers stream back and SSE is the transport intended for that."
-        },
-        {
-          "id": "B",
-          "text": "Add the server with `--transport http`, since HTTP is the recommended transport for remote MCP servers."
-        },
-        {
-          "id": "C",
-          "text": "Put one shared service-account token in the committed `.mcp.json` headers so nobody has to sign in."
-        },
-        {
-          "id": "D",
-          "text": "After adding it, have each engineer run `/mcp` in Claude Code and finish the OAuth sign-in in the browser."
-        },
-        {
-          "id": "E",
-          "text": "Have each engineer run the server locally over stdio, so their credentials never leave their own laptop."
-        }
-      ],
-      "correct": [
-        "B",
-        "D"
-      ],
-      "explanation": "Claude Code docs recommend the **HTTP (Streamable HTTP) transport** for remote servers. The SSE transport is deprecated. For servers that use OAuth, each user adds the server and then runs **`/mcp`** to complete the browser sign-in (or uses `claude mcp login <name>`). Each person gets their own token, so results respect their individual permissions.",
-      "whyWrong": {
-        "A": "SSE is deprecated in favour of HTTP. Streamable HTTP can stream responses itself, so the streaming requirement doesn't call for SSE.",
-        "C": "A shared token puts a secret in git and replaces per-user permissions with one identity, which defeats the purpose of OAuth.",
-        "E": "The server is central and hosted remotely. Running local copies over stdio throws that away and adds installation and drift for every engineer."
-      },
-      "difficulty": 3,
-      "mindset": "Remote server: HTTP transport plus per-user OAuth via /mcp. Never a shared secret in the repo.",
-      "tags": [
-        "mcp-transport",
-        "oauth",
-        "remote-server",
-        "multi-select"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/mcp"
-      ]
-    },
-    {
-      "id": "f-d2-x2-007",
-      "taskStatementId": "2.4",
-      "scenario": "Developer Productivity with Claude: a nightly Agent SDK job uses a vendor's `compliance-scan` MCP server. Its `get_scan_report` tool takes a scan ID and returns the complete findings report, typically 35,000 to 40,000 tokens, and has no filtering or paging parameters. The summary the agent writes must cover every finding. Each run's log shows the tool result replaced by a message naming a saved file, after which the agent spends several turns reading that file back in pieces. The team cannot change the vendor's server.",
-      "stem": "Which change is the MOST appropriate way to let the agent receive the whole report as a single tool result?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Set `MAX_MCP_OUTPUT_TOKENS` above the report size in the job's environment, since the full output is needed and that limit triggers the hand-off."
-        },
-        {
-          "id": "B",
-          "text": "Move the job to a model with a larger context window, since the MCP output limit is derived from the model's window and grows along with it."
-        },
-        {
-          "id": "C",
-          "text": "Add a system prompt instruction telling Claude to ask `get_scan_report` for a shorter report and to request the remaining findings afterwards."
-        },
-        {
-          "id": "D",
-          "text": "Raise `MCP_TOOL_TIMEOUT` for the job so that the server has enough time to return the complete report before the tool call is cut off."
+          "text": "Replace `${SENTRY_TOKEN}` with one shared team token committed to the repository, so that new hires never need to configure anything before it works."
         }
       ],
       "correct": [
         "A"
       ],
-      "explanation": "Claude Code (and the Agent SDK with it) caps the size of an MCP tool result. When a text result goes over the limit, the result is **saved to a file** and replaced by a message naming the path, and the agent reads it back in portions. That is exactly the behaviour in the logs. The limit is a fixed default (25,000 tokens) controlled by the `MAX_MCP_OUTPUT_TOKENS` environment variable, not something the model or the transport decides. A server can also declare a higher limit for one of its tools with the `anthropic/maxResultSizeChars` annotation, but that requires a server change. Here the whole report is legitimately needed, the tool offers no way to narrow it, and the server isn't the team's to change, so raising the limit for this job is the right knob. (When you *do* own the tool, the better fix is to make it return less, as the tool-design questions cover.)",
+      "explanation": "**Environment variable expansion in `.mcp.json`** lets a committed, shared file reference a credential without containing it: each engineer supplies the value in their own environment. The new hire simply hasn't set `SENTRY_TOKEN`, so there is no valid token to send. Setting it, and leaving the shared file alone, is the fix the design intends.",
       "whyWrong": {
-        "B": "The MCP output limit is a fixed default set by an environment variable. It doesn't scale with the model's context window, so a bigger model still triggers the file hand-off.",
-        "C": "The tool has no parameter for a shorter or partial report, so no prompt can make Claude request one. This asks the model to work around a constraint it can't influence.",
-        "D": "The server is returning the report fine. The result arrives and is then handed off to a file because of its size, not because the call ran out of time."
+        "B": "One slip commits the secret, and the shared file now differs from person to person. The `${VAR}` reference exists so that nobody has to edit it.",
+        "C": "This trades one missing variable for a separate hand-maintained copy per engineer, and the team loses its single shared definition.",
+        "D": "This commits a secret to version control, which is exactly what environment variable expansion is meant to avoid."
       },
-      "difficulty": 2,
-      "mindset": "Know which control actually produces the symptom: an output-size limit is fixed by configuration, not by the model you pick.",
+      "difficulty": 1,
+      "mindset": "Keep secrets out of shared config; supply them through each person's environment.",
       "tags": [
-        "mcp-output-limits",
-        "MAX_MCP_OUTPUT_TOKENS",
-        "agent-sdk",
-        "configuration"
+        "env-var-expansion",
+        "mcp.json",
+        "credentials"
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/mcp",
-        "https://code.claude.com/docs/en/agent-sdk/mcp"
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
+      ]
+    },
+    {
+      "id": "f-d2-x2-006",
+      "taskStatementId": "2.4",
+      "scenario": "Scenario: Code Generation with Claude Code. Your team uses Claude Code for code generation, refactoring, debugging and documentation, with shared CLAUDE.md files, custom slash commands and MCP integrations.",
+      "stem": "The platform team is writing MCP guidelines for every repository that uses Claude Code. Which TWO guidelines are sound? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Write a custom MCP server for each standard tool, such as Jira and GitHub, so the team controls every integration instead of depending on community code."
+        },
+        {
+          "id": "B",
+          "text": "Define the servers the whole team uses in the committed `.mcp.json`, and reference credentials as `${VAR}` so that each engineer supplies their own value."
+        },
+        {
+          "id": "C",
+          "text": "Keep personal or experimental servers in user scope, stored in `~/.claude.json`, so they never appear in teammates' sessions or in committed files."
+        },
+        {
+          "id": "D",
+          "text": "Commit experimental servers to `.mcp.json` as well, so teammates can try them; Claude loads a server's tools only when a prompt mentions that server."
+        },
+        {
+          "id": "E",
+          "text": "Have each engineer store their own API token directly in `.mcp.json` on a personal branch, and merge only the token-free server definitions into main."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "The guide's MCP scoping model has two halves. **Project scope (`.mcp.json`) is for shared team tooling**, and `${VAR}` expansion lets the committed file reference credentials without containing them. **User scope (`~/.claude.json`) is for personal or experimental servers**, which serve only their owner. Standard integrations should use existing community servers, and every configured server's tools are live at once.",
+      "whyWrong": {
+        "A": "For standard integrations the guide recommends existing community servers. Custom servers are for team-specific workflows that nothing else covers.",
+        "D": "Tools from every configured server are discovered at connection time and are all available at once, so experiments in `.mcp.json` crowd everyone's tool set.",
+        "E": "Tokens still end up in git history on those branches, and the scheme depends on everyone merging carefully every time."
+      },
+      "difficulty": 2,
+      "mindset": "Shared servers in .mcp.json with ${VAR} secrets; personal ones in user scope.",
+      "tags": [
+        "mcp-scopes",
+        "env-var-expansion",
+        "mcp.json",
+        "multi-select"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp",
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
+      ]
+    },
+    {
+      "id": "f-d2-x2-007",
+      "taskStatementId": "2.4",
+      "scenario": "Scenario: Developer Productivity with Claude. Your Agent SDK tools help engineers explore and maintain legacy systems, using the built-in tools plus MCP servers. A nightly job now needs findings from the company's vulnerability scanner.",
+      "stem": "The scanner vendor publishes and maintains an MCP server that returns scan reports and findings. One engineer proposes writing a custom MCP server against the vendor's REST API instead, \"so we control it\". The team also needs something no vendor offers: mapping each finding to the internal team that owns the affected code, using the company's ownership records. What is the BEST plan?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Write one custom server that wraps the vendor's REST API and adds the ownership mapping, so that the agent gets everything from a single place the team fully controls."
+        },
+        {
+          "id": "B",
+          "text": "Use the vendor's server and have the agent work out ownership by Grepping commit history for each finding's file, so that no custom server is needed at all."
+        },
+        {
+          "id": "C",
+          "text": "Use the vendor's maintained server for scan data, and write a small custom server only for the ownership mapping, since that workflow is specific to the company."
+        },
+        {
+          "id": "D",
+          "text": "Skip MCP and have the agent call the vendor's REST API through Bash with curl, since downloading a scan report is simple enough not to need any server."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The guide's rule: **choose existing community or vendor MCP servers for standard integrations, and reserve custom servers for team-specific workflows**. Scan data is a standard integration with a maintained server. Mapping findings to internal owners is specific to this company, so that is where a small custom server earns its keep. The agent sees both servers' tools together.",
+      "whyWrong": {
+        "A": "This rebuilds and maintains a standard integration that already exists, and the team then has to track every vendor API change itself.",
+        "B": "Commit authors aren't the owning team, and the ownership records already hold the answer. This costs many calls for an unreliable guess.",
+        "D": "This throws away the maintained server's typed tools and descriptions and puts raw API handling into shell commands."
+      },
+      "difficulty": 1,
+      "mindset": "Reuse maintained servers for standard integrations; build only what's unique to you.",
+      "tags": [
+        "community-servers",
+        "custom-servers",
+        "mcp-integration"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp",
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542750%2FClaude+Certified+Architect+%E2%80%93+Foundations+Exam+Guide.pdf"
       ]
     },
     {
@@ -319,7 +324,7 @@
       "options": [
         {
           "id": "A",
-          "text": "The tools are exposed as `mcp__jira__search` and `mcp__confluence__search`, so both are callable in the same session."
+          "text": "Project-scoped servers take priority, so the `confluence` tools stay hidden while the repository's `.mcp.json` is present."
         },
         {
           "id": "B",
@@ -331,7 +336,7 @@
         },
         {
           "id": "D",
-          "text": "Project-scoped servers take priority, so the `confluence` tools stay hidden while the repository's `.mcp.json` is present."
+          "text": "The tools are exposed as `mcp__jira__search` and `mcp__confluence__search`, so both are callable in the same session."
         },
         {
           "id": "E",
@@ -339,14 +344,14 @@
         }
       ],
       "correct": [
-        "A",
+        "D",
         "E"
       ],
       "explanation": "Claude Code discovers tools from **every configured server** and makes them available together. Each tool's name is namespaced as `mcp__<server>__<tool>`, so `mcp__jira__search` and `mcp__confluence__search` don't collide. The same names are used in permission rules, and a rule like `mcp__confluence__*` covers every tool from that one server.",
       "whyWrong": {
+        "A": "Servers with different names don't hide each other, whatever their scopes. Scope precedence only decides which definition wins when the *same* server name appears in more than one scope.",
         "B": "Tools aren't replaced. Namespacing by server name keeps both `search` tools separate and usable.",
-        "C": "No source change is needed. Claude Code namespaces each tool by its server name automatically.",
-        "D": "Servers with different names don't hide each other, whatever their scopes. Scope precedence only decides which definition wins when the *same* server name appears in more than one scope."
+        "C": "No source change is needed. Claude Code namespaces each tool by its server name automatically."
       },
       "difficulty": 2,
       "mindset": "MCP tools are namespaced by server, so many servers can coexist and be permissioned server by server.",
@@ -359,7 +364,8 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/mcp",
         "https://code.claude.com/docs/en/permissions"
-      ]
+      ],
+      "scenario": "Scenario: Code Generation with Claude Code. You are using Claude Code to accelerate software development. Your team uses it for code generation, refactoring, debugging, and documentation. You need to integrate it into your development workflow with custom slash commands, CLAUDE.md configurations, and understand when to use plan mode vs direct execution."
     },
     {
       "id": "f-d2-x2-009",
@@ -445,7 +451,8 @@
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/tools-reference"
-      ]
+      ],
+      "scenario": "Scenario: Code Generation with Claude Code. You are using Claude Code to accelerate software development. Your team uses it for code generation, refactoring, debugging, and documentation. You need to integrate it into your development workflow with custom slash commands, CLAUDE.md configurations, and understand when to use plan mode vs direct execution."
     },
     {
       "id": "f-d2-x2-011",
@@ -581,7 +588,8 @@
       ],
       "sourceRefs": [
         "https://code.claude.com/docs/en/tools-reference"
-      ]
+      ],
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools using the Claude Agent SDK. The agent helps engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate code, and automate repetitive tasks. It uses the built-in tools (Read, Write, Bash, Grep, Glob) and integrates with Model Context Protocol (MCP) servers."
     },
     {
       "id": "f-d2-x2-014",
@@ -624,7 +632,8 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/tools-reference",
         "https://code.claude.com/docs/en/checkpointing"
-      ]
+      ],
+      "scenario": "Scenario: Code Generation with Claude Code. You are using Claude Code to accelerate software development. Your team uses it for code generation, refactoring, debugging, and documentation. You need to integrate it into your development workflow with custom slash commands, CLAUDE.md configurations, and understand when to use plan mode vs direct execution."
     },
     {
       "id": "f-d2-x2-015",

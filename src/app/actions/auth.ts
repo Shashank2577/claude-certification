@@ -2,10 +2,11 @@
 
 import { redirect } from "next/navigation";
 import { clientIp, createSession, destroySession } from "@/lib/auth";
-import { hitRateLimit, LOGIN_EMAIL_RULE, LOGIN_IP_RULE, LOGIN_RULE, resetRateLimit, SIGNUP_RULE } from "@/lib/repo/rate-limit";
+import { hitRateLimit, LOGIN_EMAIL_RULE, LOGIN_IP_RULE, LOGIN_RULE, resetRateLimit } from "@/lib/repo/rate-limit";
+import { registerUser } from "@/lib/signup";
 import { safeNext } from "@/lib/safe-next";
-import { hashPassword, isAdminEmail, normalizeEmail, validateEmail, validateName, validatePassword, verifyPassword } from "@/lib/auth-core";
-import { createUser, getUserWithHashByEmail } from "@/lib/repo/users";
+import { normalizeEmail, verifyPassword } from "@/lib/auth-core";
+import { getUserWithHashByEmail } from "@/lib/repo/users";
 
 export interface AuthState {
   error?: string;
@@ -16,28 +17,13 @@ export interface AuthState {
 const DUMMY_HASH = "$2b$12$ObUNokHPDjSxpu.nGgrohuRx.tXXmTRo3VPDhT4vkDxd5rsn1v.gy";
 
 export async function signUp(_: AuthState, form: FormData): Promise<AuthState> {
-  const email = normalizeEmail(String(form.get("email") ?? ""));
-  const name = String(form.get("name") ?? "").trim();
-  const password = String(form.get("password") ?? "");
-  const fields = { email, name };
-
-  const wait = await hitRateLimit(SIGNUP_RULE, await clientIp());
-  if (wait) return { error: `Too many sign-ups from this network. Try again in ${Math.ceil(wait / 60)} minutes.`, fields };
-
-  const err = validateName(name) ?? validateEmail(email) ?? validatePassword(password);
-  if (err) return { error: err, fields };
-  if (await getUserWithHashByEmail(email)) return { error: "An account with this email already exists. Log in instead.", fields };
-
-  // The very first account becomes admin; that check happens inside the insert transaction.
-  const role = isAdminEmail(email, process.env.ADMIN_EMAILS) ? "admin" : "user";
-  let user;
-  try {
-    user = await createUser({ email, name, passwordHash: await hashPassword(password), role, firstUserIsAdmin: true });
-  } catch {
-    // Unique email violation from a simultaneous sign-up.
-    return { error: "An account with this email already exists. Log in instead.", fields };
-  }
-  await createSession(user);
+  const r = await registerUser(
+    { email: String(form.get("email") ?? ""), name: String(form.get("name") ?? ""), password: String(form.get("password") ?? "") },
+    await clientIp(),
+    process.env.ADMIN_EMAILS,
+  );
+  if ("error" in r) return r;
+  await createSession(r.user);
   redirect("/onboarding");
 }
 

@@ -27,6 +27,8 @@ export interface QuestionCardProps {
   keyboard?: boolean;
   label?: string;
   domainName?: string;
+  /** Show the domain name and task number. Off in mock exams, which (like the real exam) don't reveal them. */
+  showMeta?: boolean;
   compact?: boolean;
   /** Skip the wrong-answer shake (e.g. when reviewing a finished exam). */
   still?: boolean;
@@ -44,6 +46,7 @@ export function QuestionCard({
   keyboard = false,
   label,
   domainName,
+  showMeta = true,
   compact,
   still,
 }: QuestionCardProps) {
@@ -96,8 +99,8 @@ export function QuestionCard({
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
         {label ? <span className="font-medium text-ink-2 tabular">{label}</span> : null}
-        {domainName ? <span>{domainName}</span> : null}
-        <span>Task {question.taskStatementId}</span>
+        {showMeta && domainName ? <span>{domainName}</span> : null}
+        {showMeta ? <span>Task {question.taskStatementId}</span> : null}
         {onFlag ? (
           <button
             type="button"

@@ -3,51 +3,6 @@
   "domainId": "d5-model-optimization",
   "questions": [
     {
-      "id": "v-d5-g1-001",
-      "taskStatementId": "5.1",
-      "scenario": "A team ships a Claude-powered travel assistant using the Messages API directly. Users complain that follow-ups like \"book the cheaper one\" or \"change the dates to March\" get confused, generic replies. Request logs show that each API call contains only the newest user message.",
-      "stem": "What is the MOST likely cause and the correct fix?",
-      "options": [
-        {
-          "id": "A",
-          "text": "The model's context window is too small to hold an ongoing conversation; switch to a model with a larger context window."
-        },
-        {
-          "id": "B",
-          "text": "The Messages API is stateless: each request is evaluated on its own, so the application must resend the prior conversation history with every turn."
-        },
-        {
-          "id": "C",
-          "text": "The conversation exceeded a server-side session TTL; enable conversation storage on the API key so earlier turns persist between calls."
-        },
-        {
-          "id": "D",
-          "text": "The model is sampling a fresh interpretation on each turn; lower the temperature so it stays anchored to the earlier topic."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "The Messages API is stateless. History, documents, and tool results only influence a response if they are included in that request. Because the app sends only the newest message, the model literally cannot see \"the cheaper one\" — the fix is to include the prior turns in `messages` on every call (and use prompt caching to control the cost of the repeated prefix).",
-      "whyWrong": {
-        "A": "The window is not the constraint here — nothing from prior turns is being sent at all, so a bigger window changes nothing.",
-        "C": "There is no server-side conversation storage or session TTL to enable; state must be managed by the caller.",
-        "D": "Sampling settings affect how the model picks tokens, not what it can see; the model cannot reference content that was never sent."
-      },
-      "difficulty": 1,
-      "mindset": "The API has no memory of your last call — if you didn't send it, the model didn't see it.",
-      "tags": [
-        "stateless-api",
-        "messages-api",
-        "context",
-        "llm-fundamentals"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/context-windows",
-        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
-      ]
-    },
-    {
       "id": "v-d5-g1-002",
       "taskStatementId": "5.1",
       "scenario": "A contract-review pipeline asks Claude to extract clauses into a single JSON object. Intermittently the returned JSON is cut off mid-field and fails parsing. The failing responses all show `stop_reason: \"max_tokens\"`, and `output_tokens` equals the configured cap.",
@@ -55,7 +10,7 @@
       "options": [
         {
           "id": "A",
-          "text": "The input exceeded the context window; split each contract across multiple requests before extracting."
+          "text": "The input exceeded the context window; split each contract across several requests and merge the extracted clauses afterwards."
         },
         {
           "id": "B",
@@ -63,11 +18,11 @@
         },
         {
           "id": "C",
-          "text": "Generation hit the max_tokens output cap and was truncated; raise max_tokens or split the extraction into smaller outputs."
+          "text": "Output hit the max_tokens cap and was cut off; raise max_tokens or split the extraction into smaller outputs."
         },
         {
           "id": "D",
-          "text": "A rate limit interrupted generation mid-stream; add exponential backoff and retry the same request."
+          "text": "A rate limit interrupted generation mid-stream; add exponential backoff that honors retry-after and resend the same request unchanged."
         }
       ],
       "correct": [
@@ -76,7 +31,7 @@
       "explanation": "`stop_reason: \"max_tokens\"` means the output was truncated at the cap, not that the model finished. The fix is to raise `max_tokens` (output shares the context window with input) or restructure the task so each response is shorter. Input overflow surfaces differently — a 400 \"prompt is too long\" error or `model_context_window_exceeded`.",
       "whyWrong": {
         "A": "Oversized input produces a request error or `model_context_window_exceeded`, not `max_tokens`; here the input was accepted and the output was cut off.",
-        "B": "The model did not finish at all — it was cut off; schema strictness and temperature do not raise an output cap.",
+        "B": "The model did not finish at all; it was cut off. Schema strictness does not raise an output cap, and on API version `2026-10-21` setting temperature returns a 400 on every model.",
         "D": "Rate limiting is an HTTP 429 error, not a stop reason on a successful (HTTP 200) response; retrying with the same cap reproduces the truncation."
       },
       "difficulty": 1,
@@ -100,7 +55,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Call the count_tokens endpoint with the exact Claude model each route uses, treating the result as an estimate that must be re-run if the model changes."
+          "text": "Call count_tokens with the exact Claude model each route uses, and re-run the count whenever a route moves to another model."
         },
         {
           "id": "B",
@@ -108,11 +63,11 @@
         },
         {
           "id": "C",
-          "text": "Estimate tokens as character count divided by four, validated once against a small sample of live requests."
+          "text": "Estimate tokens as character count divided by four, the usual rule of thumb, validated once against a small sample of live requests."
         },
         {
           "id": "D",
-          "text": "Fire one live generation request per prompt, record its reported usage, and reuse that count for all future budgeting."
+          "text": "Fire one live generation request per prompt, record the input and output usage it reports, and reuse that count for all future budgeting."
         }
       ],
       "correct": [
@@ -144,27 +99,27 @@
       "options": [
         {
           "id": "A",
-          "text": "Set temperature to 0 for the production request and keep asserting the exact golden string against its output."
+          "text": "Set temperature to 0 on the production request so sampling is greedy, and keep asserting the exact golden string against its output."
         },
         {
           "id": "B",
-          "text": "Retry the request inside the test until the output matches the golden string, then record the pass."
+          "text": "Retry the request inside the test until the output matches the golden string, then record the pass along with the attempt count."
         },
         {
           "id": "C",
-          "text": "Append an instruction asking the model to verify its summary matches the expected wording before finalizing."
+          "text": "Append an instruction asking the model to compare its summary with the expected release wording and correct any drift before finishing."
         },
         {
           "id": "D",
-          "text": "Assert on properties — valid structure, key facts present, length bounds — and run the prompt over several samples, scoring consistency across runs."
+          "text": "Assert on properties (valid structure, key facts present, length bounds) across several sampled runs, and score consistency."
         }
       ],
       "correct": [
         "D"
       ],
-      "explanation": "LLM sampling is non-deterministic: identical prompts can yield different but equally valid outputs, so exact-string matching is the wrong assertion for a sampler. Test LLM behavior with property assertions over multiple samples — check structure and required content within bounds — and measure how consistently the prompt performs across runs. Sampling settings cannot rescue an exact-match test: they narrow the token distribution but never guarantee byte-identical output.",
+      "explanation": "LLM sampling is non-deterministic: identical prompts can yield different but equally valid outputs, so exact-string matching is the wrong assertion for a sampler. Test LLM behavior with property assertions over multiple samples — check structure and required content within bounds — and measure how consistently the prompt performs across runs. Sampling settings cannot rescue an exact-match test: they narrow the token distribution but never guarantee byte-identical output. On API version `2026-10-21`, `temperature`, `top_p` and `top_k` return a 400 on every model (and on Opus 4.7 and later they already errored at non-default values), so a sampling-parameter change is not even available as a lever.",
       "whyWrong": {
-        "A": "Lower temperature narrows the distribution but never guarantees identical output — a single divergent token still fails the test, and non-determinism persists.",
+        "A": "Even where it was accepted, a lower temperature narrowed the distribution without guaranteeing identical output. On API version `2026-10-21` any temperature value returns a 400 on every model, so this is not an available fix at all.",
         "B": "Retrying until a lucky match hides the real variance, makes CI slow and flaky, and validates nothing about typical behavior.",
         "C": "Asking the model to self-check wording against an expected string it cannot see is a prompt-only fix for what is fundamentally a test-design problem."
       },
@@ -189,11 +144,11 @@
       "options": [
         {
           "id": "A",
-          "text": "Set temperature and top_p to their minimum values on every request; sampling then becomes deterministic and identical inputs will always produce identical answers."
+          "text": "Set temperature and top_p to their minimum values on every request; sampling then becomes greedy, so identical inputs always produce identical answers for auditors."
         },
         {
           "id": "B",
-          "text": "Treat determinism as an application concern: constrain the format with structured outputs, validate in code, and cache the verified result keyed by input so repeat requests return the stored answer."
+          "text": "Treat determinism as an application concern: constrain format with structured outputs, validate in code, and serve repeats from a result cache keyed by input."
         },
         {
           "id": "C",
@@ -207,9 +162,9 @@
       "correct": [
         "B"
       ],
-      "explanation": "Sampling selects each next token from a probability distribution, so no sampling configuration guarantees byte-identical output across requests. Reliable determinism is enforced outside the model: constrain the format with structured outputs, validate and normalize in code, and serve repeat identical inputs from your own result cache so the stored, verified answer is what auditors see.",
+      "explanation": "Sampling selects each next token from a probability distribution, so no sampling configuration guarantees byte-identical output across requests. Reliable determinism is enforced outside the model: constrain the format with structured outputs, validate and normalize in code, and serve repeat identical inputs from your own result cache so the stored, verified answer is what auditors see. On API version `2026-10-21`, `temperature`, `top_p` and `top_k` return a 400 on every model (and on Opus 4.7 and later they already errored at non-default values), so a sampling-parameter change is not even available as a lever.",
       "whyWrong": {
-        "A": "Minimum sampling values narrow the distribution but never eliminate variance — non-determinism is inherent to next-token sampling, so this cannot satisfy a byte-identical audit requirement.",
+        "A": "Minimum sampling values never guaranteed identical output, and on API version `2026-10-21` `temperature` and `top_p` return a 400 on every model, so the proposal cannot even be sent to a current model.",
         "C": "Repetition-by-prompt is probabilistic; any sampled divergence breaks the audit guarantee, and there is no enforcement mechanism if the model deviates.",
         "D": "No model tier guarantees deterministic output; model choice affects quality, latency, and cost, not reproducibility."
       },
@@ -235,7 +190,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Append \"Always classify consistently and be careful with edge cases\" to the system prompt."
+          "text": "Append \"Always classify consistently and take extra care with sarcasm, missing fields and multi-topic tickets\" to the system prompt."
         },
         {
           "id": "B",
@@ -243,11 +198,11 @@
         },
         {
           "id": "C",
-          "text": "Add three to five clearly tagged examples that each demonstrate one of the failing edge cases, consistent with the written rules."
+          "text": "Add three to five tagged examples, each showing one of the failing edge cases and consistent with the written rules."
         },
         {
           "id": "D",
-          "text": "Add all 25+ misclassified tickets from the last quarter as examples so every past mistake is covered."
+          "text": "Add all 25+ tickets misclassified last quarter as examples, so every pattern that has failed in production is covered in the prompt."
         }
       ],
       "correct": [
@@ -280,11 +235,11 @@
       "options": [
         {
           "id": "A",
-          "text": "Start zero-shot with clear instructions and an explicit output format, build a small eval set, and add examples only if evals show inconsistent format or judgment."
+          "text": "Start zero-shot with clear instructions and an explicit output format, build a small eval set, and add examples only where evals show drift."
         },
         {
           "id": "B",
-          "text": "Include the ten examples from the start; more examples always improve reliability and avoid a rework cycle."
+          "text": "Include all ten examples from the start, since more demonstrations reliably improve extraction accuracy and avoid a second rework cycle later."
         },
         {
           "id": "C",
@@ -292,7 +247,7 @@
         },
         {
           "id": "D",
-          "text": "Skip the eval set and add one example at a time whenever a user reports a bad extraction."
+          "text": "Skip the eval set for now and add one example at a time whenever a user reports a bad extraction, so examples track real failures."
         }
       ],
       "correct": [
@@ -326,11 +281,11 @@
       "options": [
         {
           "id": "A",
-          "text": "Move report generation to the Message Batches API to reduce token cost and finish reports sooner."
+          "text": "Move report generation to the Message Batches API, which halves token cost and runs the requests on dedicated capacity so reports finish sooner."
         },
         {
           "id": "B",
-          "text": "Switch report generation to the smallest available model, which writes the same volume faster and cheaper."
+          "text": "Switch report generation to the smallest available model, which writes the same volume of text faster and at lower cost."
         },
         {
           "id": "C",
@@ -338,15 +293,15 @@
         },
         {
           "id": "D",
-          "text": "Enable fast mode: the same model generating output tokens at a substantially higher rate, at a premium per-token price."
+          "text": "Enable fast mode, so the same model generates output tokens markedly faster, at a premium per-token price."
         }
       ],
       "correct": [
         "D"
       ],
-      "explanation": "The complaint is output throughput, and fast mode is exactly that lever: the same Opus model producing output tokens markedly faster, at premium per-token pricing, through the Claude API. Streaming already handles the perceived-latency side here, and fast mode cannot be combined with the Batches API.",
+      "explanation": "The complaint is output throughput, and fast mode (`speed: \"fast\"`) is exactly that lever: the same Opus model generating output tokens up to about 2.5x faster, at premium per-token pricing, with no change in quality. It raises output tokens per second, not time to first token, which streaming already handles here. On Opus 5.5 fast mode is generally available on the Claude API, Claude Managed Agents, Claude Models on Google Cloud (Anthropic managed) and Microsoft Foundry. It is not available with the Message Batches API.",
       "whyWrong": {
-        "A": "The Batches API halves cost for latency-tolerant workloads but does not generate faster — results can take up to 24 hours, and it is incompatible with fast mode.",
+        "A": "The Batches API halves cost for latency-tolerant workloads but does not generate faster: results can take up to 24 hours, and fast mode is not available with batches.",
         "B": "The team explicitly does not want to change models; downsizing trades capability and is a quality lever, not a throughput knob for the same model.",
         "C": "max_tokens is an output cap, not a speed control; raising it only permits longer output (and output already fits — it's just slow)."
       },
@@ -376,15 +331,15 @@
         },
         {
           "id": "B",
-          "text": "Manual extended-thinking budgets are rejected on current models; switch to adaptive thinking and steer reasoning depth with the effort setting."
+          "text": "Manual budget_tokens thinking is rejected on current models; switch to adaptive thinking and steer depth with effort."
         },
         {
           "id": "C",
-          "text": "Extended thinking now requires streaming on this model; enable stream: true and the requests will be accepted."
+          "text": "Extended thinking with a fixed budget now requires streaming on this model; set stream: true and the same requests will be accepted."
         },
         {
           "id": "D",
-          "text": "The thinking configuration belongs in the system prompt on current models; move it there as text instructions."
+          "text": "On current models the thinking configuration belongs in the system prompt; move it there as an explicit instruction about reasoning depth."
         }
       ],
       "correct": [
@@ -419,19 +374,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Lower the effort setting for the triage route so adaptive thinking reasons less on simple work, keeping the same model."
+          "text": "Lower the effort setting on the triage route so adaptive thinking reasons less on simple work, keeping the model."
         },
         {
           "id": "B",
-          "text": "Switch the entire triage service to the smallest available model for every ticket."
+          "text": "Switch the entire triage service to the smallest available model, which reasons faster and costs less on every ticket."
         },
         {
           "id": "C",
-          "text": "Cap max_tokens at a small value so reasoning is forced to stay short."
+          "text": "Cap max_tokens at a small value so reasoning is forced to stay short on every request."
         },
         {
           "id": "D",
-          "text": "Add a system-prompt instruction to \"think briefly and skip reasoning for simple tickets.\""
+          "text": "Add a system-prompt instruction to \"think briefly and skip reasoning for simple tickets\" so the model self-limits."
         }
       ],
       "correct": [
@@ -470,15 +425,15 @@
         },
         {
           "id": "B",
-          "text": "Thinking tokens are only billed when displayed, and the billing pipeline lags by one usage cycle."
+          "text": "Thinking tokens are billed only when they are displayed, and the billing pipeline lags by one usage cycle, so savings appear next month."
         },
         {
           "id": "C",
-          "text": "Display settings change visibility only; the thinking tokens are still generated and billed as output tokens either way."
+          "text": "Display settings change visibility only; thinking tokens are still generated and billed as output tokens either way."
         },
         {
           "id": "D",
-          "text": "Omitted thinking is billed at the input rate instead, so cost moves between line items while the total stays flat."
+          "text": "Omitted thinking is billed at the input rate instead, so cost moves between line items and the total stays flat."
         }
       ],
       "correct": [
@@ -512,11 +467,11 @@
       "options": [
         {
           "id": "A",
-          "text": "Requests that configure extended thinking with a manual budget_tokens value."
+          "text": "Requests that configure extended thinking with a manual budget_tokens value per call."
         },
         {
           "id": "B",
-          "text": "Requests that enable streaming for long generations."
+          "text": "Requests that enable streaming for long generations instead of waiting for one complete response."
         },
         {
           "id": "C",
@@ -524,11 +479,11 @@
         },
         {
           "id": "D",
-          "text": "Requests that prefill the assistant turn (for example, an opening \"{\") to force JSON formatting."
+          "text": "Requests that prefill the assistant turn with an opening \"{\" to force JSON."
         },
         {
           "id": "E",
-          "text": "Requests that set an explicit max_tokens value on each call."
+          "text": "Requests that set an explicit max_tokens value on each call rather than relying on a default."
         }
       ],
       "correct": [
@@ -565,7 +520,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Set temperature to 0 on every request so the model always picks the same tokens."
+          "text": "Set temperature to 0 on every request so the model always picks the highest-probability token at each step."
         },
         {
           "id": "B",
@@ -573,24 +528,24 @@
         },
         {
           "id": "C",
-          "text": "Instruct the model to review its own answer for consistency before finalizing it."
+          "text": "Instruct the model to review its own answer against the category list for consistency before finalizing it."
         },
         {
           "id": "D",
-          "text": "Increase max_tokens so responses are never truncated mid-answer."
+          "text": "Increase max_tokens so responses are never truncated mid-answer and every field is always present."
         },
         {
           "id": "E",
-          "text": "Validate responses in code and retry with the validation error fed back into the next attempt, up to a bounded number of tries."
+          "text": "Validate responses in code and retry with the validation error fed back, up to a bounded number of tries."
         }
       ],
       "correct": [
         "B",
         "E"
       ],
-      "explanation": "Reliable consistency comes from controls outside sampling: structured outputs constrain generation to a schema (the documented route for guaranteed schema conformance), and a code-enforced validate-and-retry loop — feeding the specific validation error into the next attempt, with bounded tries and escalation after — catches what the schema cannot, such as cross-field rules or enum casing. Together they replace hope in temperature with enforcement.",
+      "explanation": "Reliable consistency comes from controls outside sampling: structured outputs constrain generation to a schema (the documented route for guaranteed schema conformance), and a code-enforced validate-and-retry loop — feeding the specific validation error into the next attempt, with bounded tries and escalation after — catches what the schema cannot, such as cross-field rules or enum casing. Together they replace hope in temperature with enforcement. On API version `2026-10-21`, `temperature`, `top_p` and `top_k` return a 400 on every model (and on Opus 4.7 and later they already errored at non-default values), so a sampling-parameter change is not even available as a lever.",
       "whyWrong": {
-        "A": "Temperature 0 narrows the token distribution but does not guarantee the same tokens on every run; sampling remains non-deterministic, so it cannot be the enforcement mechanism for run-to-run consistency.",
+        "A": "Temperature 0 never guaranteed the same tokens on every run, and on API version `2026-10-21` any temperature value returns a 400 on every model, so it cannot be the enforcement mechanism.",
         "C": "Self-review is a probabilistic prompt-level suggestion, not a control; it cannot enforce a format the request does not constrain.",
         "D": "Truncation causes incompleteness, not inconsistency between complete answers; a bigger cap does nothing for run-to-run variance."
       },
@@ -710,6 +665,96 @@
         "https://platform.claude.com/docs/en/build-with-claude/streaming",
         "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
       ]
+    },
+    {
+      "id": "v-d2-g1-001",
+      "taskStatementId": "5.2",
+      "scenario": "A retailer is kicking off a Claude feature that reads incoming supplier invoices and posts structured entries to its ERP. Stakeholders have agreed what the feature must do: extract vendor, amounts and line items, detect duplicates, and flag anything ambiguous for a human. The team now disagrees on infrastructure — one engineer wants to commit immediately to the largest model tier and the direct API \"so we don't under-build.\"",
+      "stem": "According to requirements-driven design, what should the team do next before committing to an integration approach?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Provision the most capable model tier now, because downgrading a model after launch is easier and less risky than discovering later that the tier is too weak."
+        },
+        {
+          "id": "B",
+          "text": "Derive measurable non-functional requirements first (volume, acceptable delay, data sensitivity, cost per invoice, accuracy floor) and let them drive the design."
+        },
+        {
+          "id": "C",
+          "text": "Build a multi-agent pipeline with specialized extraction, validation, and routing subagents so the architecture can absorb any future requirement."
+        },
+        {
+          "id": "D",
+          "text": "Start with the cheapest model and the simplest integration, then let production incidents reveal which requirements actually matter."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Functional requirements (what the system does) are only half the input. The binding design inputs are the **non-functional requirements** — volume, acceptable delay, data sensitivity, cost per unit, accuracy floor — stated measurably so they can double as eval criteria and production monitors. Infrastructure choices (model tier, API mode, platform, controls) are then *derived* from those constraints; committing to them first inverts the process.",
+      "whyWrong": {
+        "A": "Picking the model tier before volume, latency tolerance, and cost per unit are quantified puts the cart before the horse; the tier should be selected to meet measured constraints, not pre-committed just in case.",
+        "C": "A multi-agent pipeline multiplies cost, latency, and failure modes; complexity is justified only when requirements prove a single pass is insufficient, not as advance insurance.",
+        "D": "Using production incidents as the requirements-discovery process pushes avoidable design risk onto real users when the business context already supplies the inputs needed to specify constraints."
+      },
+      "difficulty": 2,
+      "mindset": "Infrastructure is derived from measurable requirements, never chosen first.",
+      "tags": [
+        "requirements",
+        "non-functional-requirements",
+        "architecture"
+      ],
+      "sourceRefs": [
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542875%2FClaude+Certified+Developer+%E2%80%93+Foundations+Exam+Guide.pdf",
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "v-d2-g1-006",
+      "taskStatementId": "5.2",
+      "scenario": "A SaaS company plans a feature that classifies each inbound support message the moment it arrives and shows the category to the agent taking the case. Projected peak is about 120 requests per minute, each a short prompt. Finance has set a hard ceiling on inference spend per ticket, and support leadership requires the correct category at least 95% of the time on a labeled sample. The team's plan uses the largest model tier, realtime, one call per message.",
+      "stem": "Which requirement-driven critique should the team act on first?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Benchmark smaller tiers on the labeled sample and use the cheapest one that clears the 95% floor within the latency budget."
+        },
+        {
+          "id": "B",
+          "text": "Switch the per-message classifications to the Message Batches API to halve inference cost, since messages arrive steadily around the clock."
+        },
+        {
+          "id": "C",
+          "text": "Keep the largest model tier and negotiate the accuracy target upward with support leadership to justify the spend to finance."
+        },
+        {
+          "id": "D",
+          "text": "Hold each agent's incoming messages and classify them in one combined call per hour, cutting the number of requests and the per-request overhead."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The requirement set — short prompts, high volume, a hard spend-per-ticket ceiling, a measurable 95% accuracy floor, and an agent effectively waiting — points at **model tier selection validated by evals**, not a default to the largest model. Benchmarking candidate tiers against the labeled sample and picking the cheapest tier that clears the floor satisfies finance and leadership at once; the alternatives violate either cost or latency requirements.",
+      "whyWrong": {
+        "B": "Agents take cases in real time; batch results arrive only when the batch completes (most within an hour, guaranteed within 24 hours), so 'the moment it arrives' fails.",
+        "C": "Inflating the target to justify spend does not address finance's ceiling, and leadership — not the build team — owns the accuracy requirement.",
+        "D": "Waiting to classify in hourly groups defeats the show-it-to-the-agent-now requirement; fewer requests do not fix the timing."
+      },
+      "difficulty": 3,
+      "mindset": "Cost-per-unit plus an accuracy floor means benchmark tiers, don't default to the biggest.",
+      "tags": [
+        "model-tier",
+        "cost",
+        "evals",
+        "requirements"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542875%2FClaude+Certified+Developer+%E2%80%93+Foundations+Exam+Guide.pdf"
+      ],
+      "visualId": "model-selection"
     }
   ]
 }

@@ -3,408 +3,6 @@
   "domainId": "d6-prompt-context",
   "questions": [
     {
-      "id": "v-d6-g3-001",
-      "taskStatementId": "6.3",
-      "scenario": "A TypeScript service extracts product issues from support emails and passes Claude's reply straight to JSON.parse for a downstream routing system. The prompt ends with 'Respond ONLY with valid JSON matching this shape,' yet about one run in twenty the model wraps the JSON in a short preamble or markdown fences and the parser throws. The team wants the most reliable fix with the least ongoing prompt maintenance.",
-      "stem": "Which change best meets their need?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Add three few-shot examples of correctly formatted JSON replies so the model imitates the exact format shown in context."
-        },
-        {
-          "id": "B",
-          "text": "Generate the reply with structured outputs, supplying the schema via output_config.format so responses are constrained to it before parsing."
-        },
-        {
-          "id": "C",
-          "text": "Set temperature to 0 and repeat the JSON-only instruction in both the system prompt and the user turn so the formatting becomes deterministic."
-        },
-        {
-          "id": "D",
-          "text": "Append an instruction telling Claude to validate its own JSON against the schema and correct any problems before the response ends."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "Prompt instructions and examples *improve* format consistency but never *guarantee* it. Structured outputs apply grammar-constrained sampling: the response provably conforms to the JSON schema, which is exactly what a downstream parser needs. This replaces prompt-level pleading with a mechanism, so it also minimizes ongoing prompt maintenance.",
-      "whyWrong": {
-        "A": "Few-shot examples are the strongest prompt-level fix for consistency, but the model can still deviate; they cost tokens and do not guarantee conformance.",
-        "C": "Temperature 0 reduces variation but does not constrain the output shape; repeating the instruction is 'louder,' not stronger.",
-        "D": "Self-validation within the same response is probabilistic and unverifiable — the parser still receives whatever the model produced."
-      },
-      "difficulty": 1,
-      "mindset": "Shape problems get schema enforcement, not stronger wording.",
-      "tags": [
-        "structured-outputs",
-        "json",
-        "defensive-parsing",
-        "format"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
-        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency"
-      ]
-    },
-    {
-      "id": "v-d6-g3-002",
-      "taskStatementId": "6.3",
-      "scenario": "A report generator asks Claude for a long JSON document summarizing quarterly risks. Every so often the reply ends mid-object — for example right after a partial field name — and the consumer logs 'Unexpected end of JSON input.' The API call itself returns HTTP 200, and in every failing case the response's stop_reason is max_tokens.",
-      "stem": "What is the best fix?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Shorten the schema so that responses reliably fit inside the current max_tokens budget without further changes."
-        },
-        {
-          "id": "B",
-          "text": "Instruct the model to emit more compact JSON — dropping whitespace and shortening field descriptions — so replies fit the existing limit."
-        },
-        {
-          "id": "C",
-          "text": "Check stop_reason before parsing, and retry truncated responses with a higher max_tokens so generation can complete."
-        },
-        {
-          "id": "D",
-          "text": "Have the parser strip the trailing incomplete fragment and fill any missing fields with sensible defaults before storing."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "`stop_reason: max_tokens` means the response was **truncated**, and truncated output may not match the schema even when structured outputs are used. The documented handling is to raise `max_tokens` (or continue) and retry; checking `stop_reason` first keeps malformed payloads out of the parser. The alternatives either degrade the deliverable or silently corrupt it.",
-      "whyWrong": {
-        "A": "Redesigning the schema shrinks the deliverable and treats the symptom; the token budget is the actual constraint.",
-        "B": "Compactness is not guaranteed, shortening content reduces report quality, and truncation can still occur.",
-        "D": "Inventing default values silently fabricates data — the worst failure mode for a consuming system."
-      },
-      "difficulty": 1,
-      "mindset": "Read stop_reason before parsing; truncation is a retryable condition, not a schema problem.",
-      "tags": [
-        "stop-reason",
-        "max-tokens",
-        "defensive-parsing",
-        "truncation"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
-        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
-      ]
-    },
-    {
-      "id": "v-d6-g3-003",
-      "taskStatementId": "6.3",
-      "scenario": "A claims pipeline extracts fields from invoice text into a schema where po_number is required. Some invoices genuinely contain no PO number, and on those the model fills the field with plausible-looking invented values. The existing validation loop retries up to five times with the error text fed back, but these cases never converge and staff end up cleaning them by hand.",
-      "stem": "Which change best addresses the root cause?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Make po_number nullable and instruct the model to return null whenever the field is absent from the source document."
-        },
-        {
-          "id": "B",
-          "text": "Extend the retry loop to ten attempts and make each retry's error message more emphatic that inventing values is unacceptable."
-        },
-        {
-          "id": "C",
-          "text": "Add few-shot examples of invoices whose PO numbers are present, so the model learns what a genuine PO number looks like."
-        },
-        {
-          "id": "D",
-          "text": "Add a verification pass that asks Claude to confirm each extracted PO number appears verbatim in the invoice text."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "Retries recover *format* errors, not *missing information*: when the source has no PO number, no number of attempts can produce a true value, so the model invents one to satisfy a required field. A nullable (or optional) field gives the model an honest way out — return `null` — which is the root-cause fix. Downstream code then only has to distinguish null from present.",
-      "whyWrong": {
-        "B": "More attempts and stronger wording cannot conjure data that does not exist; cost rises while the outcome does not change.",
-        "C": "Examples of present PO numbers do nothing for invoices lacking one and can even encourage plausible fabrication.",
-        "D": "Verification catches fabrications after the fact but adds a call per record and still leaves every legitimate no-PO invoice failing the pipeline."
-      },
-      "difficulty": 3,
-      "mindset": "Retries cannot conjure missing data — let the model return null instead of inventing.",
-      "tags": [
-        "nullability",
-        "hallucination",
-        "validation",
-        "retry"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
-        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations"
-      ]
-    },
-    {
-      "id": "v-d6-g3-004",
-      "taskStatementId": "6.3",
-      "scenario": "An expense tool uses structured outputs to receive line items (item, amount, category) plus a required total field. Every response is schema-valid JSON, yet auditors keep finding records where the line amounts do not sum to the stated total. The team lead is weighing fixes before the next release.",
-      "stem": "Which approach most reliably catches these defects before release?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Add 'must equal the sum of the line amounts' to the total field's schema description so the constraint is applied during generation."
-        },
-        {
-          "id": "B",
-          "text": "Ask Claude to re-check its arithmetic and revise the JSON before returning it in the same response."
-        },
-        {
-          "id": "C",
-          "text": "Route this endpoint to a larger model with stronger arithmetic performance for all expense extraction."
-        },
-        {
-          "id": "D",
-          "text": "Recompute the total from the line items in application code and reject or flag any response where the two disagree."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "Schema conformance guarantees *syntax* — the fields exist with valid types — not *semantics* such as cross-field consistency. Descriptions are guidance to the model, not enforcement, and model-side re-checking stays probabilistic. A deterministic sum check in code catches every disagreement, whatever model or prompt produced it.",
-      "whyWrong": {
-        "A": "Descriptions improve behavior on average but nothing enforces them; the grammar only checks shape.",
-        "B": "Self-review may reduce arithmetic slips but cannot eliminate them, and nothing verifies the review happened.",
-        "C": "A larger model may err less often, but 'less often' is not a release gate and it raises cost."
-      },
-      "difficulty": 2,
-      "mindset": "Grammar guarantees syntax; code must guarantee semantics.",
-      "tags": [
-        "validation",
-        "business-rules",
-        "structured-outputs",
-        "skepticism"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
-        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use"
-      ]
-    },
-    {
-      "id": "v-d6-g3-005",
-      "taskStatementId": "6.3",
-      "scenario": "A live assistant UI renders Claude's tool calls as they stream. On each input_json_delta event the UI runs JSON.parse on the fragment to preview the arguments, which throws constant 'invalid JSON' errors mid-call and occasionally renders wrong argument values before the call finishes.",
-      "stem": "What should they change?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Disable streaming for the session so the UI only ever parses complete, fully formed messages instead of fragments."
-        },
-        {
-          "id": "B",
-          "text": "Buffer the partial JSON from input_json_delta events and parse the arguments only once the tool_use block signals content_block_stop."
-        },
-        {
-          "id": "C",
-          "text": "Sanitize each delta by stripping unmatched braces and quotes before attempting to parse it in the preview."
-        },
-        {
-          "id": "D",
-          "text": "Instruct the model to emit tool arguments as several smaller sequential tool calls instead of one large object."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "In streaming, tool arguments arrive as **partial JSON strings by design**; they are only complete when the content block emits `content_block_stop`. Buffering deltas and parsing at the block boundary is the documented pattern — per-fragment parsing is guaranteed to fail because the fragments are not valid JSON on their own.",
-      "whyWrong": {
-        "A": "A blanket switch to non-streaming sacrifices the responsiveness streaming exists to provide and is unnecessary once parsing happens at the right moment.",
-        "C": "Patching fragments produces corrupt, lossy previews — the data is simply incomplete, not malformed.",
-        "D": "Argument size is not the cause, and fragmenting calls changes model behavior and adds round trips."
-      },
-      "difficulty": 3,
-      "mindset": "Streamed JSON is partial by design — parse only complete blocks.",
-      "tags": [
-        "streaming",
-        "tool-use",
-        "defensive-parsing"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/streaming"
-      ]
-    },
-    {
-      "id": "v-d6-g3-006",
-      "taskStatementId": "6.3",
-      "scenario": "A compliance assistant answers questions about uploaded PDF contracts. Regulators require both machine-readable finding fields and verifiable references to the exact pages supporting each finding. The team enabled structured outputs and citations (enabled: true on the document block) in the same request, and the API now returns an error whenever both are active.",
-      "stem": "Which design best preserves both the schema guarantee and verifiable references?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Retry the combined request with exponential backoff, since the error may reflect transient load rather than a real incompatibility."
-        },
-        {
-          "id": "B",
-          "text": "Drop citations and add page_number and quote fields to the JSON schema, trusting the model to fill them accurately from the PDF."
-        },
-        {
-          "id": "C",
-          "text": "Chain two requests: one with citations enabled to extract quotes with their page locations, then a structured-output call — or plain application code — that assembles the finding JSON from those quotes."
-        },
-        {
-          "id": "D",
-          "text": "Request plain prose with citations and extract the finding fields from the prose with regular expressions in the consumer."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "Structured outputs and citations **cannot be combined in one request** — the API errors — so the two guarantees must be produced in separate steps. Chaining keeps both: the citation call returns guaranteed-valid pointers into the document, and the second call (or trivial code) builds schema-valid JSON from quotes you already hold.",
-      "whyWrong": {
-        "A": "The incompatibility is documented behavior, not transient load; retries reproduce the same error.",
-        "B": "Model-written page numbers are exactly the confident claim citations exist to verify — you lose the guarantee regulators asked for.",
-        "D": "Regex extraction over prose is fragile and surrenders the schema guarantee entirely."
-      },
-      "difficulty": 3,
-      "mindset": "When two guarantees conflict in one call, chain two calls.",
-      "tags": [
-        "citations",
-        "structured-outputs",
-        "grounding",
-        "pipeline"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/citations",
-        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
-      ]
-    },
-    {
-      "id": "v-d6-g3-007",
-      "taskStatementId": "6.3",
-      "scenario": "A team obtains guaranteed-shape JSON by defining a single extract_metadata tool and forcing it with tool_choice set to that specific tool, reading the JSON from tool_use input. After migrating to the newest Claude models, these requests fail with HTTP 400 while the rest of the pipeline is unchanged.",
-      "stem": "Which change restores schema-guaranteed extraction on the new models?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Use tool_choice auto with strict: true on the tool definition — or move to structured outputs — keeping the same schema."
-        },
-        {
-          "id": "B",
-          "text": "Keep the forced tool_choice and wrap the calls in a retry loop with exponential backoff to absorb the 400 responses."
-        },
-        {
-          "id": "C",
-          "text": "Prefill the assistant turn with the tool name so the request already begins inside the intended tool call."
-        },
-        {
-          "id": "D",
-          "text": "Remove the input schema from the tool definition and parse the arguments as free text, validating them only client-side after the call."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "The newest models reject forced `tool_choice` (any or a specific tool) with a 400. The documented replacement is `auto` plus `strict: true`, which still guarantees **schema-valid tool inputs** without forcing the call, or structured outputs for pure JSON. The conformance guarantee moves to the strict flag rather than disappearing.",
-      "whyWrong": {
-        "B": "A 400 is a client error, not transient — retrying re-sends a request the API will always reject.",
-        "C": "Assistant prefill is itself rejected on current Claude models, so this compounds the problem.",
-        "D": "Discarding the schema throws away the conformance guarantee and pushes everything onto fragile parsing."
-      },
-      "difficulty": 3,
-      "mindset": "When a feature is removed, replace its guarantee with the current equivalent.",
-      "tags": [
-        "tool-choice",
-        "strict-tool-use",
-        "migration",
-        "structured-outputs"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
-        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use"
-      ]
-    },
-    {
-      "id": "v-d6-g3-008",
-      "taskStatementId": "6.3",
-      "scenario": "A triage pipeline's schema defines severity as an enum of low, medium, and high. The downstream router matches exact lowercase strings, and every so often it receives 'Low' or 'HIGH' — still schema-valid — falls through to an unhandled branch, and drops the record on the floor.",
-      "stem": "What is the best fix?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Add 'always use lowercase' to the enum's description and include a lowercase-valued few-shot example in the prompt."
-        },
-        {
-          "id": "B",
-          "text": "Extend the enum to enumerate every casing variant and add a corresponding router case for each one."
-        },
-        {
-          "id": "C",
-          "text": "Insert a lightweight normalization call to Claude that lowercases the severity value before it reaches the router."
-        },
-        {
-          "id": "D",
-          "text": "Normalize the value in application code — for example lowercase it, or compare case-insensitively — before the router sees it."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "With structured outputs, enum **membership** is guaranteed but enum **casing** is not — the guidance is explicitly to compare case-insensitively. A one-line normalization where the value is consumed is deterministic, free, and immune to model variation. Every model-side alternative re-relies on the behavior that already proved unreliable.",
-      "whyWrong": {
-        "A": "A description nudges but does not constrain casing; the failures just become rarer.",
-        "B": "Enumerating casing variants bloats the schema and the router, and since enum casing is not constrained even under the grammar, no enumeration is guaranteed to be matched exactly — it is unmaintainable, not a fix.",
-        "C": "Adding a model call to lowercase a string is over-engineering — this is a string operation, not a language task."
-      },
-      "difficulty": 2,
-      "mindset": "Normalize in code what the model cannot be trusted to normalize.",
-      "tags": [
-        "enum",
-        "defensive-parsing",
-        "normalization",
-        "structured-outputs"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
-      ]
-    },
-    {
-      "id": "v-d6-g3-009",
-      "taskStatementId": "6.3",
-      "scenario": "When Claude's output fails application-side validation — a malformed date, an out-of-range quantity — the current loop resends the identical request up to eight times. Occasionally one attempt passes, but token spend has tripled and some requests never converge no matter how many times they run.",
-      "stem": "Which change makes the retry loop most effective?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Set temperature to 0 on retries so the model produces more consistent output that eventually satisfies validation."
-        },
-        {
-          "id": "B",
-          "text": "Retry a bounded number of times, feeding the specific validation error back in the next user turn, then route to a fallback or human review if it still fails."
-        },
-        {
-          "id": "C",
-          "text": "Accept whatever the model produced after the third retry so throughput is protected, and flag the record for later sampling."
-        },
-        {
-          "id": "D",
-          "text": "Move the validation rules into the system prompt so the model never emits invalid values and retries become unnecessary."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "The established pattern is a **bounded validation-retry loop** that returns the *specific* error to the model in the next user turn — the model can fix what it is told about — with escalation after a fixed number of attempts. Resending an identical request mostly reproduces the same failure, and unbounded retries turn a data problem into a cost problem.",
-      "whyWrong": {
-        "A": "Temperature 0 makes retries *more* identical, so a failing response keeps failing.",
-        "C": "Accepting unvalidated output knowingly corrupts the pipeline; sampling does not repair it.",
-        "D": "Prompts are requests, not enforcement — code-side validation stays regardless, and 'never emits' is not achievable."
-      },
-      "difficulty": 2,
-      "mindset": "Feed the error back, bound the attempts, then escalate.",
-      "tags": [
-        "retry",
-        "validation",
-        "escalation",
-        "defensive-parsing"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
-        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
-      ]
-    },
-    {
       "id": "v-d6-g3-010",
       "taskStatementId": "6.3",
       "scenario": "An ingestion service keys off HTTP status: 4xx and 5xx raise alerts, while any 200 is parsed as JSON and stored. Lately some 200 responses carry stop_reason refusal with empty or partial content; these are stored as successful extractions and silently distort downstream reports.",
@@ -412,7 +10,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Make stop_reason part of response handling: before parsing, detect refusal via stop_details and route those responses to a fallback model or review path."
+          "text": "Check stop_reason before parsing: detect refusal (and read stop_details), then route those responses to a fallback model or review path."
         },
         {
           "id": "B",
@@ -465,11 +63,11 @@
         },
         {
           "id": "C",
-          "text": "Replace prefill with structured outputs (or a strict tool) for format control, and put any continuation text the model needs into the user turn."
+          "text": "Replace prefill with structured outputs (or a strict tool) for format, and put any continuation text into the user turn."
         },
         {
           "id": "D",
-          "text": "Instruct the model to begin its reply with an opening brace and keep the rest of the pipeline unchanged."
+          "text": "Instruct the model in the system prompt to begin its reply with an opening brace, and keep the rest of the pipeline unchanged."
         }
       ],
       "correct": [
@@ -502,7 +100,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Have Claude append a brief self-assessment to every response confirming the JSON is valid before the response ends."
+          "text": "Have Claude append a brief self-assessment to every response confirming that the JSON is valid and complete before the response ends."
         },
         {
           "id": "B",
@@ -510,26 +108,26 @@
         },
         {
           "id": "C",
-          "text": "Disable prompt caching for this flow so every stored record comes from a freshly generated response rather than a reused prefix."
+          "text": "Validate business rules (cross-field consistency, ranges, totals) in application code, since the schema guarantees only shape."
         },
         {
           "id": "D",
-          "text": "Retry without bound until validation passes, so that no invalid record can ever enter the pipeline downstream."
+          "text": "Retry without bound until validation passes, so that no invalid record can ever reach the downstream payment systems."
         },
         {
           "id": "E",
-          "text": "Validate business rules — cross-field consistency, ranges, totals — in application code, since schema conformance guarantees only the shape."
+          "text": "Disable prompt caching for this flow so every stored record comes from a freshly generated response rather than a reused prefix."
         }
       ],
       "correct": [
         "B",
-        "E"
+        "C"
       ],
       "explanation": "Two facts drive defensive consumption: **HTTP 200 does not mean the payload is usable** (refusal and truncation both surface through `stop_reason`), and **grammar-constrained output is schema-valid but not semantically correct**, so business rules need code-side validation. Together these checks form the gate an unattended pipeline needs.",
       "whyWrong": {
         "A": "Model self-assessment is unverifiable — the same process that made the error certifies the result.",
-        "C": "Caching affects cost and prefix reuse, not output validity; disabling it only raises spend.",
-        "D": "Unbounded retries guarantee cost blowups, and retries cannot recover information the source lacks."
+        "D": "Unbounded retries guarantee cost blowups, and retries cannot recover information the source lacks.",
+        "E": "Caching affects cost and prefix reuse, not output validity; disabling it only raises spend."
       },
       "difficulty": 2,
       "mindset": "Defensive consumption = check stop_reason, then validate business rules in code.",
@@ -545,8 +143,241 @@
       ]
     },
     {
-      "id": "v-d6-g3-013",
+      "id": "v-d6-g3-014",
       "taskStatementId": "6.3",
+      "scenario": "An assistant turns change requests into structured instructions that an automation executes directly against a production billing system. Mistakes are expensive and hard to reverse, and recent audits show the drafts are fluent and confident even when they are wrong.",
+      "stem": "Which two safeguards are most appropriate before allowing automated execution? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Require the model to state a confidence score for each instruction and auto-execute anything at or above 95 percent, holding the rest for review."
+        },
+        {
+          "id": "B",
+          "text": "Check deterministically in code whatever can be checked — IDs against the source system, totals, format tests — before execution."
+        },
+        {
+          "id": "C",
+          "text": "Add an instruction to be careful and avoid mistakes in the system prompt so the model hedges appropriately on risky changes."
+        },
+        {
+          "id": "D",
+          "text": "Run an independent second pass (a separate prompt or model checks each instruction against the request) and send disagreements to a human."
+        },
+        {
+          "id": "E",
+          "text": "Increase the number of few-shot examples of flawless instructions so the model pattern-matches them closely and reproduces their quality."
+        }
+      ],
+      "correct": [
+        "B",
+        "D"
+      ],
+      "explanation": "For high-stakes output, verify with mechanisms that do not share the generator's failure modes: **deterministic checks** catch everything computable (IDs, totals, formats), and an **independent second pass** — with human review on disagreement — catches what code cannot. Fluent confidence is not evidence, so the safeguards must not depend on it.",
+      "whyWrong": {
+        "A": "Self-reported confidence is least calibrated exactly on the hard cases; automating on it automates the failure.",
+        "C": "Vague adjectives do not reliably change behavior — explicit, checkable criteria do, and hedging is not a control.",
+        "E": "More examples improve average quality but provide no gate; a confident near-miss still executes."
+      },
+      "difficulty": 3,
+      "mindset": "Route by stakes: deterministic checks plus an independent pass, not self-reported confidence.",
+      "tags": [
+        "skepticism",
+        "high-stakes",
+        "verification",
+        "deterministic-checks"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
+      ]
+    },
+    {
+      "id": "v-d6-g3-015",
+      "taskStatementId": "6.3",
+      "scenario": "A team is choosing how to obtain machine-readable output whose shape is guaranteed for a strict downstream parser, and has listed candidate approaches gathered from older internal notes.",
+      "stem": "Which two approaches guarantee schema-conformant output? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Structured outputs via output_config.format with a json_schema describing the shape."
+        },
+        {
+          "id": "B",
+          "text": "A system prompt instructing 'Respond only with JSON matching this schema,' with the schema pasted in as text."
+        },
+        {
+          "id": "C",
+          "text": "Prefilling the assistant response with an opening brace so the output begins as JSON."
+        },
+        {
+          "id": "D",
+          "text": "Asking the model to validate its JSON against the schema before responding, and to fix any mismatch."
+        },
+        {
+          "id": "E",
+          "text": "A tool marked strict: true whose input_schema is the desired shape, read from the tool_use input."
+        }
+      ],
+      "correct": [
+        "A",
+        "E"
+      ],
+      "explanation": "Only two mechanisms use **grammar-constrained sampling** — structured outputs (`output_config.format`) and strict tool use (`strict: true`) — and together they define what 'guaranteed shape' means in the current API. Prompt instructions, prefill, and self-validation are probabilistic; prefilled assistant messages are in fact rejected outright on current models.",
+      "whyWrong": {
+        "B": "Instructions raise consistency but the model can still deviate from a pasted schema.",
+        "C": "Prefill nudges the start of the reply but constrains nothing after it — and current models reject prefilled assistant messages outright.",
+        "D": "Self-validation is performed by the same sampling process and cannot certify grammar conformance."
+      },
+      "difficulty": 1,
+      "mindset": "Only grammar-constrained mechanisms guarantee shape: structured outputs and strict tools.",
+      "tags": [
+        "structured-outputs",
+        "strict-tool-use",
+        "guarantees",
+        "json"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use"
+      ]
+    },
+    {
+      "id": "v-d2-g1-013",
+      "taskStatementId": "6.4",
+      "scenario": "A store-chain assistant answers questions such as \"how many units of item X are left at the Y branch?\" Inventory changes constantly. The current design pastes a full inventory export into the system prompt each morning, and by afternoon the answers are wrong.",
+      "stem": "Which requirement-driven fix best addresses the failure?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Regenerate the inventory export every 30 minutes and paste the larger, fresher snapshot into the system prompt on each refresh."
+        },
+        {
+          "id": "B",
+          "text": "Instruct the model to preface every stock answer with \"as of this morning's data\" so agents know its limits."
+        },
+        {
+          "id": "C",
+          "text": "Move to a model with a larger context window so the complete inventory export always fits in the prompt alongside the question."
+        },
+        {
+          "id": "D",
+          "text": "Make freshness the deciding requirement: give the assistant a tool that queries the live inventory service at question time."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Freshness is the deciding **data-access requirement**: data access patterns (inline, files, tools, retrieval) are chosen by size, freshness, reuse, and sensitivity — and only a tool that queries the inventory service at question time yields current answers. Snapshots pasted into the prompt are stale the moment they land, waste context, and scale poorly with catalog size.",
+      "whyWrong": {
+        "A": "Faster snapshots are still stale between refreshes, bloat the prompt, and get worse as the inventory grows.",
+        "B": "Announcing staleness documents the defect rather than fixing it; agents asked for current stock, not a disclaimer.",
+        "C": "Context capacity is not the problem — the data's age is; a bigger window just holds more stale numbers."
+      },
+      "difficulty": 2,
+      "mindset": "Freshness decides the data-access pattern: live tools beat stale snapshots.",
+      "tags": [
+        "data-access-pattern",
+        "freshness",
+        "tools",
+        "requirements"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+        "https://everpath-course-content.s3-accelerate.amazonaws.com/instructor%2F6nizmqk8tpzpfjvt6qmmav7rh%2Fpublic%2F1783542875%2FClaude+Certified+Developer+%E2%80%93+Foundations+Exam+Guide.pdf"
+      ]
+    },
+    {
+      "id": "v-d6-g2-010",
+      "taskStatementId": "6.4",
+      "scenario": "A benefits-FAQ assistant answers employees' questions about company policy. Its answers are fluent and confident but frequently cite plan details that do not match the actual policy. The policy documents are never included in the request. Adding 'Do not hallucinate. Only give accurate answers.' to the system prompt changed nothing.",
+      "stem": "What is the root-cause fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Strengthen the anti-hallucination wording and repeat it in the user turn of every request."
+        },
+        {
+          "id": "B",
+          "text": "Have Claude append a self-assessed confidence score to each answer and route anything below a threshold to human review."
+        },
+        {
+          "id": "C",
+          "text": "Include the policy documents in the request and restrict answers to what those documents state."
+        },
+        {
+          "id": "D",
+          "text": "Add few-shot examples showing answers phrased in appropriately cautious language."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The failure is **missing context, not missing caution**: the model cannot know policy it was never given, and no amount of 'be accurate' adds information. Anthropic's hallucination guidance is to restrict answers to supplied documents and explicitly allow 'I don't know' when the sources do not contain the answer.",
+      "whyWrong": {
+        "A": "Emphasis addresses wording, not the absence of source material; the model will keep filling gaps from parametric knowledge.",
+        "B": "Self-reported confidence is a poorly calibrated signal, and scoring an unsupported answer does not add the missing knowledge.",
+        "D": "Cautious phrasing changes tone, not factual grounding - the numbers will still be invented."
+      },
+      "difficulty": 2,
+      "mindset": "You cannot prompt knowledge into existence - supply the source.",
+      "tags": [
+        "prompt-adjustment",
+        "root-cause",
+        "grounding"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations"
+      ]
+    },
+    {
+      "id": "v-d6-g3-006",
+      "taskStatementId": "6.4",
+      "scenario": "A compliance assistant answers questions about uploaded PDF contracts. Regulators require both machine-readable finding fields and verifiable references to the exact pages supporting each finding. The team enabled structured outputs and citations (enabled: true on the document block) in the same request, and the API now returns an error whenever both are active.",
+      "stem": "Which design best preserves both the schema guarantee and verifiable references?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Retry the combined request with exponential backoff, since the error may reflect transient load rather than a real incompatibility."
+        },
+        {
+          "id": "B",
+          "text": "Drop citations and add page_number and quote fields to the JSON schema, trusting the model to fill them accurately from the PDF text it reads."
+        },
+        {
+          "id": "C",
+          "text": "Chain two calls: one with citations enabled to extract quotes and page locations, then structured output (or plain code) to build the JSON."
+        },
+        {
+          "id": "D",
+          "text": "Request plain prose with citations enabled and extract the finding fields from the prose with regular expressions in the consumer service."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Structured outputs and citations **cannot be combined in one request** — the API errors — so the two guarantees must be produced in separate steps. Chaining keeps both: the citation call returns guaranteed-valid pointers into the document, and the second call (or trivial code) builds schema-valid JSON from quotes you already hold. The docs state that enabling citations on any `document` or `search_result` block together with `output_config.format` returns a 400.",
+      "whyWrong": {
+        "A": "The incompatibility is documented behavior, not transient load; retries reproduce the same error.",
+        "B": "Model-written page numbers are exactly the confident claim citations exist to verify — you lose the guarantee regulators asked for.",
+        "D": "Regex extraction over prose is fragile and surrenders the schema guarantee entirely."
+      },
+      "difficulty": 3,
+      "mindset": "When two guarantees conflict in one call, chain two calls.",
+      "tags": [
+        "citations",
+        "structured-outputs",
+        "grounding",
+        "pipeline"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/citations",
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+      ]
+    },
+    {
+      "id": "v-d6-g3-013",
+      "taskStatementId": "6.4",
       "scenario": "A research assistant answers questions about a 60-page technical manual. Reviewers found fluent, confident answers citing details that appear nowhere in the manual. The team wants the answers grounded strictly in the supplied document.",
       "stem": "Which two changes best ground the answers? Choose TWO.",
       "options": [
@@ -592,106 +423,6 @@
       "sourceRefs": [
         "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations",
         "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
-      ]
-    },
-    {
-      "id": "v-d6-g3-014",
-      "taskStatementId": "6.3",
-      "scenario": "An assistant turns change requests into structured instructions that an automation executes directly against a production billing system. Mistakes are expensive and hard to reverse, and recent audits show the drafts are fluent and confident even when they are wrong.",
-      "stem": "Which two safeguards are most appropriate before allowing automated execution? Choose TWO.",
-      "options": [
-        {
-          "id": "A",
-          "text": "Require the model to state a confidence score for each instruction and auto-execute anything scoring at or above 95 percent."
-        },
-        {
-          "id": "B",
-          "text": "Check deterministically in code whatever can be checked — IDs against the source system, totals, format tests — before execution."
-        },
-        {
-          "id": "C",
-          "text": "Add an instruction to be careful and avoid mistakes in the system prompt so the model hedges appropriately on risky changes."
-        },
-        {
-          "id": "D",
-          "text": "Run an independent second pass — a separate prompt or model verifying each instruction against the request and sources — and route disagreements to a human."
-        },
-        {
-          "id": "E",
-          "text": "Increase the number of few-shot examples of flawless instructions so the model pattern-matches them closely and reproduces their quality."
-        }
-      ],
-      "correct": [
-        "B",
-        "D"
-      ],
-      "explanation": "For high-stakes output, verify with mechanisms that do not share the generator's failure modes: **deterministic checks** catch everything computable (IDs, totals, formats), and an **independent second pass** — with human review on disagreement — catches what code cannot. Fluent confidence is not evidence, so the safeguards must not depend on it.",
-      "whyWrong": {
-        "A": "Self-reported confidence is least calibrated exactly on the hard cases; automating on it automates the failure.",
-        "C": "Vague adjectives do not reliably change behavior — explicit, checkable criteria do, and hedging is not a control.",
-        "E": "More examples improve average quality but provide no gate; a confident near-miss still executes."
-      },
-      "difficulty": 3,
-      "mindset": "Route by stakes: deterministic checks plus an independent pass, not self-reported confidence.",
-      "tags": [
-        "skepticism",
-        "high-stakes",
-        "verification",
-        "deterministic-checks"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations",
-        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
-      ]
-    },
-    {
-      "id": "v-d6-g3-015",
-      "taskStatementId": "6.3",
-      "scenario": "A team is choosing how to obtain machine-readable output whose shape is guaranteed for a strict downstream parser, and has listed candidate approaches gathered from older internal notes.",
-      "stem": "Which two approaches guarantee schema-conformant output? Choose TWO.",
-      "options": [
-        {
-          "id": "A",
-          "text": "Structured outputs via output_config.format with a json_schema."
-        },
-        {
-          "id": "B",
-          "text": "A system prompt instructing 'Respond only with JSON matching this schema,' with the schema pasted in as text."
-        },
-        {
-          "id": "C",
-          "text": "Prefilling the assistant response with an opening brace so the output begins as JSON."
-        },
-        {
-          "id": "D",
-          "text": "Asking the model to validate its JSON against the schema before responding."
-        },
-        {
-          "id": "E",
-          "text": "A tool definition marked strict: true whose input schema is the desired shape, reading the JSON from tool_use input."
-        }
-      ],
-      "correct": [
-        "A",
-        "E"
-      ],
-      "explanation": "Only two mechanisms use **grammar-constrained sampling** — structured outputs (`output_config.format`) and strict tool use (`strict: true`) — and together they define what 'guaranteed shape' means in the current API. Prompt instructions, prefill, and self-validation are probabilistic; prefilled assistant messages are in fact rejected outright on current models.",
-      "whyWrong": {
-        "B": "Instructions raise consistency but the model can still deviate from a pasted schema.",
-        "C": "Prefill nudges the start of the reply but constrains nothing after it — and current models reject prefilled assistant messages outright.",
-        "D": "Self-validation is performed by the same sampling process and cannot certify grammar conformance."
-      },
-      "difficulty": 1,
-      "mindset": "Only grammar-constrained mechanisms guarantee shape: structured outputs and strict tools.",
-      "tags": [
-        "structured-outputs",
-        "strict-tool-use",
-        "guarantees",
-        "json"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
-        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use"
       ]
     }
   ]

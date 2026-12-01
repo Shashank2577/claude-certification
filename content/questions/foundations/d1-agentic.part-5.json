@@ -80,7 +80,6 @@
         "D": "Claude cannot know in advance that the backend is slow, and this prompt-only workaround discourages a tool the agent genuinely needs."
       },
       "difficulty": 2,
-      "visualId": "error-recovery",
       "mindset": "Feed tool errors back as structured results so the model can adapt; don't end the loop or hide the failure.",
       "tags": [
         "agentic-loop",
@@ -91,56 +90,58 @@
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
         "https://www.anthropic.com/engineering/multi-agent-research-system"
-      ]
+      ],
+      "visualId": "error-recovery"
     },
     {
       "id": "f-d1-x1-003",
       "taskStatementId": "1.1",
-      "stem": "A teammate's loop is written as `while response.stop_reason != \"end_turn\": run_tools(response); response = call_api(history)`. In production a few sessions spin until the gateway's request quota cuts them off. Logs show these responses have stop_reason \"refusal\" and contain no tool_use blocks. What is the MOST robust fix?",
+      "scenario": "Scenario: Claude Code for Continuous Integration. You are integrating Claude Code into a CI/CD pipeline that runs automated code reviews, generates test cases and posts feedback on pull requests, and the feedback must be actionable with few false positives.",
+      "stem": "A CI review agent's hand-written loop reads:\n\n```python\nwhile response.stop_reason != \"end_turn\":\n    run_tools(response)\n    response = call_api(history)\n```\n\nA few jobs spin until the pipeline's time limit kills them. Their logs show a stop_reason that is neither \"tool_use\" nor \"end_turn\", and no tool_use blocks in the response. What is the MOST robust fix?",
       "options": [
         {
           "id": "A",
-          "text": "Add \"refusal\" to the while condition so the loop also exits on refusals, while every other non-end_turn value still means run tools."
+          "text": "Add a hard cap of 25 iterations to the loop, so that any unexpected state ends on its own without needing any other change to the code."
         },
         {
           "id": "B",
-          "text": "Add a hard cap of 25 iterations to the while loop so that any unexpected state eventually terminates without further code changes."
+          "text": "Continue only when stop_reason is \"tool_use\", finish on \"end_turn\", and treat any other value as an exceptional stop that is logged and surfaced."
         },
         {
           "id": "C",
-          "text": "Exit the loop whenever a response contains no tool_use blocks, whatever value the response's stop_reason happens to report."
+          "text": "Exit the loop whenever the response contains a text block, because a response that includes any text means Claude has finished writing its review."
         },
         {
           "id": "D",
-          "text": "Branch explicitly on each stop_reason: continue only on \"tool_use\", finish on \"end_turn\", and route other values to dedicated handling."
+          "text": "Leave the condition as it is and make run_tools return an empty list when there are no tool_use blocks, so each extra pass does nothing harmful."
         }
       ],
       "correct": [
-        "D"
+        "B"
       ],
-      "explanation": "The bug is treating \"not end_turn\" as \"run tools\". `stop_reason` has several values (`tool_use`, `end_turn`, `max_tokens`, `stop_sequence`, `pause_turn`, `refusal`, `model_context_window_exceeded`) and each needs its own action. For example, `max_tokens` means truncation, `pause_turn` means send the assistant content back to continue, and `refusal` comes back as a normal HTTP 200 and needs its own path (inform the user, fall back, or escalate). An explicit branch per value makes the loop continue only when there really are tools to run.",
+      "explanation": "The bug is treating \"not end_turn\" as \"run tools\". The loop should continue only when Claude actually asked for tools, finish on **end_turn**, and give any other stop reason (for example, output that was cut off) its own handling path instead of falling back into the tool branch. A cap or a text check hides the problem instead of handling it. (The API defines further stop_reason values, listed in the current docs; the exam focuses on the tool_use / end_turn control flow.)",
       "whyWrong": {
-        "A": "It patches one value. The next unhandled value (for example max_tokens or pause_turn) falls back into the same spin, because the faulty \"anything else means run tools\" logic remains.",
-        "B": "An iteration cap as the primary control hides the bug: affected sessions still burn 25 calls and end with no clear outcome. Caps belong as a safety net, not as the fix.",
-        "C": "Truncated (max_tokens) and paused (pause_turn) responses can also lack tool_use blocks, yet they are not finished. This rule would cut them off and still handle refusals as if they were normal completions."
+        "A": "An iteration cap as the main control is an anti-pattern: the affected jobs still burn 25 calls and end with no clear outcome.",
+        "C": "Claude often writes text alongside tool calls, so treating text as completion ends the loop while work is pending.",
+        "D": "The loop still never exits for these responses; it keeps calling the API with nothing new until the time limit."
       },
-      "difficulty": 3,
-      "visualId": "agentic-loop",
-      "mindset": "Drive loop control from explicit stop_reason handling, never from a catch-all \"else\" branch.",
+      "difficulty": 2,
+      "mindset": "Continue on tool_use, stop on end_turn, and never let a catch-all branch mean \"run tools\".",
       "tags": [
         "agentic-loop",
         "stop_reason",
-        "refusal",
-        "control-flow"
+        "control-flow",
+        "ci-cd"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
-      ]
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ],
+      "visualId": "agentic-loop"
     },
     {
       "id": "f-d1-x1-004",
       "taskStatementId": "1.1",
-      "scenario": "Developer Productivity with Claude: you are building an Agent SDK agent that helps engineers explore unfamiliar codebases, understand legacy systems and automate repetitive tasks using the built-in tools (Read, Write, Bash, Grep, Glob) plus MCP servers.",
       "stem": "An early prototype still runs a hand-written Messages API loop. Its fetch_docs tool pulls third-party library documentation. To make Claude \"take the docs seriously\", the developer's loop copies each fetched page into the system prompt for the next request and sends back an empty tool_result for the call. A security review notes that a documentation page could carry hidden instructions. With MINIMAL changes to the loop, how should fetched content reach the model?",
       "options": [
         {
@@ -180,7 +181,8 @@
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
         "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks"
-      ]
+      ],
+      "scenario": "Developer Productivity with Claude: you are building an Agent SDK agent that helps engineers explore unfamiliar codebases, understand legacy systems and automate repetitive tasks using the built-in tools (Read, Write, Bash, Grep, Glob) plus MCP servers."
     },
     {
       "id": "f-d1-x1-005",
@@ -230,50 +232,50 @@
     {
       "id": "f-d1-x1-006",
       "taskStatementId": "1.1",
-      "scenario": "Multi-Agent Research System: a coordinator agent built on the Claude Agent SDK delegates to specialized subagents (web search, document analysis, synthesis, report generation) and produces comprehensive, cited research reports.",
-      "stem": "The coordinator runs on the Agent SDK's managed loop with no limits set. A few open-ended topics spawn many subagents and run up large bills, but the team does not want to cut off runs that are finishing normally. Which TWO changes BEST bound cost while keeping natural completion as the main stopping signal? Choose TWO.",
+      "scenario": "Scenario: Multi-Agent Research System. A coordinator agent built on the Claude Agent SDK delegates to specialized subagents (web search, document analysis, synthesis, report generation) and produces comprehensive, cited research reports.",
+      "stem": "On open-ended topics the coordinator keeps commissioning more searches long after the report has enough material, so a few runs cost far more than the rest. The team wants runs to keep ending when Claude judges the work complete. Which TWO changes BEST bound effort without replacing that natural stopping signal? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "Set a low max_tokens on every model response, so that each coordinator and subagent turn costs less overall."
+          "text": "End every run after six coordinator turns, since that is enough for most reports, and publish whatever has been produced by that point."
         },
         {
           "id": "B",
-          "text": "Add a system-prompt rule telling the coordinator to stop after a fixed number of searches, and treat that as the stop rule."
+          "text": "State in the coordinator's prompt what counts as sufficient coverage for a report, so that it can recognise when the goal is met and stop."
         },
         {
           "id": "C",
-          "text": "Set max_budget_usd for the run; it counts subagent spend too and blocks new subagent spawns once the cap is reached."
+          "text": "End the run as soon as the coordinator's reply says it has \"enough information\", even when that same reply also requests more tool calls."
         },
         {
           "id": "D",
-          "text": "Check the ResultMessage subtype, and treat error_max_budget_usd or error_max_turns runs as incomplete rather than publishing them."
+          "text": "Set a low max_tokens on every coordinator and subagent response, so that each turn stays short and the run as a whole costs less money."
         },
         {
           "id": "E",
-          "text": "Read whole-run cost from the usage field on ResultMessage, since that field already totals tokens across every subagent."
+          "text": "Give the coordinator rules for scaling effort, such as how many subagents and searches suit a simple, comparative or broad question."
         }
       ],
       "correct": [
-        "C",
-        "D"
+        "B",
+        "E"
       ],
-      "explanation": "In the Agent SDK the loop ends naturally when Claude responds without tool calls. Limits are safety nets. `max_budget_usd` caps spend, **including subagents' spend**, and once the cap is reached further subagent spawns fail. When any limit is hit, the SDK returns a `ResultMessage` with an error subtype (`error_max_budget_usd`, `error_max_turns`) and no `result` field, so code must check `subtype` and handle the run as incomplete instead of shipping a half-finished report.",
+      "explanation": "The run should still end when Claude returns end_turn, but Claude needs to know what \"done\" looks like. **Explicit completion criteria** and **effort-scaling guidance** in the coordinator prompt (Anthropic's research system embeds rules like these) let it stop when the goal is met instead of searching indefinitely. A hard limit can still exist as a safety net, but it shouldn't be the primary stop.",
       "whyWrong": {
-        "A": "max_tokens limits the length of each response, not the number of turns or subagents. It mainly causes truncated outputs (stop_reason max_tokens) without bounding the run.",
-        "B": "A prompt-only, arbitrary search count as the primary stop rule is the iteration-cap anti-pattern: it cuts off broad topics and isn't enforced deterministically.",
-        "E": "The usage field covers only the main agent loop. Whole-tree accounting comes from modelUsage (model_usage in Python), so this would understate cost."
+        "A": "A fixed turn count as the primary stop is the iteration-cap anti-pattern: it truncates broad topics and still lets narrow ones run their full count.",
+        "C": "Watching reply text for a phrase is a natural-language termination signal, and here it would cut off pending tool calls.",
+        "D": "max_tokens limits each response's length, not how many searches the coordinator commissions; it mostly produces truncated turns."
       },
-      "difficulty": 3,
-      "mindset": "Let the model decide when it's done, put a hard budget behind it, and detect when that budget fired.",
+      "difficulty": 2,
+      "mindset": "Bound effort by telling the model what done looks like, not by cutting it off.",
       "tags": [
-        "agent-sdk",
-        "max_budget_usd",
-        "ResultMessage",
-        "cost-control",
-        "subagents"
+        "agentic-loop",
+        "stopping-criteria",
+        "effort-scaling",
+        "multi-select"
       ],
       "sourceRefs": [
+        "https://www.anthropic.com/engineering/multi-agent-research-system",
         "https://code.claude.com/docs/en/agent-sdk/agent-loop"
       ]
     },
@@ -309,7 +311,6 @@
         "C": "Tool servers just answer the calls they receive; they do not push past results into the model's context."
       },
       "difficulty": 1,
-      "visualId": "agentic-loop",
       "mindset": "In an agent loop, the conversation history is the memory; nothing is remembered unless it's sent.",
       "tags": [
         "agentic-loop",
@@ -320,7 +321,9 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/agent-sdk/agent-loop",
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
-      ]
+      ],
+      "scenario": "Scenario: Customer Support Resolution Agent. You are building a customer support resolution agent using the Claude Agent SDK. The agent handles high-ambiguity requests like returns, billing disputes, and account issues. It has access to your backend systems through custom Model Context Protocol (MCP) tools (get_customer, lookup_order, process_refund, escalate_to_human). Your target is 80%+ first-contact resolution while knowing when to escalate.",
+      "visualId": "agentic-loop"
     },
     {
       "id": "f-d1-x1-008",
@@ -363,7 +366,8 @@
       ],
       "sourceRefs": [
         "https://www.anthropic.com/engineering/multi-agent-research-system"
-      ]
+      ],
+      "scenario": "Scenario: Multi-Agent Research System. You are building a multi-agent research system using the Claude Agent SDK. A coordinator agent delegates to specialized subagents: one searches the web, one analyzes documents, one synthesizes findings, and one generates reports. The system researches topics and produces comprehensive, cited reports."
     },
     {
       "id": "f-d1-x1-009",
@@ -418,7 +422,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Have the subagent return a concise structured result: key findings, each with source metadata (URL, document, page) in separate fields."
+          "text": "Merge document analysis into the coordinator itself, so that results never need to be handed between agents at all."
         },
         {
           "id": "B",
@@ -430,7 +434,7 @@
         },
         {
           "id": "D",
-          "text": "Merge document analysis into the coordinator itself, so that results never need to be handed between agents at all."
+          "text": "Have the subagent return a concise structured result: key findings, each with source metadata (URL, document, page) in separate fields."
         },
         {
           "id": "E",
@@ -438,17 +442,16 @@
         }
       ],
       "correct": [
-        "A",
+        "D",
         "E"
       ],
       "explanation": "Subagents give the coordinator **condensed** results: only the final response returns to the parent, so the coordinator's context grows by a summary rather than the full subtask transcript. Structuring each finding with its source metadata in separate fields preserves attribution through aggregation. For bulky artifacts, Anthropic's research system has subagents persist outputs outside the conversation and pass lightweight references back to the coordinator.",
       "whyWrong": {
+        "A": "It removes the context isolation that keeps the coordinator lean, so the coordinator ends up with all the raw detail anyway.",
         "B": "A bigger window postpones the crowding but keeps flooding the coordinator with low-signal detail, and does nothing for the citation mix-ups.",
-        "C": "Adding another reconciliation pass over the same bloated transcripts adds cost and is unreliable; attribution should be kept from the start.",
-        "D": "It removes the context isolation that keeps the coordinator lean, so the coordinator ends up with all the raw detail anyway."
+        "C": "Adding another reconciliation pass over the same bloated transcripts adds cost and is unreliable; attribution should be kept from the start."
       },
       "difficulty": 2,
-      "visualId": "orchestrator-subagents",
       "mindset": "Subagents should return compact, attributed results (or references), not their whole working history.",
       "tags": [
         "coordinator",
@@ -459,7 +462,8 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/agent-sdk/agent-loop",
         "https://www.anthropic.com/engineering/multi-agent-research-system"
-      ]
+      ],
+      "visualId": "orchestrator-subagents"
     },
     {
       "id": "f-d1-x1-011",
@@ -493,7 +497,6 @@
         "C": "Adding another agent to repair consistency problems that the split itself created is over-engineering on a tight budget."
       },
       "difficulty": 3,
-      "visualId": "orchestrator-subagents",
       "mindset": "Use multi-agent orchestration for parallelizable, separable work, not for tightly coupled tasks.",
       "tags": [
         "multi-agent",
@@ -503,7 +506,9 @@
       ],
       "sourceRefs": [
         "https://www.anthropic.com/engineering/multi-agent-research-system"
-      ]
+      ],
+      "scenario": "Scenario: Developer Productivity with Claude. You are building developer productivity tools using the Claude Agent SDK. The agent helps engineers explore unfamiliar codebases, understand legacy systems, generate boilerplate code, and automate repetitive tasks. It uses the built-in tools (Read, Write, Bash, Grep, Glob) and integrates with Model Context Protocol (MCP) servers.",
+      "visualId": "orchestrator-subagents"
     },
     {
       "id": "f-d1-x1-012",
@@ -538,7 +543,6 @@
         "D": "Neither copy has the findings it needs; a longer guess is still a guess, at double the cost."
       },
       "difficulty": 2,
-      "visualId": "orchestrator-subagents",
       "mindset": "Parallelize independent subagents; sequence dependent ones and hand them their inputs explicitly.",
       "tags": [
         "coordinator",
@@ -549,7 +553,8 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/agent-sdk/subagents",
         "https://www.anthropic.com/engineering/multi-agent-research-system"
-      ]
+      ],
+      "visualId": "orchestrator-subagents"
     },
     {
       "id": "f-d1-x1-013",
@@ -643,7 +648,8 @@
       "sourceRefs": [
         "https://www.anthropic.com/engineering/multi-agent-research-system",
         "https://code.claude.com/docs/en/agent-sdk/subagents"
-      ]
+      ],
+      "scenario": "Scenario: Multi-Agent Research System. You are building a multi-agent research system using the Claude Agent SDK. A coordinator agent delegates to specialized subagents: one searches the web, one analyzes documents, one synthesizes findings, and one generates reports. The system researches topics and produces comprehensive, cited reports."
     }
   ]
 }

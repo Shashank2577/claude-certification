@@ -1,0 +1,841 @@
+{
+  "certId": "developer",
+  "domainId": "d2-applications-integration",
+  "questions": [
+    {
+      "id": "v-d4-y4-001",
+      "taskStatementId": "2.1",
+      "scenario": "Ironbridge Logistics enabled extended thinking on its claims-triage agent so Claude would reason before summarising. Two weeks later every request that uses a tool fails with HTTP 400 and the message `messages.1.content.0: thinking or redacted_thinking blocks in the latest assistant message cannot be modified`. The team has not changed the model or the prompt.",
+      "stem": "What is the most likely defect in Ironbridge's integration, and what is the correct fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Thinking blocks become read-only after a tool call, so tool loops with thinking are unsupported; disable thinking whenever tools run."
+        },
+        {
+          "id": "B",
+          "text": "The history has outgrown the context window and the API reports the overflow as a block error; lower `max_tokens` on earlier turns."
+        },
+        {
+          "id": "C",
+          "text": "The harness edits, filters or rebuilds the assistant turn; pass every `thinking` and `redacted_thinking` block back unchanged."
+        },
+        {
+          "id": "D",
+          "text": "Thinking blocks must be re-signed on each resend; adding the `thinking-binding-controls-2026-08-01` beta header makes the resend legal."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The error names the block position, which is the clue: this is about the integrity of the assistant turn you are resending, not capacity. If the most recent assistant message contains `thinking` or `redacted_thinking` blocks that were edited, reordered, filtered out or reconstructed before being sent back, the request returns a 400 `invalid_request_error` and the message starts with the position of the offending block. With tool use, every `thinking` and `redacted_thinking` block from the assistant turn must be passed back exactly as received, including blocks whose `thinking` field is empty — so the common culprit is an application that filters content blocks by type before resending and keeps only the types it cares about. The defensive habit worth adopting follows from this: treat the assistant turn as an opaque envelope you replay rather than a structure you project, because any reconstruction is a candidate for this error. It also explains why the failure appeared when thinking was enabled: before that, the filtered-out block types simply did not exist.",
+      "whyWrong": {
+        "A": "It converts a replay rule into a feature restriction. Multi-turn tool loops with thinking are supported; the constraint is on what you do to the blocks between turns, not on combining thinking with tools.",
+        "B": "It reads a block-level integrity error as a capacity problem. A context-window overflow is reported differently, and the message here names a specific block position rather than the request size.",
+        "D": "It misattributes the error to signature re-signing. That is a distinct failure about a block being bound to a different conversation; this message is about the block having been modified, and a beta header does not license rewriting history."
+      },
+      "difficulty": 2,
+      "mindset": "Replay the assistant turn verbatim — editing, reordering or filtering `thinking` and `redacted_thinking` blocks is a deterministic 400, not a flaky one.",
+      "tags": [
+        "thinking",
+        "error-identification",
+        "integration-layer",
+        "tool-use"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/build-with-claude/extended-thinking"
+      ]
+    },
+    {
+      "id": "v-d4-y4-012",
+      "taskStatementId": "2.1",
+      "scenario": "Ironbridge's SSE consumer is 400 lines of hand-written event handling. It has produced three incidents in a year, all traceable to deltas the team forgot to handle. The SDK offers a stream helper that returns the complete message, and a colleague proposes deleting the consumer.",
+      "stem": "Which assessment of that proposal is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Fix the consumer first, since the helper is documented as experimental and is not interchangeable with it on `tool_use` blocks."
+        },
+        {
+          "id": "B",
+          "text": "Keep the manual consumer, because mid-stream `error` events are only visible to code that reads the raw event stream itself."
+        },
+        {
+          "id": "C",
+          "text": "Sound where nothing is needed incrementally: the helper returns the final `Message`, but partial-text rendering is lost."
+        },
+        {
+          "id": "D",
+          "text": "Delete it unconditionally: the helper surfaces every event in the same order and shape, including token-level partial output."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "This is a design trade-off that is often decided by habit, so the deciding question is what the consumer is actually for. If you do not need to process events incrementally, the SDK can consume the stream for you and return the complete `Message` object, identical to what a non-streaming call returns — `stream.get_final_message()` in Python and `.finalMessage()` in TypeScript, with message accumulators in the C#, Java, Go and PHP SDKs. That is a large reduction in surface area, and it eliminates a category of bug that only appears under streaming: partial tool arguments being executed before `content_block_stop`, a stream ending mid-`tool_use`, and mid-stream error events being mistaken for content. What you give up is incremental behaviour — token-level rendering, acting on a tool call as soon as it completes, and choosing how to react to an `error` event that arrives after a 200. So the rule is that a complete-message consumer should be the default, and a hand-written one should exist only where something must happen mid-stream.",
+      "whyWrong": {
+        "A": "It invents an experimental status and a non-interchangeability that the docs do not describe. The helper returns a message identical to a non-streaming call, so the trade-off is about incrementality, not about tool_use blocks.",
+        "B": "It asserts mid-stream errors are invisible through the helper. They surface as SDK exceptions, which is a different and arguably better handling path — not a hidden failure — while the incremental capability is what is actually lost.",
+        "D": "It claims the helper is lossless for incremental use, which is the whole point of the difference. Accumulating to a final message means no partial text is available until the end, so a token-by-token UI cannot be built on it."
+      },
+      "difficulty": 3,
+      "visualId": "structured-output",
+      "mindset": "Default to the SDK's stream accumulator and get a complete message; hand-write SSE parsing only when something must happen mid-stream.",
+      "tags": [
+        "streaming",
+        "sdk",
+        "debugging-discipline",
+        "tool-use"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/build-with-claude/streaming"
+      ]
+    },
+    {
+      "id": "v-d4-z3-020",
+      "taskStatementId": "2.1",
+      "scenario": "Brantley's overnight reconciliation submits 200,000 requests through the Message Batches API. The team assumed batching would cut per-request cost by roughly half. Finance's actual invoice shows a smaller discount than expected, and the pipeline reports that roughly 6% of results came back `expired` with no `retry-after` guidance.",
+      "stem": "Which TWO statements about the Batches API are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Any `expired` result causes the whole batch to be billed at the standard rate, which explains the smaller discount."
+        },
+        {
+          "id": "B",
+          "text": "`max_tokens: 0` cache pre-warming works inside a batch and is the cheapest way to warm the cache for the follow-up run."
+        },
+        {
+          "id": "C",
+          "text": "Batched requests need `max_tokens` of at least 1, so `max_tokens: 0` cache pre-warming is not supported in a batch."
+        },
+        {
+          "id": "D",
+          "text": "A batch whose `processing_status` is `ended` has had every request succeed, so the 6% must come from a different batch."
+        },
+        {
+          "id": "E",
+          "text": "An `expired` result means the 24-hour limit passed before that request reached the model; it is not billed."
+        }
+      ],
+      "correct": [
+        "C",
+        "E"
+      ],
+      "explanation": "Two are accurate and both are about how batching behaves under load. `expired` is one of the four result types and means the batch hit its 24-hour expiration before that request was sent to the model, and you are not billed for it. The reason expiries cluster is documented alongside the rate limits: rate limits apply both to the Batches API's own HTTP requests and to the number of requests within a batch waiting to be processed, and processing may be slowed by current demand and your volume, which is when you see more requests expire after 24 hours. And each batched request must carry `max_tokens` of at least 1 — `max_tokens: 0`, used for cache pre-warming, is not supported in a batch because an ephemeral cache entry written during batch processing would likely expire before the follow-up request runs. The other two are wrong in opposite directions: overshooting the spend limit is documented as expected behaviour, and `ended` means processing finished, not that every request succeeded.",
+      "whyWrong": {
+        "A": "Unsucceeded results, expired ones included, are not billed, and succeeded requests keep the batch discount. Nothing re-prices the whole batch because some requests expired.",
+        "B": "It inverts the rule. `max_tokens: 0` is exactly what is unsupported in a batch, because a cache entry written during batch processing would likely expire before the follow-up request runs.",
+        "D": "`ended` means processing has finished and results are ready, not that everything succeeded. Individual requests can still be `errored`, `canceled` or `expired`, which is why you read `request_counts` and the results file."
+      },
+      "difficulty": 2,
+      "visualId": "batch-vs-realtime",
+      "mindset": "In a batch, `ended` means finished rather than successful, `expired` is unbilled but unprocessed, and `max_tokens: 0` cache pre-warming is not supported.",
+      "tags": [
+        "message-batches",
+        "expiry",
+        "cost"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+      ]
+    },
+    {
+      "id": "v-d5-g5-004",
+      "taskStatementId": "2.1",
+      "scenario": "Ridgeway Legal drafts contract clause summaries. Each response should stop at the marker line the team appends to the prompt: `END OF CLAUSE SUMMARY`. Summaries occasionally run on into invented commentary, and the team wants a hard, repeatable stop rather than a request to be brief.",
+      "stem": "What is the right parameter, and what will the response report?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Put the marker in the system prompt as an instruction not to continue past it, since prompt instructions and stop sequences enforce the same boundary."
+        },
+        {
+          "id": "B",
+          "text": "Set `temperature` to 0, which makes generation stop deterministically at the first sentence that reads as a complete summary."
+        },
+        {
+          "id": "C",
+          "text": "Set `stop_sequences` to the marker; generation halts when it appears and the response reports `stop_reason: \"stop_sequence\"`."
+        },
+        {
+          "id": "D",
+          "text": "Lower `max_tokens` to a value that happens to cut the summary short, and treat the resulting `stop_reason` as confirmation that the summary finished cleanly."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "`stop_sequences` does this job: give the model one or more literal strings and generation halts the moment one appears in the output, with `stop_reason: \"stop_sequence\"` reported on the message. That is a **mechanical** boundary, reproducible run to run, and it holds regardless of how the model feels about brevity.\n\nThe distinction from `max_tokens` is worth internalising, because both look like 'the output got cut off'. `stop_sequence` means the model reached your delimiter. `max_tokens` means it ran out of budget mid-thought and the text is **truncated, not finished** - which is how pipelines end up shipping half a JSON object and treating it as success.",
+      "whyWrong": {
+        "A": "An instruction is a request, not a boundary. The model may honour it, ignore it, or emit the marker text itself. Only `stop_sequences` stops generation in the harness.",
+        "B": "Temperature shapes the sampling distribution; it does not detect completeness, and on current API versions sampling parameters are rejected with a 400 anyway.",
+        "D": "`max_tokens` truncation leaves the output unfinished and reports `stop_reason: \"max_tokens\"`. It caps length without knowing anything about where a summary should logically end."
+      },
+      "difficulty": 1,
+      "mindset": "If you need a guaranteed cut-off point, use stop_sequences; max_tokens only truncates.",
+      "tags": [
+        "stop-sequences",
+        "stop-reason",
+        "max-tokens",
+        "generation-control"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+        "https://platform.claude.com/docs/en/api/messages"
+      ]
+    },
+    {
+      "id": "v-d5-g5-006",
+      "taskStatementId": "2.1",
+      "scenario": "A developer is porting a shell-scripted internal tool to Python with `requests` instead of the official SDK, calling `POST /v1/messages` directly. Their first attempt returns HTTP 400 `invalid_request_error` with a message about a missing version header.",
+      "stem": "What does a correct minimal request to the Messages endpoint need?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A WebSocket upgrade, because the Messages endpoint accepts only WebSocket connections and rejects plain HTTP POST."
+        },
+        {
+          "id": "B",
+          "text": "A JSON body with `model`, `max_tokens` and `messages`, plus an `x-api-key` header and an `anthropic-version` header."
+        },
+        {
+          "id": "C",
+          "text": "Only a bearer token in the `Authorization` header, since the current endpoints authenticate with OAuth rather than API keys."
+        },
+        {
+          "id": "D",
+          "text": "A `tools` array is mandatory on every request, since the endpoint requires at least one tool definition before it will produce a response."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The Messages API is an HTTPS POST to `/v1/messages` with a JSON body of `model`, `max_tokens` and `messages`, authenticated with `x-api-key` and versioned with the `anthropic-version` header. Those two headers are what this 400 is about. `tools` is optional - plenty of requests are just a model, a token ceiling and a conversation.\n\nWhy this question earns its place: the official SDKs are thin wrappers over exactly this REST surface. Choosing them buys typed parameters, correct header handling, streaming helpers and sensible retry defaults. Rolling your own client is entirely legitimate - but then you own all of it, which is what the next few questions are about.",
+      "whyWrong": {
+        "A": "The Messages API is plain HTTPS POST. Streaming is Server-Sent Events over the same endpoint, not WebSockets - there is no WebSocket endpoint on the Claude API.",
+        "C": "The Claude API authenticates with an API key in the `x-api-key` header. OAuth bearer flows are a different mechanism, used by some MCP servers, not by the Messages endpoint.",
+        "D": "`tools` is optional. Omitting it gives a plain text response, which is the normal case for many applications."
+      },
+      "difficulty": 1,
+      "mindset": "The SDKs wrap the REST surface: model, max_tokens, messages, x-api-key, anthropic-version.",
+      "tags": [
+        "api-mechanics",
+        "rest",
+        "headers",
+        "sdk"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/messages",
+        "https://platform.claude.com/docs/en/api/client-sdks"
+      ]
+    },
+    {
+      "id": "v-d3-y5-002",
+      "taskStatementId": "2.3",
+      "scenario": "Meridian Payments runs a shared `.claude/settings.json` in the ledger repository that allows `Bash(git log *)` and `Bash(pnpm test *)`. An engineer's `~/.claude/settings.json` allows `Bash(docker *)`, and their `settings.local.json` allows `Read(./secrets/**)`. A colleague claims the local file must have replaced the committed one.",
+      "stem": "Which statement about how Claude Code resolves these three settings files is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "User settings outrank everything except managed settings, since they sit closest to the process, so the committed allow rules are shadowed."
+        },
+        {
+          "id": "B",
+          "text": "Settings files do not stack: the first file in local, project, user order that contains a key supplies every value under that key."
+        },
+        {
+          "id": "C",
+          "text": "It depends on the key: scalar keys take the highest level that sets them, but list keys like `permissions.allow` merge, so all apply."
+        },
+        {
+          "id": "D",
+          "text": "The highest-precedence file wins outright, so the user's `~/.claude/settings.json` replaces the committed file and its allow rules vanish."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Precedence is per key, and it splits on shape. The documented stack, highest first, is managed settings, command line, project local (`.claude/settings.local.json`), shared project (`.claude/settings.json`), user (`~/.claude/settings.json`). For a scalar key, the highest level that sets it supplies the value — which is why a project `model` beats a user `model` even though user is normally thought of as more personal. List keys are the exception: when the same list key such as `permissions.allow` appears in more than one file, Claude Code combines the lists rather than picking one, so each file can add entries without removing another file's. A few keys have their own rule — `fallbackModel` is an ordered chain where position carries meaning and is therefore taken whole from the highest-precedence file that defines it.",
+      "whyWrong": {
+        "A": "User settings sit at the bottom of the stack, not the top. Project local outranks shared project, which outranks user — the ordering people assume from how configuration usually works is reversed here.",
+        "B": "This is the ordering right but the resolution rule wrong. Precedence is not first-file-wins: a lower level still supplies any key a higher level does not set, and lists accumulate.",
+        "D": "That describes a whole-file override, which is not how the stack works. List keys merge, and each scalar key is resolved on its own, so the committed allow rules survive alongside the user's."
+      },
+      "difficulty": 2,
+      "visualId": "claude-code-config",
+      "mindset": "Precedence resolves per key, and lists merge: check the key's shape before assuming one file replaces another.",
+      "tags": [
+        "settings",
+        "precedence",
+        "permissions"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings"
+      ]
+    },
+    {
+      "id": "v-d3-y5-003",
+      "taskStatementId": "2.3",
+      "scenario": "Meridian's platform team commits `\"permissions\": {\"defaultMode\": \"auto\"}` in the ledger repository's `.claude/settings.json`, expecting every engineer who clones it to land in auto mode by default. Nobody's session does.",
+      "stem": "What is happening, and what is the correct fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The key is valid but sits below a user-level `defaultMode` the engineers already have. Remove the key from the user settings files and the committed value will apply."
+        },
+        {
+          "id": "B",
+          "text": "The key only applies once each teammate trusts the folder, and the trust step is what is failing. The fix is to add the repository to the trusted list on each machine."
+        },
+        {
+          "id": "C",
+          "text": "`permissions.defaultMode` is ignored in any settings file. Auto mode can only be selected with Shift+Tab or `--permission-mode auto`, so the team should document that instead of committing the key."
+        },
+        {
+          "id": "D",
+          "text": "The values `auto` and `bypassPermissions` specifically do not take effect from project or local settings. Put the key in user or managed settings, or pass `--permission-mode` for one session."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Some keys are scope-restricted by design, and `permissions.defaultMode` is one of them: the values `auto` and `bypassPermissions` do not take effect from project or local settings, so committing them in `.claude/settings.json` is a no-op for everyone who clones the repo. Set the key in user or managed settings instead, or pass `--permission-mode` when you want one specific session to start that way. Note that `default` is unaffected — only those two values are restricted. Trust is a separate mechanism that gates `permissions.allow` rules, `permissions.additionalDirectories`, `extraKnownMarketplaces` and most `env` values until a teammate accepts the workspace; `deny` and `ask` rules apply immediately, which is why a security rule in a committed file works before trust and an allow rule does not.",
+      "whyWrong": {
+        "A": "There is no user-level value in play, and removing one would not help even if there were — the restriction is that this key's risky values are ignored at the project and local levels at all, regardless of what sits above them.",
+        "B": "Trust gating is real but it is the wrong gate here: `defaultMode` is not a trust-gated key. Even a fully trusted clone would still ignore these two values from a committed project file.",
+        "C": "Overstating the restriction. `default` does take effect from project and local settings; only the `auto` and `bypassPermissions` values are refused there, precisely so a repository cannot quietly opt a whole team into reduced scrutiny."
+      },
+      "difficulty": 2,
+      "visualId": "claude-code-config",
+      "mindset": "A key a repository can set but cannot escalate: check each key's documented Scope, because a committed value may be ignored on purpose.",
+      "tags": [
+        "settings",
+        "permission-modes",
+        "scope",
+        "trust"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/permission-modes"
+      ]
+    },
+    {
+      "id": "v-d3-y5-004",
+      "taskStatementId": "2.3",
+      "scenario": "Meridian commits a `.claude/settings.json` with `theme`, `modelPicker`, `permissions.allow` and an `env` block carrying `DATABASE_URL`. On a teammate's fresh clone the theme and the picker do not take effect and the database variable is empty, while the allow rules work once they trust the folder.",
+      "stem": "Which TWO statements explain that pattern accurately? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "`theme` and `modelPicker` apply only after the session's first `/config` save, which writes the committed values into user settings."
+        },
+        {
+          "id": "B",
+          "text": "All four keys are valid from a repository file, and all of them wait on workspace trust equally, so trusting the folder fixes all four."
+        },
+        {
+          "id": "C",
+          "text": "`theme` and `modelPicker` cannot be delivered by a project file at all; their Scope column puts them in user or managed settings."
+        },
+        {
+          "id": "D",
+          "text": "`modelPicker` is ignored in project settings but merges with user settings, so a teammate with their own picker still gets the rows."
+        },
+        {
+          "id": "E",
+          "text": "Most `env` values from a shared project file wait for workspace trust, while `deny` and `ask` rules are the ones that apply at once."
+        }
+      ],
+      "correct": [
+        "C",
+        "E"
+      ],
+      "explanation": "Two different mechanisms are at work and they are easy to conflate. The first is scope: some keys are simply not deliverable by the shared project file. The settings reference carries a Scope column, and entries marked `User, local, or managed`, `Managed` or `Global config` never apply from `.claude/settings.json`, which is how the reference tells you where the key has to live. `modelPicker` is the sharpest case — it holds one ordered list plus a replace flag, so Claude Code never merges rows from two sources, and it ignores the key in project and local settings. The second mechanism is trust: `permissions.allow` rules, `permissions.additionalDirectories`, `extraKnownMarketplaces` and most `env` values apply only after each teammate trusts the folder, while `deny` and `ask` rules take effect immediately. That is why a committed deny rule is the safer thing to ship and a committed allow rule is not a guarantee until trust lands.",
+      "whyWrong": {
+        "A": "No such copy step exists. These keys are scope-restricted: Claude Code never reads them from the shared project file, whatever the user saves in `/config`.",
+        "B": "Trust is uniform and separate; it is not the explanation for the theme or the picker. Those keys are scope-restricted, so a trusted clone still will not pick them up from the repository file.",
+        "D": "`modelPicker` is the strongest illustration of the rule, not an exception to it. Because position and the replace flag carry meaning, rows can never be merged, so the key is ignored in project and local settings outright."
+      },
+      "difficulty": 2,
+      "visualId": "claude-code-config",
+      "mindset": "Two separate gates: a key's documented Scope decides whether a repo can set it at all, and workspace trust decides whether it applies yet.",
+      "tags": [
+        "settings",
+        "trust",
+        "scope",
+        "monorepo"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/permissions"
+      ]
+    },
+    {
+      "id": "v-d3-y5-006",
+      "taskStatementId": "2.3",
+      "scenario": "Meridian adds a long permission list to the shared `.claude/settings.json`. On one engineer's machine a single entry is dropped with a warning about a malformed permission rule and everything else works. On the CI runner the same file is ignored completely with no visible message, and a `pnpm lint` rule never actually takes effect.",
+      "stem": "What is the difference between these two symptoms, and what is the correct diagnostic step?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Neither is Claude Code behaviour: git rejects a file with any invalid entry atomically, so the CI checkout cannot hold a mixed-validity file."
+        },
+        {
+          "id": "B",
+          "text": "Locally one entry failed and was skipped (a warning); in CI `-p` shows no dialog, so run `claude doctor` to see what was rejected."
+        },
+        {
+          "id": "C",
+          "text": "The local case is a Settings Error that voids the whole file; the CI case is a single-entry warning. Check the file against the JSON schema."
+        },
+        {
+          "id": "D",
+          "text": "They are the same failure; the warning is a courtesy only the interactive build emits, so the CI runner is quietly doing the same thing."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Claude Code distinguishes partial from total breakage, and the interactive/non-interactive split is what makes the CI case dangerous. A Settings Error is invalid JSON or a value the schema rejects in a user, project or local file: at the start of an interactive session you get a dialog offering to fix it with Claude's help, exit, or continue without the broken settings. A Settings Warning is narrower — only individual entries fail, such as a malformed permission rule or an unknown hook event name, and Claude Code skips those values and keeps the rest of the file in effect. A `-p` run shows no dialog at all; unless a managed settings document itself cannot be parsed, it skips the broken file or values and continues with the rest. So the CI symptom is real and silent, and the documented diagnostic in both cases is `claude doctor` for the detail behind `/status`.",
+      "whyWrong": {
+        "A": "Git has no opinion on JSON validity; it commits whatever is on disk. Claude Code's own partial-and-total distinction is what produces the two different behaviours.",
+        "C": "The severities are inverted, and the schema URL only helps with syntax and value validation in an editor. It cannot tell you which entries a headless run dropped.",
+        "D": "Collapsing the two cases loses the part that actually matters operationally. The interactive warning and the silent CI skip are different severities of the same class, and the silent one is why a rule can be absent in production for months."
+      },
+      "difficulty": 3,
+      "mindset": "A headless run has no dialog, so a broken settings file degrades silently — after any unexplained `-p` behaviour, read the diagnostics, not the file.",
+      "tags": [
+        "settings",
+        "headless",
+        "observability",
+        "ci"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings"
+      ]
+    },
+    {
+      "id": "v-d3-y5-009",
+      "taskStatementId": "2.3",
+      "scenario": "Meridian's platform team edits the shared `.claude/settings.json` during an incident to add an `apiKeyHelper` and tighten a `deny` rule, without asking anyone to restart their sessions. Afterwards they notice the change landed in the running sessions, but an administrator's MDM-delivered policy change appears not to have.",
+      "stem": "Which TWO statements about settings changes and running sessions are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Because settings hot-reload, a new allow rule in a committed file takes effect immediately, since trust is checked once at startup only."
+        },
+        {
+          "id": "B",
+          "text": "Hot reload covers only the user settings file; project and local files are read once at launch, which is why a restart is normally needed."
+        },
+        {
+          "id": "C",
+          "text": "Some keys are read once at session start, and MDM or console-delivered managed settings arrive on a schedule rather than on save."
+        },
+        {
+          "id": "D",
+          "text": "Claude Code watches settings files and applies most edits, including `permissions`, `hooks` and `apiKeyHelper`, without a restart."
+        },
+        {
+          "id": "E",
+          "text": "Reload is universal, so a managed change from the console lands at once everywhere; only `model` needs `/model`, for prompt-cache reasons."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "Hot reload is real and covers the edits teams make most often, which is why tightening a permission during an incident works on sessions that are already running. Claude Code watches the user, project, local and managed settings files and reloads on change, applying most edits without a restart, and it fires the `ConfigChange` hook for each settings-file change it detects. The exceptions matter just as much. A subset of keys is read once at session start, and admin-side keys such as `requiredMinimumVersion` are on that list, so an edit never reaches a live session. Managed sources also arrive on their own schedule — MDM and the claude.ai console do not push on save — which is why a policy change needs a session restart before `/status` will show the new source. And a few common keys have a documented mid-session route instead of a file edit: `model` via `/model`, `effortLevel` and `modelSettings` via `/effort`.",
+      "whyWrong": {
+        "A": "Reload and trust are separate. A committed allow rule still waits for workspace trust; hot reload only governs whether an edit to an already-loaded source takes effect.",
+        "B": "Claude Code watches the user, project, local and managed settings files. The project edit in this scenario reached running sessions, which is exactly what the team observed.",
+        "E": "It overstates reload to cover managed delivery, which is exactly the case that does not land on save. It also misstates why `model` needs `/model`: each model has its own prompt cache, so the first request after a switch re-reads the conversation uncached — that is a cost note attached to the switch, not the reason a file edit is insufficient."
+      },
+      "difficulty": 2,
+      "visualId": "hooks-lifecycle",
+      "mindset": "Most settings edits hot-reload and fire `ConfigChange`; start-once keys and MDM-delivered policy need a restart, and managed sources never arrive on save.",
+      "tags": [
+        "settings",
+        "hooks",
+        "managed-settings",
+        "sessions"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/hooks"
+      ]
+    },
+    {
+      "id": "v-d3-y5b-023",
+      "taskStatementId": "2.3",
+      "scenario": "Meridian pins Claude Code to a specific version per team so a config change does not break half the company. After a version rollout, some engineers report a skill behaving differently, and a platform engineer argues the binary is the variable nobody controlled.",
+      "stem": "Which TWO statements about controlling version and config together are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Config cannot be versioned apart from the binary, since keys change between versions, so keep it minimal and treat rollbacks as reinstalls."
+        },
+        {
+          "id": "B",
+          "text": "There is no way to pin the binary: `claude update` is the only version control, so a rollback means reinstalling on every machine."
+        },
+        {
+          "id": "C",
+          "text": "`claude install` accepts a version such as `2.1.118`, or `stable` or `latest`, so a team can pin a build and roll forward on purpose."
+        },
+        {
+          "id": "D",
+          "text": "Config is versioned like code: the committed `.claude/settings.json` is reviewed in pull requests, so a bad change is undone by a revert."
+        },
+        {
+          "id": "E",
+          "text": "`requiredMinimumVersion` in managed settings reaches running sessions the moment it is saved, so a policy gate applies without restarts."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "Both halves of the drift problem are addressable, which is why a version incident does not have to be diagnosed machine by machine. On the binary: `claude install` installs or reinstalls the native binary and accepts a version like `2.1.118` or `stable` and `latest`, `claude update` moves to the latest version, and `claude --version` reports what is running — so pinning is a decision rather than an accident. On config: the scopes already give each audience a home, so the committed `.claude/settings.json` is reviewed in a pull request, the untracked `settings.local.json` holds personal exceptions, and managed settings carry organization policy that nothing local overrides. Rolling back a bad configuration change is therefore a revert, not a fleet-wide manual repair. The policy-side lever worth knowing is `requiredMinimumVersion`: it is an admin-side managed key, and it is on the list of keys that wait for a session restart rather than hot-reloading.",
+      "whyWrong": {
+        "A": "It argues for treating the binary as the only variable when configuration has its own version control. A committed `.claude/settings.json` is reviewed in a pull request, so a bad change is a revert rather than a fleet-wide repair.",
+        "B": "It denies a documented pinning mechanism. `claude install` accepts an explicit version as well as `stable` and `latest`, so a team can hold a build and move it forward deliberately instead of only ever tracking latest.",
+        "E": "`requiredMinimumVersion` is one of the keys that waits for a session restart; it does not reach running sessions on save."
+      },
+      "difficulty": 2,
+      "mindset": "Version the binary and version the config: `claude install <version>` plus a committed project settings file turns a rollout into a reviewable diff and a revert.",
+      "tags": [
+        "settings",
+        "cli-flags",
+        "team",
+        "rollout"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/cli-reference",
+        "https://code.claude.com/docs/en/managed-settings"
+      ]
+    },
+    {
+      "id": "v-d3-z3-005",
+      "taskStatementId": "2.3",
+      "scenario": "Meridian adds the schema-registry MCP server to the repository's `.mcp.json` at project scope, so every clone gets it. Two engineers see a dialog asking them to approve the server the first time they open the repo. Nobody saw a dialog in CI.",
+      "stem": "Why does the approval behave differently in an interactive session than in a `claude -p` run, and what should the platform team do about it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Interactive sessions prompt because the file is repo content; `-p` runs cannot prompt, so they load it. Block it in config for CI."
+        },
+        {
+          "id": "B",
+          "text": "Project-scope servers never prompt; the dialog the engineers saw was the workspace-trust prompt, which doubles as MCP server approval."
+        },
+        {
+          "id": "C",
+          "text": "`enableAllProjectMcpServers: true` in the committed `.claude/settings.json` makes CI skip the prompt while engineers are still asked."
+        },
+        {
+          "id": "D",
+          "text": "The approval is recorded once per machine in `~/.claude.json`; CI runs on fresh containers with no record, so no dialog is ever shown there."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The asymmetry is deliberate. Project-scoped servers come from a file inside the repository, so Claude Code asks before using them in an interactive session — a cloned repo should not be able to quietly start a server on your machine. In `claude -p` runs, Agent SDK sessions and cloud sessions there is nobody to ask, so Claude Code loads them without the prompt. That makes CI the riskier surface rather than the safer one, and the documented ways to keep a server out are `disabledMcpjsonServers`, which blocks it in every permission mode; excluding project settings entirely with `--setting-sources` or the SDK's `settingSources`; or starting with `--strict-mcp-config` so only servers passed with `--mcp-config` are used. `claude mcp reset-project-choices` resets recorded approvals.",
+      "whyWrong": {
+        "B": "Workspace trust is a separate dialog. MCP approval is its own prompt for project-scoped servers, and project-scoped servers do prompt interactively.",
+        "C": "`enableAllProjectMcpServers` and `enabledMcpjsonServers` committed to project settings are ignored in an untrusted folder, where the server stays pending. It is not a general 'CI skips the prompt' switch.",
+        "D": "It is not a once-per-machine answer that CI simply lacks. The interactive prompt exists because repository content is untrusted, and non-interactive sessions skip it because they cannot ask, not because they failed to find a cached decision."
+      },
+      "difficulty": 2,
+      "visualId": "mcp-architecture",
+      "mindset": "A prompt you cannot show is a prompt you do not have: unattended sessions load project MCP servers without asking, so the allow decision belongs in configuration.",
+      "tags": [
+        "mcp",
+        "project-scope",
+        "ci"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/mcp",
+        "https://code.claude.com/docs/en/settings-reference"
+      ]
+    },
+    {
+      "id": "v-d3-z3-015",
+      "taskStatementId": "2.3",
+      "scenario": "A Meridian engineer asks a colleague which mechanism wins when a model is specified in several places at once: she typed `/model sonnet` in the session, launched with `claude --model opus`, exported `ANTHROPIC_MODEL=haiku`, and has `model` set in `~/.claude/settings.json`.",
+      "stem": "Which statement about Claude Code's model configuration precedence is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Environment variables beat everything because they are set closest to the process, so `ANTHROPIC_MODEL=haiku` wins here."
+        },
+        {
+          "id": "B",
+          "text": "There is no ordering: Claude Code picks the most specific string, so a full model ID beats an alias and an alias beats a variable."
+        },
+        {
+          "id": "C",
+          "text": "In-session `/model`, then `--model`, then `ANTHROPIC_MODEL`, then the settings `model` field, so `/model sonnet` wins here."
+        },
+        {
+          "id": "D",
+          "text": "Settings files beat command-line flags, since a file is the declared intent and a flag is per-session, so the settings `model` wins."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Claude Code documents a single ordered list for specifying a model: `/model <alias|name>` during the session, `claude --model <alias|name>` at startup, the `ANTHROPIC_MODEL` environment variable, the `model` field in a settings file, and `ANTHROPIC_DEFAULT_MODEL` as the default for new sessions. A `/model` switch inside a session therefore beats the flag she launched with. Two related behaviours are worth knowing: in the `/model` picker, `s` switches for this session only and leaves the saved default alone, while typing `/model <name>` directly behaves like pressing `Enter`, which also saves the choice as the default in user settings. Separately, if an organisation sets `availableModels`, that allowlist applies everywhere a user can specify a model, including `--model` and `ANTHROPIC_MODEL`.",
+      "whyWrong": {
+        "A": "The environment variable sits below both the in-session `/model` switch and the `--model` flag.",
+        "B": "There is no string-specificity comparison. Precedence is positional, and when an administrator sets `availableModels` the allowlist is what constrains the choice.",
+        "D": "That inverts the documented order. Within model configuration, `--model` outranks a settings file, and `/model` outranks both."
+      },
+      "difficulty": 1,
+      "visualId": "claude-code-config",
+      "mindset": "Model precedence is positional and documented: in-session `/model` beats `--model`, which beats the environment variable, which beats settings.",
+      "tags": [
+        "model-config",
+        "precedence",
+        "settings"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/model-config",
+        "https://code.claude.com/docs/en/settings"
+      ]
+    },
+    {
+      "id": "v-d4-g2-012",
+      "taskStatementId": "2.3",
+      "scenario": "Ironbridge cannot reproduce a mis-extraction locally: the invoice is fine, the code path is the same, and the same prompt in a hand-built harness returns correct fields. Production traces are captured verbatim. The engineer's local shell has `export ANTHROPIC_MODEL=claude-opus-5-5`, while the deployed service sets the `model` key in `settings.json` to a different model and exports nothing.",
+      "stem": "What does this tell you about the local reproduction attempt?",
+      "options": [
+        {
+          "id": "A",
+          "text": "It is a valid reproduction, because a `model` key in settings.json always takes precedence over shell environment variables."
+        },
+        {
+          "id": "B",
+          "text": "Not the same request: the exported `ANTHROPIC_MODEL` beats the settings `model` key, so the local run used another model."
+        },
+        {
+          "id": "C",
+          "text": "It is a valid reproduction, because shell exports affect only interactive shells and are ignored by the spawned agent process."
+        },
+        {
+          "id": "D",
+          "text": "It is valid once the deployed working directory is recreated, since `ANTHROPIC_MODEL` is scoped to the repository it was set in."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Origin isolation depends on the reproduction actually being the same request, and this is the leak that quietly breaks it. In Claude Code's model configuration, an `ANTHROPIC_MODEL` environment variable takes priority over the `model` key in settings files (only a `--model` flag or an in-session `/model` switch rank higher). So the engineer's local session ran a different model than production, and the reproduction proves nothing. The correct technique is the one with no such ambiguity: replay the exact captured request (model, parameters, messages) outside the application and see whether it reproduces. The configuration lesson is to know which layer wins in each environment before comparing behavior across them.",
+      "whyWrong": {
+        "A": "It inverts the rule: an `ANTHROPIC_MODEL` exported in the shell applies over the `model` key from settings files.",
+        "C": "Shell exports are inherited by the process Claude Code spawns. That is the whole problem here.",
+        "D": "The variable is not repository-scoped; it is process-environment-scoped, which is precisely why it silently overrode the file locally and not in production."
+      },
+      "difficulty": 3,
+      "mindset": "Before blaming the model, prove the reproduction is the same request — environment variables outrank settings keys, silently.",
+      "tags": [
+        "origin-isolation",
+        "replay",
+        "trace-analysis",
+        "model-selection"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/model-config"
+      ]
+    },
+    {
+      "id": "v-d5-z6-018",
+      "taskStatementId": "2.3",
+      "scenario": "Corvid Analytics' platform team is standardising model configuration across 40 services. An administrator proposes an `availableModels` allowlist containing `claude-sonnet-4-5`, `claude-haiku-4-5` and `claude-fable-5`, so that newer versions of the same families are permitted without another policy change.",
+      "stem": "Which statement about how that allowlist matches is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A version prefix matches only the version it names; to permit a family you must list every member, since an extended ID counts as another family."
+        },
+        {
+          "id": "B",
+          "text": "The allowlist constrains only interactive selection through `/model`, since a `--model` flag or an `ANTHROPIC_MODEL` export is an operator decision."
+        },
+        {
+          "id": "C",
+          "text": "Entries match only exact full model IDs, so `claude-sonnet-4-5` permits that version and nothing later, and each new version needs a policy change."
+        },
+        {
+          "id": "D",
+          "text": "Entries match a family, a version prefix or a full ID; a prefix also matches later IDs that extend it, so `claude-fable-5` admits Fable 5.1."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The matching rules are documented and the prefix behaviour is the part that surprises teams. Entries in `availableModels` match a model family such as `sonnet`, a version prefix such as `claude-sonnet-4-5`, or a full model ID, and a version prefix also matches later model IDs that extend it with another segment. So `claude-fable-5` permits both Fable 5 and Fable 5.1, while `claude-fable-5-1` permits Fable 5.1 only. The allowlist applies wherever a user can pick a model, including `/model`, the `--model` flag, `ANTHROPIC_MODEL` and the `model` setting, which is what makes it a policy control rather than a preference.",
+      "whyWrong": {
+        "A": "Inverts the prefix rule. Extending a prefix with another segment is precisely the case a prefix is documented to match — `claude-fable-5` permitting Fable 5.1 is the given example.",
+        "B": "Understates the control's reach. The allowlist explicitly applies to `--model` and `ANTHROPIC_MODEL` alongside `/model`, which is what makes it enforceable rather than advisory.",
+        "C": "Describes exact-match behaviour, which is the full-model-ID case. The documented rule is that a version prefix also matches later IDs that extend it with another segment."
+      },
+      "difficulty": 2,
+      "mindset": "A version prefix also matches later IDs that extend it — and `availableModels` binds every way a model can be named, which is what makes it policy.",
+      "tags": [
+        "model-config",
+        "policy",
+        "pinning"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/model-config",
+        "https://code.claude.com/docs/en/managed-settings"
+      ]
+    },
+    {
+      "id": "v-d3-y5-016",
+      "taskStatementId": "2.4",
+      "scenario": "Meridian's committed `.claude/settings.json` defines a two-entry fallback chain, `sonnet,haiku`. An engineer's user settings define a one-entry chain, `haiku`, and their local file defines a third. The team assumed the three chains would combine into one list. They do not.",
+      "stem": "Which TWO statements about `fallbackModel` are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "It never applies from a committed project file, because its scope is user or managed only, so the repository's chain affects no one at all."
+        },
+        {
+          "id": "B",
+          "text": "`fallbackModel` is an ordered chain, so Claude Code takes the whole value from the highest-precedence file that defines it, without merging."
+        },
+        {
+          "id": "C",
+          "text": "The chain is used when the primary model is overloaded or unavailable, and `--fallback-model` overrides it for a single session."
+        },
+        {
+          "id": "D",
+          "text": "It follows the list-merging rule of `permissions.allow`, so the session falls back through every file's entries in turn, a longer, safer chain."
+        },
+        {
+          "id": "E",
+          "text": "The chains are combined but de-duplicated, so `haiku` appears once, at the position of the lowest-precedence file that lists it."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "`fallbackModel` is one of four keys that hold model lists or per-model entries and follow their own rules instead of merging. It is an ordered chain where position carries meaning, so Claude Code takes the whole value from the highest-precedence file that defines it — merging would produce a chain with no defined preference order, which defeats the point. Its behaviour is to enable automatic fallback to the specified model or models when the primary model is overloaded or not available, for example a retired model, and `--fallback-model` accepts a comma-separated list tried in order and overrides the setting for that session while the setting persists across sessions otherwise. The point for this team is the failure mode: a chain that silently changes shape depending on which file a given session happens to load is worse than no chain, so it belongs in one place at one scope.",
+      "whyWrong": {
+        "A": "It invents a scope restriction. The committed project file does set `fallbackModel` for the session; the distinguishing feature of this key is the no-merge rule, not an inability to be delivered by a repository.",
+        "D": "It applies the general list-merging rule to the one case the docs carve out. Position in a fallback chain is the preference order, so Claude Code takes the whole highest-precedence value rather than combining files.",
+        "E": "Nothing is combined. Because position is the preference order, the whole value comes from the highest-precedence file that sets the key."
+      },
+      "difficulty": 2,
+      "visualId": "capability-ladder",
+      "mindset": "Ordered keys do not merge: a fallback chain is taken whole from the highest-precedence file, so it has to live in exactly one place.",
+      "tags": [
+        "model-config",
+        "settings",
+        "fallback",
+        "precedence"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/settings",
+        "https://code.claude.com/docs/en/cli-reference"
+      ]
+    },
+    {
+      "id": "v-d4-g2-001",
+      "taskStatementId": "2.4",
+      "scenario": "Ironbridge Logistics runs an unattended invoice-extraction pipeline. When a run fails, the on-call engineer gets a Slack message reading \"API error\" with no indication of which call, which account, or whether retrying could ever help.",
+      "stem": "Which change gives the fastest, most reliable triage?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Retry every failure three times with exponential backoff before alerting, so transient problems never reach the on-call engineer."
+        },
+        {
+          "id": "B",
+          "text": "Disable the SDK's built-in retries with `max_retries=0` so the pipeline controls every attempt and the log is unambiguous."
+        },
+        {
+          "id": "C",
+          "text": "Log the full request and response body for every call, including successful ones, so the engineer can read exactly what failed."
+        },
+        {
+          "id": "D",
+          "text": "Catch the SDK's typed exception classes instead of string-matching error messages, and log each response's `request_id`."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The API gives you two things designed for exactly this. First, errors are always a JSON object with a top-level `error` containing `type` and `message`, plus a `request_id` — and every response, successful or not, carries the same identifier in the `request-id` header. That id is what support asks for. Second, the official SDKs raise typed exceptions instead of handing back raw JSON (`anthropic.NotFoundError` in Python, `Anthropic.NotFoundError` in TypeScript), with the request id exposed as `_request_id`. Branching on the specific class tells you immediately whether a condition is retryable; string-matching a message does not survive copy edits or wording changes.",
+      "whyWrong": {
+        "A": "This is the failure mode the question opened with: a deterministic error retried three times just delays the alert and adds load. Classify before you retry.",
+        "B": "The SDKs already auto-retry connection errors, 429 and 5xx twice by default, honoring `retry-after`. Turning that off removes a correct layer and makes the log noisier, not clearer.",
+        "C": "Capturing every body is expensive, risks logging invoice PII at volume, and still does not classify the error; the identifying data is already in the `request_id` and the typed exception."
+      },
+      "difficulty": 1,
+      "mindset": "Triage on the typed exception and carry the `request_id` — that pair tells you both what broke and who to ask.",
+      "tags": [
+        "error-identification",
+        "observability",
+        "sdk"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/errors#sdk-error-types"
+      ]
+    },
+    {
+      "id": "v-d4-g2-006",
+      "taskStatementId": "2.4",
+      "scenario": "After Ironbridge launches a same-day backfill, the pipeline starts returning 429s that come and go unpredictably, including a burst at 09:05 when no batch was scheduled. The traffic pattern is a sharp ramp: 40 carriers' worth of queued invoices released at once after a vendor API outage.",
+      "stem": "What does this pattern most likely indicate, and what is the appropriate response?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Ramp limits from the sudden spike; drain the backlog gradually with a rate limiter and honor `retry-after` meanwhile."
+        },
+        {
+          "id": "B",
+          "text": "The organization's rate-limit tier has been permanently lowered; cut the number of pipeline workers to match the new tier."
+        },
+        {
+          "id": "C",
+          "text": "A deprecated model alias is being rejected intermittently; switch the request to another model alias to clear the 429s."
+        },
+        {
+          "id": "D",
+          "text": "The workspace spend limit has been reached; keep retrying with backoff until the billing period resets and access returns."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "529 `overloaded_error` means the API is overloaded across all users and typically clears. The errors page flags a subtler sibling: a sharp increase in usage can cause a 429 even while you are under your rate limits (the docs call these ramp limits), and the advice is to ramp traffic up gradually and keep usage patterns consistent. That is exactly Ironbridge's shape: an instantaneous release of queued work with no schedule. The response is to shape the traffic (drain the backlog through a rate limiter, stagger per carrier) and keep honoring `retry-after` in the meantime, rather than to treat it as a hard capacity ceiling.",
+      "whyWrong": {
+        "B": "Nothing lowered the tier. The trigger is the shape of the traffic, a sudden release of queued work, not a hard cap that requires permanently fewer workers.",
+        "C": "A deprecated or retired model surfaces as a not-found style error on every call, not as intermittent 429s correlated with a traffic spike.",
+        "D": "A spend-limit 429 is distinguishable: it has no `retry-after` and keeps failing until access resumes, rather than coming and going with traffic. Retrying it aggressively just burns budget."
+      },
+      "difficulty": 2,
+      "mindset": "429 after a traffic spike is an acceleration limit — fix the shape of the traffic, not the retry count.",
+      "tags": [
+        "rate-limits",
+        "error-identification",
+        "traffic-shaping"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/rate-limits"
+      ]
+    }
+  ]
+}

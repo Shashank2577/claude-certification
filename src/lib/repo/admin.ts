@@ -17,7 +17,7 @@ import {
   type Retention,
   type UserStatus,
 } from "../admin-status";
-import { domainStats } from "./attempts";
+import { chanceLookup, domainStats } from "./attempts";
 import { recentActivity, type ActivityKind } from "./activity";
 import { getSettings } from "./settings";
 import { getUserById } from "./users";
@@ -131,20 +131,21 @@ export async function listUsers(now = Date.now()): Promise<AdminUserRow[]> {
       ORDER BY u.created_at DESC`),
     rows<{ user_id: number; day: string }>(sql`SELECT DISTINCT user_id, day FROM activity_log WHERE ${STUDY}`),
     rows<{ user_id: number; day: string }>(sql`SELECT user_id, day FROM streak_freezes`),
-    rows<{ user_id: number; cert_id: string; domain_id: string; correct: boolean; created_at: string | number }>(
-      sql`SELECT user_id, cert_id, domain_id, correct, created_at FROM question_attempts`,
+    rows<{ user_id: number; cert_id: string; domain_id: string; question_id: string; correct: boolean; created_at: string | number }>(
+      sql`SELECT user_id, cert_id, domain_id, question_id, correct, created_at FROM question_attempts`,
     ),
   ]);
 
   const activeBy = groupDays(days);
   const frozenBy = groupDays(freezes);
+  const chance = chanceLookup();
   // user → cert → domain → samples
   const samples = new Map<number, Map<string, Map<string, AttemptSample[]>>>();
   for (const a of attempts) {
     const byCert = samples.get(a.user_id) ?? samples.set(a.user_id, new Map()).get(a.user_id)!;
     const byDomain = byCert.get(a.cert_id) ?? byCert.set(a.cert_id, new Map()).get(a.cert_id)!;
     const list = byDomain.get(a.domain_id) ?? byDomain.set(a.domain_id, []).get(a.domain_id)!;
-    list.push({ correct: a.correct, ageDays: (now - Number(a.created_at)) / 86_400_000 });
+    list.push({ correct: a.correct, ageDays: (now - Number(a.created_at)) / 86_400_000, chance: chance(a.question_id) });
   }
 
   return base.map(({ correct, tz: rawTz, activeCert, certIds, lastStudiedAt, examDate, ...r }): AdminUserRow => {
@@ -312,16 +313,17 @@ export interface Heatmap {
 export async function domainHeatmap(certId: string, now = Date.now()): Promise<Heatmap | null> {
   const cert = getCert(certId);
   if (!cert) return null;
-  const rs = await rows<{ user_id: number; name: string; domain_id: string; correct: boolean; created_at: string | number }>(
-    sql`SELECT q.user_id, u.name, q.domain_id, q.correct, q.created_at
+  const rs = await rows<{ user_id: number; name: string; domain_id: string; question_id: string; correct: boolean; created_at: string | number }>(
+    sql`SELECT q.user_id, u.name, q.domain_id, q.question_id, q.correct, q.created_at
         FROM question_attempts q JOIN users u ON u.id = q.user_id
         WHERE q.cert_id = ${certId} ORDER BY u.name, q.user_id`,
   );
+  const chance = chanceLookup();
   const byUser = new Map<number, { name: string; domains: Map<string, AttemptSample[]> }>();
   for (const r of rs) {
     const u = byUser.get(r.user_id) ?? byUser.set(r.user_id, { name: r.name, domains: new Map() }).get(r.user_id)!;
     const list = u.domains.get(r.domain_id) ?? u.domains.set(r.domain_id, []).get(r.domain_id)!;
-    list.push({ correct: r.correct, ageDays: (now - Number(r.created_at)) / 86_400_000 });
+    list.push({ correct: r.correct, ageDays: (now - Number(r.created_at)) / 86_400_000, chance: chance(r.question_id) });
   }
   const userRows = [...byUser].map(([userId, u]) => ({
     userId,
@@ -426,7 +428,7 @@ export function shorten(text: string, max = 90): string {
   return clean.length <= max ? clean : `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
-function resolveDetail(kind: ActivityKind, refId: string | null, meta: Record<string, unknown>, lessons: Map<string, string>, questions: Map<string, { stem: string }>): string | null {
+function resolveDetail(kind: ActivityKind, refId: string | null, meta: Record<string, unknown>, lessons: Map<string, string>, questions: ReadonlyMap<string, { stem: string }>): string | null {
   switch (kind) {
     case "lesson":
       return (refId && lessons.get(refId)) || (typeof meta.title === "string" ? meta.title : refId);

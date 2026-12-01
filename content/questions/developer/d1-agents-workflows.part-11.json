@@ -1,0 +1,711 @@
+{
+  "certId": "developer",
+  "domainId": "d1-agents-workflows",
+  "questions": [
+    {
+      "id": "v-d1-n1-017",
+      "taskStatementId": "1.2",
+      "stem": "A coding agent has a Stop hook that keeps the agent working until the test suite passes. Overnight, a run burned through its budget: the CI database was down, every test failed, and the transcript shows the agent trying to stop and being sent back again and again. The hook script is:\n\n```bash\n#!/bin/bash\nif ! npm test >/tmp/out 2>&1; then\n  echo '{\"decision\":\"block\",\"reason\":\"Tests failing. Fix them.\"}'\nfi\n```\n\nWhat should the team change in the hook?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Replace the Stop hook with a PostToolUse hook on Edit, so that tests run after each change instead of when the agent stops."
+        },
+        {
+          "id": "B",
+          "text": "Switch from `decision: \"block\"` to `additionalContext`, because only additional context is protected by the continuation cap."
+        },
+        {
+          "id": "C",
+          "text": "Read `stop_hook_active` from the hook input and, when it is already true, let the agent stop and report failing tests as a flagged result."
+        },
+        {
+          "id": "D",
+          "text": "Add `sleep 60` before running the tests so the database has time to recover between attempts before the agent is sent back."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "A Stop hook that blocks unconditionally can keep sending the agent back when the failure is environmental. The hook input includes `stop_hook_active`, which is true when the agent is already continuing because of a stop hook. The hook should use it, together with a check on what failed, to let the agent stop and surface the failure instead of looping. Claude Code also caps consecutive stop-hook continuations, but relying on that cap still burns turns and budget.",
+      "whyWrong": {
+        "A": "Running tests after each edit is useful feedback but no longer enforces \"do not finish with failing tests\", and it does not address the loop.",
+        "B": "`additionalContext` and `decision: \"block\"` go through the same loop protections; switching fields changes how the message is labelled, not whether the loop ends.",
+        "D": "Waiting does not fix an outage that lasts hours; the agent would still be sent back indefinitely, only more slowly."
+      },
+      "difficulty": 3,
+      "mindset": "A required-action hook needs an exit path for failures the agent cannot fix.",
+      "tags": [
+        "hooks",
+        "stop-hook",
+        "loop-termination"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-n1-018",
+      "taskStatementId": "1.2",
+      "stem": "The agent manages infrastructure for a staging environment, and destructive Terraform commands are on the policy service's deny list. A PreToolUse callback checks every Bash command against a policy service before it runs. During a policy-service outage, the agent ran a forbidden `terraform destroy`. The logs show:\n\n```text\nSDKInformationalMessage tag=hook_callback_failed\n  hook=check_policy error=ConnectionError('policy-svc:443')\n[Bash] terraform destroy -auto-approve  -> exit 0\n```\n\nThe matcher is `HookMatcher(matcher=\"Bash\", hooks=[check_policy])`. What is the BEST fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Wrap the body of `check_policy` in a try/except that returns `{}` on any exception, so failures never surface as errors."
+        },
+        {
+          "id": "B",
+          "text": "Add `timeout=120` to the matcher so the callback waits long enough for the policy service to come back after an outage."
+        },
+        {
+          "id": "C",
+          "text": "Return an async output from `check_policy` so the policy request runs in the background and no longer blocks the tool call."
+        },
+        {
+          "id": "D",
+          "text": "Set `on_failure=\"block\"` on the matcher so that a callback that throws or returns invalid output blocks the call."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "On most events, a callback that throws lets the action go ahead: the app receives an `SDKInformationalMessage` tagged `hook_callback_failed`, and the tool call reaches the normal permission flow. For a security guard that must fail closed, set `on_failure=\"block\"` (Python) or `onFailure: \"block\"` (TypeScript) on the matcher, so a failure blocks the action.",
+      "whyWrong": {
+        "A": "Returning `{}` means \"no decision\", which makes the guard fail open on purpose, the opposite of what is needed.",
+        "B": "A longer timeout does not help when the service is down for longer; the callback still fails and the call still proceeds.",
+        "C": "Async hook output cannot block or modify the operation, so the guard would stop enforcing anything."
+      },
+      "difficulty": 3,
+      "mindset": "Security guards must fail closed.",
+      "tags": [
+        "agent-sdk",
+        "hooks",
+        "fail-closed"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-n1-019",
+      "taskStatementId": "1.2",
+      "stem": "A custom agent loop on the Messages API fails on its second iteration with `400 invalid_request_error: messages.1: tool_result block(s) provided ... without a corresponding tool_use block in the previous message`. The loop is:\n\n```python\nwhile True:\n    resp = client.messages.create(model=MODEL, max_tokens=4096,\n                                  tools=TOOLS, messages=messages)\n    if resp.stop_reason != \"tool_use\":\n        break\n    results = run_tools(resp.content)     # list of tool_result blocks\n    messages.append({\"role\": \"user\", \"content\": results})\n```\n\nWhat is missing?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Appending the assistant turn first: `messages.append({\"role\": \"assistant\", \"content\": resp.content})` before the tool results."
+        },
+        {
+          "id": "B",
+          "text": "Setting `tool_choice={\"type\": \"auto\"}` on each request, so the API knows that tool results are expected on the next turn."
+        },
+        {
+          "id": "C",
+          "text": "Sending the tool results with `\"role\": \"assistant\"`, because tool output is produced on the assistant's side of the exchange."
+        },
+        {
+          "id": "D",
+          "text": "Converting each tool result to a plain text block, since `tool_result` blocks are accepted only in the first user message."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Each `tool_result` must answer a `tool_use` block in the **immediately preceding assistant message**. The loop never appends Claude's response, so the next request contains a user message with results for calls the API cannot see. Append `resp.content` as an assistant message, then the user message with the matching `tool_result` blocks.",
+      "whyWrong": {
+        "B": "`auto` is already the default and has nothing to do with message pairing.",
+        "C": "Tool results go in a **user** message; the assistant message is the one that holds the `tool_use` blocks.",
+        "D": "`tool_result` blocks are valid in any user message that follows a matching `tool_use`; turning them into text loses the pairing."
+      },
+      "difficulty": 1,
+      "mindset": "Every tool_result needs its tool_use in the previous assistant turn.",
+      "tags": [
+        "custom-loop",
+        "tool-use",
+        "messages-api"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "v-d1-n1-020",
+      "taskStatementId": "1.2",
+      "stem": "A custom harness runs an inventory agent. When Claude requests four independent read-only lookups in one response (stock level, supplier lead time, open orders, price history), the harness executes them one after another, each taking about two seconds, then returns the results. Users complain that these turns take around eight seconds. Correctness is fine. What is the BEST change to the harness?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a system-prompt instruction asking Claude to request at most one tool per response, so each turn waits for only one lookup."
+        },
+        {
+          "id": "B",
+          "text": "Disable parallel tool use so Claude spreads the four lookups across four turns, and stream each intermediate answer to the user."
+        },
+        {
+          "id": "C",
+          "text": "Run the independent tool calls concurrently and return all four `tool_result` blocks together in the next user message."
+        },
+        {
+          "id": "D",
+          "text": "Cache every lookup result for 24 hours so that repeat requests for the same item return without calling the backends at all."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "When Claude emits several independent `tool_use` blocks in one response, the harness may execute them **concurrently**. The turn then takes about as long as the slowest call instead of the sum, and all results go back together in one user message, matched by `tool_use_id`. Correctness is unchanged and latency drops from about eight seconds to about two.",
+      "whyWrong": {
+        "A": "Forcing one call per response turns one round trip into four model calls; total latency goes up, not down.",
+        "B": "Spreading lookups across turns adds model round trips; streaming partial answers hides the delay without removing it.",
+        "D": "A day-long cache serves stale stock and prices; the latency here comes from sequential execution, not from repeat requests."
+      },
+      "difficulty": 1,
+      "mindset": "Independent calls can run in parallel; return their results together.",
+      "tags": [
+        "custom-loop",
+        "parallel-tool-use",
+        "latency"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ]
+    },
+    {
+      "id": "v-d1-n1-021",
+      "taskStatementId": "1.2",
+      "stem": "An expense agent built on the Agent SDK must get a manager's approval before calling `submit_reimbursement`. Approvals arrive through the company's web app and can take hours. Today a `can_use_tool` callback blocks the process while it polls for the decision, so worker processes pile up waiting. The agent makes a single tool call when it submits. Which hook pattern BEST fits this approval flow?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Return `permissionDecision: \"ask\"` from a PreToolUse hook, so the SDK keeps the session open in memory until the manager clicks approve."
+        },
+        {
+          "id": "B",
+          "text": "Return `permissionDecision: \"defer\"` from a PreToolUse hook: the run ends with `stop_reason: \"tool_deferred\"`, and resume the session after approval."
+        },
+        {
+          "id": "C",
+          "text": "Return an async output from a PreToolUse hook so the approval request runs in the background while the tool call goes ahead immediately."
+        },
+        {
+          "id": "D",
+          "text": "Use a PostToolUse hook that reverses the reimbursement automatically if the manager later rejects it in the web app."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "`defer` exists for exactly this case: in a non-interactive run (as Agent SDK apps use) where Claude makes a single tool call, the PreToolUse hook returns `permissionDecision: \"defer\"`. The tool does not run, the turn ends with a result whose `stop_reason` is `tool_deferred` and whose `deferred_tool_use` carries the call, and the process can exit. When the approval arrives, resume the session; the same call fires PreToolUse again and the hook returns `allow`. Nothing waits in memory for hours.",
+      "whyWrong": {
+        "A": "`ask` routes the call to an interactive approval prompt or the `can_use_tool` callback, which is the blocking pattern the team wants to leave.",
+        "C": "Async hook outputs cannot block or modify the operation, so the reimbursement would be submitted without approval.",
+        "D": "Compensating after the fact submits unapproved reimbursements; the requirement is approval before execution."
+      },
+      "difficulty": 3,
+      "mindset": "Long approvals: defer the call and resume, do not block a worker.",
+      "tags": [
+        "hooks",
+        "defer",
+        "approval",
+        "agent-sdk"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/hooks",
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-n1-022",
+      "taskStatementId": "1.2",
+      "stem": "Both hooks were written by different teams and registered in the same `ClaudeAgentOptions`, and neither team knew about the other's hook until an on-call engineer was surprised by a prompt during a deploy. An agent has two PreToolUse hooks on `Bash`. A convenience hook returns `allow` for commands under `scripts/`, and a compliance hook returns `ask` for anything that touches `prod`. For the command `scripts/migrate.sh --env prod`, the convenience team expects the command to run without a prompt. What actually happens?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The command runs without a prompt, because an explicit `allow` from any hook overrides weaker decisions from the others."
+        },
+        {
+          "id": "B",
+          "text": "The decision of the hook registered last wins, so the outcome depends on the order of the matchers in the options."
+        },
+        {
+          "id": "C",
+          "text": "The SDK rejects the configuration, because two hooks with the same matcher cannot return different decisions for one call."
+        },
+        {
+          "id": "D",
+          "text": "The call is routed for approval, because when hooks disagree `deny` beats `defer`, `defer` beats `ask`, and `ask` beats `allow`."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "When several PreToolUse hooks return different decisions for the same call, the most restrictive wins: **deny > defer > ask > allow**. The compliance hook's `ask` therefore beats the convenience hook's `allow`, and the call goes to the approval path. This ordering lets independent guard hooks be combined safely.",
+      "whyWrong": {
+        "A": "`allow` is the weakest decision; it never overrides a stricter one from another hook.",
+        "B": "Registration order does not decide the outcome; the documented priority order does.",
+        "C": "Multiple hooks may match one call; their decisions are combined by priority."
+      },
+      "difficulty": 1,
+      "mindset": "Combined guards resolve to the strictest decision.",
+      "tags": [
+        "hooks",
+        "pretooluse",
+        "precedence"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-n1-023",
+      "taskStatementId": "1.2",
+      "stem": "The agent runs in CI with project settings loaded through `setting_sources=[\"project\"]`, and the security team owns those settings. A build agent's PreToolUse hook returns `allow` for `rm -rf build/` so cleanup never prompts. The project's settings, which the SDK loads, also contain a deny rule `Bash(rm *)` that the security team added. The developer is surprised that the cleanup command is still denied. Which TWO statements are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "A hook's `allow` is final and skips every later check, so the deny rule must come from a different settings file than the one expected."
+        },
+        {
+          "id": "B",
+          "text": "The SDK should be switched to `bypassPermissions`, because that mode lets a hook's `allow` take precedence over deny rules."
+        },
+        {
+          "id": "C",
+          "text": "A hook that returns `allow` does not skip the deny-rule and ask-rule steps, so the matching deny rule still blocks the call."
+        },
+        {
+          "id": "D",
+          "text": "Turning the deny rule into an ask rule would let the hook's `allow` win, because ask rules are evaluated after hooks."
+        },
+        {
+          "id": "E",
+          "text": "To permit the cleanup, narrow the security team's deny rule or agree on an exception, rather than trying to override it from the hook."
+        }
+      ],
+      "correct": [
+        "C",
+        "E"
+      ],
+      "explanation": "Permission evaluation runs hooks first, but a hook's `allow` does **not** skip the deny and ask steps: deny rules are checked regardless and block the call even in `bypassPermissions`. If the cleanup must run, the deny rule itself has to change, for example by narrowing it, which is a decision for the team that owns it.",
+      "whyWrong": {
+        "A": "A hook `allow` is not final; the deny-rule step runs regardless of the hook result.",
+        "B": "Deny rules apply in every mode, including `bypassPermissions`.",
+        "D": "Ask rules are also evaluated regardless of a hook's `allow`; a matching ask rule would prompt (or route to `can_use_tool`)."
+      },
+      "difficulty": 2,
+      "mindset": "Deny rules sit above hook approvals.",
+      "tags": [
+        "agent-sdk",
+        "permissions",
+        "hooks",
+        "deny-rules"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/permissions"
+      ]
+    },
+    {
+      "id": "v-d1-n1-024",
+      "taskStatementId": "1.2",
+      "stem": "The agent drafts customer follow-ups and can call several third-party APIs; the PII check used to add about 300 ms to each tool call. To cut latency, a developer changed the agent's PII-policy PreToolUse hook to return `{\"async_\": True}` immediately and run the policy check in a background task. The check still logs violations, but since the change several tool calls containing customer phone numbers have reached an external API. What is the problem?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The background task needs a longer `asyncTimeout`, because the policy check times out before it can return its deny decision."
+        },
+        {
+          "id": "B",
+          "text": "Async outputs cannot block or modify the operation, so a guard has to run synchronously and return its decision before the call proceeds."
+        },
+        {
+          "id": "C",
+          "text": "Async hooks run only after the tool call, so the hook must be registered on PostToolUse to see the arguments before they are sent."
+        },
+        {
+          "id": "D",
+          "text": "The hook must also return `continue_: False` alongside `async_: True`, which pauses the call until the background check completes."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "An async hook output tells the agent to continue immediately, so it **cannot block, modify or add context** to the operation; it is meant for side effects such as logging and metrics. A policy guard must run synchronously and return its `deny` before the call proceeds. To keep latency down, make the check itself faster rather than detaching it.",
+      "whyWrong": {
+        "A": "A longer timeout lets the background task finish, but the call it was meant to stop has already gone ahead.",
+        "C": "PostToolUse runs after execution, which is too late to stop data from leaving.",
+        "D": "`continue_: False` stops the agent; combined with an async output it does not turn a background check into a blocking decision."
+      },
+      "difficulty": 2,
+      "mindset": "Async hooks observe; only synchronous hooks can enforce.",
+      "tags": [
+        "hooks",
+        "async-hooks",
+        "guardrails"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-n1-025",
+      "taskStatementId": "1.2",
+      "stem": "Support staff ask questions such as \"why was this customer charged twice?\" and the agent combines account data with the billing history. An internal support agent calls a `lookup_account` MCP tool whose raw output includes customers' full card numbers alongside the fields the agent needs. Compliance requires that card numbers never enter the model's context or the transcript, and the MCP server is owned by another team that will not change it this quarter. What should the agent team implement?",
+      "options": [
+        {
+          "id": "A",
+          "text": "A system-prompt instruction telling the agent to ignore card numbers in tool results and never to repeat them in any reply."
+        },
+        {
+          "id": "B",
+          "text": "A Stop hook that scans the final answer for card-number patterns and blocks the response from being sent if one appears."
+        },
+        {
+          "id": "C",
+          "text": "A PreToolUse hook that rewrites the `lookup_account` input to request fewer fields, so the server omits the card numbers."
+        },
+        {
+          "id": "D",
+          "text": "A PostToolUse hook on `lookup_account` that returns `updatedToolOutput` with the card numbers masked before Claude sees it."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "A PostToolUse hook can replace a tool's output before Claude sees it by returning `updatedToolOutput`, which works for built-in and MCP tools. Masking card numbers there keeps them out of the model's context deterministically, without changing the server. Prompt instructions and output filters act after the data has already entered the context.",
+      "whyWrong": {
+        "A": "The card numbers would already be in context and in the transcript; an instruction only affects what the model repeats.",
+        "B": "Checking the final answer is too late: the numbers already entered the context and the transcript.",
+        "C": "Rewriting the input only helps if the server supports such a parameter; the scenario says the server will not change."
+      },
+      "difficulty": 2,
+      "mindset": "Redact tool output deterministically before it reaches the model.",
+      "tags": [
+        "hooks",
+        "posttooluse",
+        "redaction",
+        "pii"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/hooks",
+        "https://code.claude.com/docs/en/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-n1-026",
+      "taskStatementId": "1.2",
+      "stem": "A team's compliance hooks live in the repository's `.claude/settings.json`. Locally they fire, but in production the Agent SDK service runs with `setting_sources=[]` so it does not pick up whatever settings happen to be on the host, and the hooks never fire there. The team must keep production isolated from host settings and still enforce the hooks deterministically. What should they do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Register the compliance checks as SDK callbacks in `ClaudeAgentOptions(hooks=...)`, so they are part of the application code."
+        },
+        {
+          "id": "B",
+          "text": "Remove `setting_sources=[]` in production so that the SDK loads project, user and local settings and picks up the hooks again."
+        },
+        {
+          "id": "C",
+          "text": "Copy `.claude/settings.json` into `~/.claude/settings.json` on each production host, since user settings always load in the SDK."
+        },
+        {
+          "id": "D",
+          "text": "Move the compliance rules into the system prompt, which is always present no matter which setting sources are loaded."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "`setting_sources=[]` disables user, project and local filesystem settings, which is a sound isolation choice for production. Hooks that must always run should therefore be defined **in code** with the SDK's `hooks` option, so they ship with the application and do not depend on files on the host.",
+      "whyWrong": {
+        "B": "Loading every filesystem source undoes the isolation the team wants and makes enforcement depend on what is on each host.",
+        "C": "With `setting_sources=[]`, user settings do not load either, and copying files onto hosts reintroduces host-dependent configuration.",
+        "D": "A prompt is not enforcement; the requirement is deterministic hooks."
+      },
+      "difficulty": 3,
+      "mindset": "Enforcement that matters ships in the application, not in ambient config.",
+      "tags": [
+        "agent-sdk",
+        "hooks",
+        "setting-sources"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/python",
+        "https://code.claude.com/docs/en/agent-sdk/hooks"
+      ]
+    },
+    {
+      "id": "v-d1-n1-027",
+      "taskStatementId": "1.2",
+      "stem": "In a due-diligence agent, the lead delegates to a `contract-reader` subagent defined with `AgentDefinition`. On some documents the subagent loops for hundreds of turns re-reading the same pages while the lead waits, and those runs cost far more than the rest. The team wants a bound on that subagent specifically and a hard ceiling on what a whole run can spend, with both outcomes visible to the code. Which TWO settings meet this? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "`max_turns=10` on the top-level options, which also applies to every subagent's internal loop."
+        },
+        {
+          "id": "B",
+          "text": "`maxTurns` on the `contract-reader` AgentDefinition, so that only that subagent's loop is bounded."
+        },
+        {
+          "id": "C",
+          "text": "`max_budget_usd` on the run's options, which ends the run with `error_max_budget_usd` at the cap."
+        },
+        {
+          "id": "D",
+          "text": "`effort=\"low\"` on the subagent, which caps how many turns it may take before returning control."
+        },
+        {
+          "id": "E",
+          "text": "A system-prompt line for the subagent asking it to stop after it has read each page once."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "`AgentDefinition` has its own `maxTurns` field (camelCase in both SDKs), which bounds that subagent's loop without limiting the lead. `max_budget_usd` on the run's options caps the estimated spend for the whole run and ends it with an `error_max_budget_usd` result that code can check. Together they bound the runaway subagent and the run as a whole.",
+      "whyWrong": {
+        "A": "The top-level turn limit counts the main loop's turns; setting it low enough to bound a subagent would also starve the lead.",
+        "D": "Effort changes how much the model reasons per response; it is not a turn limit.",
+        "E": "A prompt request is not a bound; the subagent can still loop."
+      },
+      "difficulty": 2,
+      "mindset": "Bound the component that runs away, and the whole run, with real limits.",
+      "tags": [
+        "agent-sdk",
+        "subagents",
+        "max-turns",
+        "max-budget-usd"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/python",
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop"
+      ]
+    },
+    {
+      "id": "v-d1-n1-028",
+      "taskStatementId": "1.3",
+      "stem": "Customers ask about orders by email address, and the agent can search orders and ask the customer clarifying questions. An order-support agent ran until it hit the harness limit of 40 iterations. The trace (abridged):\n\n```text\n#3  tool_use search_orders {\"email\": \"j.doe@exmple.com\"}\n#3  tool_result []\n#4  tool_use search_orders {\"email\": \"j.doe@exmple.com\"}\n#4  tool_result []\n#5  tool_use search_orders {\"email\": \"j.doe@exmple.com\"}\n#5  tool_result []\n... same call repeated through #40\n```\n\nWhich pattern is missing, and what is the BEST correction?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Context-window management: compact the history every five iterations so the earlier empty results stop distracting the model from the answer."
+        },
+        {
+          "id": "B",
+          "text": "Subagent isolation: delegate each search to a fresh subagent so that a repeated failure in one context cannot influence the next attempt."
+        },
+        {
+          "id": "C",
+          "text": "Memory: store each failed search in the memory tool so that a later session can avoid running the same query again for this customer."
+        },
+        {
+          "id": "D",
+          "text": "Loop termination: return an informative \"no orders for this email; check spelling or ask for an order id\" result, and stop on repeated calls."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The loop has no way to make progress or end: an empty `[]` gives the model nothing to act on, and the harness never notices the identical repeated call. The fix is on the **termination** side of the tool-use loop: make the tool's empty result actionable (what was searched, what to try, when to ask the user), and add a harness rule that detects repeated identical calls or a lack of progress and ends the run with a clear outcome. The 40-iteration cap is only a last-resort safety net.",
+      "whyWrong": {
+        "A": "The history is small; the problem is that each result gives no new information and nothing stops the repetition.",
+        "B": "Fresh subagents would repeat the same unproductive search; isolation does not create progress.",
+        "C": "Cross-session memory does not stop the loop happening now; this session needs a termination condition."
+      },
+      "difficulty": 2,
+      "mindset": "Loops end when results guide the next step and the harness detects no progress.",
+      "tags": [
+        "loop-termination",
+        "trace-diagnosis",
+        "tool-results"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ]
+    },
+    {
+      "id": "v-d1-n1-029",
+      "taskStatementId": "1.3",
+      "stem": "A harness started failing intermittently after a new `geocode` tool was added. The log for one failed iteration:\n\n```text\nassistant: tool_use id=toolu_A get_weather {\"city\":\"Lyon\"}\n           tool_use id=toolu_B geocode {\"q\":\"Lyon\"}\nharness:  geocode raised TimeoutError -> caught, logged, skipped\nuser:     tool_result toolu_A {\"temp_c\": 14}\nAPI 400:  tool_use ids were found without tool_result blocks\n          immediately after: toolu_B\n```\n\nWhat is the defect, and what is the fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The two tool calls must run sequentially; process `toolu_A`, call the API again, and only then let Claude retry `toolu_B`."
+        },
+        {
+          "id": "B",
+          "text": "The exception path drops `toolu_B`'s result; return a `tool_result` with `is_error: true` and the timeout."
+        },
+        {
+          "id": "C",
+          "text": "`geocode` needs a longer timeout so that it never raises; the API rejects requests whenever any tool call in the turn fails to finish."
+        },
+        {
+          "id": "D",
+          "text": "The harness should retry the whole API request from the previous user message, so Claude issues fresh tool calls without the timeout."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Every `tool_use` block in an assistant message must be answered by a matching `tool_result` in the next user message. The harness's exception handler swallows the timeout and sends nothing for `toolu_B`, so the API rejects the request. Return a `tool_result` for `toolu_B` with `is_error: true` and a short message (\"geocoding timed out; retry or ask for coordinates\") so Claude can recover.",
+      "whyWrong": {
+        "A": "Sequential execution does not remove the requirement; the unanswered `toolu_B` would still break the next request.",
+        "C": "A longer timeout reduces how often it happens, but any failure would still produce the same 400; errors must be reported, not avoided.",
+        "D": "Replaying hides the defect and repeats work; the missing `tool_result` is the bug to fix."
+      },
+      "difficulty": 1,
+      "mindset": "Failed tools still owe the model a tool_result.",
+      "tags": [
+        "tool-use",
+        "trace-diagnosis",
+        "error-handling"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ]
+    },
+    {
+      "id": "v-d1-n1-030",
+      "taskStatementId": "1.3",
+      "stem": "An orchestrator runs three report-writing subagents in parallel. Each is told to keep notes in `notes.md` and drafts in `draft/`. Final reports contain paragraphs from the wrong topic, and one subagent's log shows it reading a draft it never wrote:\n\n```text\n[sub-2] Read draft/section.md   (written by sub-3 at 10:42:07)\n[sub-2] Edit notes.md           (also edited by sub-1 at 10:42:05)\n```\n\nWhich design pattern is misapplied, and what corrects it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Subagent isolation: the subagents share one working directory and file names; give each its own workspace or unique paths."
+        },
+        {
+          "id": "B",
+          "text": "Memory: notes should go in the memory tool rather than in a file, so that every subagent can read the others' progress safely."
+        },
+        {
+          "id": "C",
+          "text": "Loop termination: each subagent needs a lower turn limit so that it finishes before another subagent overwrites its files."
+        },
+        {
+          "id": "D",
+          "text": "Context-window management: the subagents' contexts are too full, so they confuse their own drafts with the drafts they read."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Subagents get their own *context*, but here they share the same *filesystem* paths, so state leaks between them through `notes.md` and `draft/`. That is an isolation failure. Give each subagent its own working directory (for example a separate worktree or `draft/<subagent>/`) and have it return only its result to the orchestrator, which assembles the final document.",
+      "whyWrong": {
+        "B": "A shared memory store would leak in the same way; the subagents need separate state, not a different shared store.",
+        "C": "Timing changes would only make the collisions less frequent; the shared paths remain.",
+        "D": "The logs show them reading each other's files; the contamination comes from shared files, not from full contexts."
+      },
+      "difficulty": 2,
+      "mindset": "Isolation covers files and state, not just context windows.",
+      "tags": [
+        "subagent-isolation",
+        "trace-diagnosis",
+        "orchestrator-subagents"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/subagents",
+        "https://code.claude.com/docs/en/worktrees"
+      ]
+    },
+    {
+      "id": "v-d1-n1-031",
+      "taskStatementId": "1.3",
+      "stem": "A personal-assistant agent uses the memory tool. After two months, every session starts slowly and costs more. The trace for a new session shows:\n\n```text\nmemory.view /memories            -> 412 files\nmemory.view /memories/2026-09-14-transcript.md   (18,300 tokens)\nmemory.view /memories/2026-09-15-transcript.md   (21,050 tokens)\n... (agent reads 38 transcript files before replying \"Hi!\")\n```\n\nThe system prompt says: \"At the end of each conversation, save the full conversation to memory. At the start, review your memory.\" Which TWO changes BEST fix the memory design? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Store only durable, reusable facts (preferences, decisions, ongoing tasks) in small organized files, not full transcripts."
+        },
+        {
+          "id": "B",
+          "text": "Move to the model with the largest context window so all of the saved transcripts fit at the start of each session."
+        },
+        {
+          "id": "C",
+          "text": "Turn on compaction so the transcripts that the agent reads from memory are summarized once they are in context."
+        },
+        {
+          "id": "D",
+          "text": "Tell the agent to check the directory listing and open only the files relevant to the current request, rather than reading everything."
+        },
+        {
+          "id": "E",
+          "text": "Delete the memory directory every month, so that the agent starts each month with an empty memory and a fast first turn."
+        }
+      ],
+      "correct": [
+        "A",
+        "D"
+      ],
+      "explanation": "The memory tool is for **durable, selective** knowledge: a client-side file store that the agent views and updates. Saving whole transcripts and reading all of them at the start turns memory into context bloat. Keep memory files small and structured (facts, preferences, open tasks), and have the agent look at the directory and read only what the current task needs.",
+      "whyWrong": {
+        "B": "A bigger window postpones the problem and raises cost per session; the agent would still read thousands of irrelevant tokens.",
+        "C": "Compaction summarizes after the tokens have been loaded and paid for; the waste is reading them in the first place.",
+        "E": "Wiping memory throws away the useful facts along with the noise; the design should store less and read selectively."
+      },
+      "difficulty": 2,
+      "mindset": "Memory is for distilled facts, read on demand, not a transcript archive.",
+      "tags": [
+        "memory",
+        "trace-diagnosis",
+        "context-management"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool"
+      ]
+    },
+    {
+      "id": "v-d1-n1-032",
+      "taskStatementId": "1.3",
+      "stem": "The run had been going for about three hours. A code-migration agent processes a large repository file by file and keeps every `read_file` result in its history. After about 90 files, a response ends unexpectedly:\n\n```text\nusage: input_tokens=997,812  output_tokens=2,188\nstop_reason: model_context_window_exceeded\ncontent: [text \"Next I will update src/billing/inv\"]\n```\n\nThe harness treats the response as complete and moves on. Which TWO changes BEST address the diagnosis? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Raise `max_tokens` for each request so that the model has more room to finish its answer before the response is stopped."
+        },
+        {
+          "id": "B",
+          "text": "Handle `model_context_window_exceeded` explicitly: treat the response as truncated and do not continue as if it were complete."
+        },
+        {
+          "id": "C",
+          "text": "Manage context growth by clearing or summarizing old file contents (context editing or compaction) and keeping notes outside it."
+        },
+        {
+          "id": "D",
+          "text": "Retry the same request with exponential backoff, since a context overflow is a transient server condition that usually clears."
+        },
+        {
+          "id": "E",
+          "text": "Switch to a smaller model, which tokenizes the same files into fewer tokens and so leaves more room in the context window."
+        }
+      ],
+      "correct": [
+        "B",
+        "C"
+      ],
+      "explanation": "`model_context_window_exceeded` means the response filled the context window, so it must be treated as **truncated**. The underlying cause is unmanaged context growth: every file read stays in history. Clearing or summarizing stale tool results (context editing, compaction) and keeping progress notes outside the window lets the agent keep working, and the harness must handle this stop reason instead of advancing.",
+      "whyWrong": {
+        "A": "`max_tokens` limits output; here the input already fills the window, so a higher output limit has no room to use.",
+        "D": "The condition is deterministic: the same history overflows again on every retry.",
+        "E": "Tokenizer differences are not a context-management strategy, and the history would keep growing anyway."
+      },
+      "difficulty": 2,
+      "mindset": "When context fills, read the stop reason and prune the history.",
+      "tags": [
+        "context-window",
+        "stop-reasons",
+        "trace-diagnosis"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+        "https://platform.claude.com/docs/en/build-with-claude/context-editing"
+      ]
+    }
+  ]
+}

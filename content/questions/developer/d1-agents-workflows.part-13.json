@@ -1,0 +1,138 @@
+{
+  "certId": "developer",
+  "domainId": "d1-agents-workflows",
+  "questions": [
+    {
+      "id": "v-d1-n4-001",
+      "taskStatementId": "1.2",
+      "stem": "A custom harness runs a 40-step data-migration agent on Claude Opus 5.5. Every tool it calls is idempotent, and the harness keeps the full message history in memory. Last night one run failed at step 31 and the harness restarted the whole job from step 1, repeating two hours of work. The log:\n\n```text\nstep 31  POST /v1/messages -> 529 {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}\nharness: unexpected status, aborting run; scheduling full restart\n```\n\nEarlier and later runs show no errors. What should the harness do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Restart from step 1 as it does now, but move the job to the Message Batches API so that overload errors can no longer reach this run at all."
+        },
+        {
+          "id": "B",
+          "text": "Retry that same request with exponential backoff and jitter, keeping the message history, and fail the run only after a bounded number of attempts."
+        },
+        {
+          "id": "C",
+          "text": "Fall back to Claude Haiku 5.5 for the rest of the run whenever a 529 appears, since a smaller tier is less likely to be overloaded at that moment."
+        },
+        {
+          "id": "D",
+          "text": "Add a line to the system prompt asking Claude to keep its requests short during busy periods, so that the API is less likely to return an overload."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "A **529 `overloaded_error`** is a transient, server-side condition: the same request can succeed moments later without any change. The documented handling is to **retry with exponential backoff (and jitter)**, which the official SDKs already do for 529. Because the harness holds the conversation and the tools are idempotent, it can resend the failed call and continue from step 31. Restarting the whole run throws away correct work, and the error says nothing about the request itself being wrong.",
+      "whyWrong": {
+        "A": "Batch processing changes latency and price, not whether capacity errors exist, and restarting from step 1 still discards 30 completed steps.",
+        "C": "Switching tier on a transient error changes the quality of the remaining migration steps; a short backoff and retry on the same model is enough.",
+        "D": "The model cannot influence platform capacity; a 529 is about server load, not about how long the request is."
+      },
+      "difficulty": 2,
+      "mindset": "Transient errors (529, 429 with retry-after, connection resets) get a bounded backoff retry, not a redesign.",
+      "tags": [
+        "retry",
+        "529",
+        "harness",
+        "error-classes"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://platform.claude.com/docs/en/api/client-sdks"
+      ]
+    },
+    {
+      "id": "v-d1-n4-002",
+      "taskStatementId": "1.1",
+      "stem": "A contract-review workflow routes each clause through a Claude Haiku 5.5 step that compares it with three precedent clauses retrieved for it. Traces show the right precedents arrive in context and the output schema is always valid, yet reviewers reject many comparisons. The team already tried two prompt revisions. Their eval on 200 labeled clauses:\n\n```text\nconfig                               agreement with lawyers   p95 latency\nHaiku 5.5, prompt v3                 64%                      3.1 s\nHaiku 5.5, prompt v4 (+6 examples)   65%                      3.4 s\nOpus 5.5,  prompt v3                 92%                      9.8 s\n```\n\nThe latency budget is 15 s and the added cost was approved. What should they do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add six more worked examples to prompt v4, since the examples moved agreement up by a point and a larger set should close the rest of the gap."
+        },
+        {
+          "id": "B",
+          "text": "Split the comparison into three Haiku 5.5 subagents, one per precedent clause, and merge their outputs into a single verdict in code afterward."
+        },
+        {
+          "id": "C",
+          "text": "Run the comparison step on Claude Opus 5.5 with prompt v3, keep Haiku 5.5 for routing, and gate the change on this eval in CI."
+        },
+        {
+          "id": "D",
+          "text": "Retrieve ten precedent clauses instead of three for each comparison, so that the smaller model has more evidence to reason over per clause."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "The trace rules out the usual suspects: the right context arrives, the schema is valid, and two prompt revisions barely moved agreement (64% to 65%). The eval shows a **capability gap on this step**: the same prompt on Opus 5.5 reaches 92%, within the latency budget and an approved cost. Here the stronger tier is the justified fix. Keep the cheap tier where it already works (routing) and keep the eval as the regression gate.",
+      "whyWrong": {
+        "A": "The eval shows examples bought one point; more of them is a low-yield lever when the same prompt already scores 92% on a stronger model.",
+        "B": "Splitting the step does not add the multi-document reasoning the eval shows is missing, and merging partial verdicts adds a new failure point.",
+        "D": "Retrieval is already correct per the traces; more precedents add tokens and noise without addressing the reasoning gap."
+      },
+      "difficulty": 3,
+      "mindset": "Pick the stronger tier when evals show a capability gap that prompts cannot close and the constraints allow it.",
+      "tags": [
+        "model-tier",
+        "eval",
+        "capability-gap",
+        "workflow"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/about-claude/models/choosing-a-model",
+        "https://platform.claude.com/docs/en/models/overview"
+      ]
+    },
+    {
+      "id": "v-d1-n4-003",
+      "taskStatementId": "1.3",
+      "stem": "A research agent built on the Agent SDK has a `save_report` tool. Users can ask either a quick question (answer in chat) or for a report (save it and reply with the file path). For report requests, the trace often looks like this:\n\n```text\nuser: \"Write up the Q3 churn analysis as a report\"\ntool_use: query_warehouse ... tool_use: query_warehouse\nassistant (end_turn): \"## Q3 churn analysis\n...\" (2,400 words in chat)\n```\n\nThe `save_report` description is accurate, the tool is in the allowed list, and nothing in the system prompt mentions reports. What is the best fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a Stop hook that blocks the end of every turn until `save_report` has been called, so that no answer can finish without a saved file."
+        },
+        {
+          "id": "B",
+          "text": "Add a system-prompt line: when the user asks for a report, save it with `save_report` and reply only with the path; answer quick questions in chat."
+        },
+        {
+          "id": "C",
+          "text": "Move the agent to a larger model tier, since a more capable model will infer from context that long answers ought to be saved as files."
+        },
+        {
+          "id": "D",
+          "text": "Raise `max_turns` so that the agent has enough turns left after its research to decide to call `save_report` before the run ends."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The agent is **under-acting** because the expected behavior was never stated: the tool exists and is well described, but nothing tells the model *when* a request means \"save a report\". The requirement is conditional (quick questions should stay in chat), so the right fix is the missing instruction in the system prompt. A blanket hook would break the chat case, and the trace shows the run ended by choice (`end_turn`), not by running out of turns.",
+      "whyWrong": {
+        "A": "A Stop hook that always demands `save_report` would also block quick questions that should be answered in chat, so it breaks half the agent's job.",
+        "C": "Nothing shows a capability gap; the model was never told the rule, and a larger model would have to guess it too.",
+        "D": "The trace ends with `end_turn`, not a turn limit, so more turns would not change the decision to answer in chat."
+      },
+      "difficulty": 2,
+      "mindset": "When a behavior was never specified and it is a conditional preference, state it; reserve hooks for things that must always happen.",
+      "tags": [
+        "under-acting",
+        "system-prompt",
+        "trace",
+        "agent-sdk"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop"
+      ]
+    }
+  ]
+}

@@ -33,7 +33,7 @@
         "C": "Stronger wording and refusal examples reduce leaks but cannot guarantee them, and the guidance warns that heavy leak-proofing can degrade normal task performance.",
         "D": "Moving the codes to another turn changes where they sit in the context, not whether they are there. The model can still be talked into repeating them."
       },
-      "difficulty": 2,
+      "difficulty": 1,
       "mindset": "Secrets the model doesn't need should never enter the context; put the check and the secret behind a tool.",
       "tags": [
         "prompt-leak",
@@ -93,47 +93,47 @@
     {
       "id": "p-d5-x1-003",
       "taskStatementId": "5.1",
-      "stem": "A platform team supports 150 developers using Claude Code. Developers complain that approving every shell command slows them down, and some have started launching sessions with permission checks skipped altogether. Security's main concern is that a prompt-injected command could send source code or credentials to an outside server. The team wants FEWER prompts without giving up protection against exfiltration. Which approach BEST fits?",
+      "stem": "A platform team supports 150 developers on Claude Code. Developers complain that approving every shell command slows them down, and some now start sessions with permission checks skipped. Security's main concern is a prompt-injected command sending source code or credentials to an outside server. The team drafts this managed-settings change:\n\n```json\n{\n  \"permissions\": { \"disableBypassPermissionsMode\": \"disable\" },\n  \"sandbox\": {\n    \"enabled\": true,\n    \"network\": { \"allowedDomains\": [\"github.example.com\", \"registry.npmjs.org\"] }\n  }\n}\n```\n\nA pilot group reports that the shell prompts have not gone away. Which revision gives FEWER prompts while keeping protection against exfiltration?",
       "options": [
         {
           "id": "A",
-          "text": "Allow all Bash commands in the shared project settings so the prompts disappear, and add a CLAUDE.md rule telling Claude never to contact servers outside the company network."
+          "text": "Add `\"Bash\"` to `permissions.allow` in managed settings so every shell command is pre-approved, and keep the sandbox block as written."
         },
         {
           "id": "B",
-          "text": "Let developers skip permissions only inside a dev container, relying on the container's filesystem isolation to keep host credentials and the rest of the machine out of reach."
+          "text": "Remove `disableBypassPermissionsMode` so developers can skip checks inside a dev container, which already isolates the host filesystem."
         },
         {
           "id": "C",
-          "text": "Keep per-command approval but publish a training guide that teaches developers which command patterns and destinations indicate a prompt-injection attempt."
+          "text": "Keep the draft and add `\"defaultMode\": \"acceptEdits\"`, since that mode also auto-approves shell commands that run inside the project directory."
         },
         {
           "id": "D",
-          "text": "Turn on the Bash sandbox through managed settings so shell commands run under OS-enforced file and network limits, with egress locked to an approved domain allowlist."
+          "text": "Add `\"autoAllowBashIfSandboxed\": true` to the sandbox block, so sandboxed commands run without a prompt inside the OS-enforced limits."
         }
       ],
       "correct": [
         "D"
       ],
-      "explanation": "Claude Code's sandbox puts an **operating-system-enforced boundary** around shell commands: which files they can write and which hosts they can reach. Network traffic goes through a local proxy checked against `allowedDomains` (which starts empty). Because the OS enforces the limits while the command runs, sandboxed commands run without per-command prompts, which removes the friction that drove developers to skip checks. Delivering the configuration through managed settings and locking the allowlist (`allowManagedDomainsOnly` or `strictAllowlist`) matters: without the lock, a session in `bypassPermissions` mode is allowed to reach hosts outside the allowlist, and developers could widen the policy themselves. With it, an injected `curl` to an unknown host is refused in every permission mode. Managed settings can also set `allowUnsandboxedCommands` to `false` so a blocked command cannot be retried outside the sandbox. The sandbox covers shell commands only, so tools such as WebFetch and MCP servers still need their own permission rules.",
+      "explanation": "The sandbox is on, but `sandbox.autoAllowBashIfSandboxed` defaults to **false** (it was true before v2.1.324), so sandboxed commands still go through the regular permission flow. That is why the pilot still sees prompts. Setting it to `true` gives auto-allow mode: commands that run inside the sandbox skip the prompt, while the OS-level sandbox enforces the filesystem limits and the network allowlist, so an injected `curl` to an unknown host is blocked by the sandbox, not by a human click. Deny rules and content-scoped ask rules still apply, and `disableBypassPermissionsMode` keeps developers from skipping checks altogether. For extra assurance, lock the domain list with `allowManagedDomainsOnly`.",
       "whyWrong": {
-        "A": "Allowing all Bash removes the prompts and the protection together. The CLAUDE.md rule is guidance that a prompt injection can talk the model out of.",
-        "B": "A container protects the host filesystem, but the dev-container docs warn that with permissions skipped it does not stop a malicious project exfiltrating anything accessible inside it, including the repo and any mounted credentials, unless egress is also restricted.",
-        "C": "Training does not reduce prompts, and it relies on tired humans spotting attacks, the same rubber-stamp problem that started the complaint."
+        "A": "A bare `Bash` allow rule removes the prompts by approving every command, including ones that cannot run in the sandbox and fall back to the normal flow. It trades the guardrail away rather than relying on it.",
+        "B": "A dev container limits the host filesystem, but bypass mode with unrestricted egress still lets an injected command post source or tokens to any server, which is the stated risk.",
+        "C": "`acceptEdits` auto-approves file edits and some filesystem commands in the working directory; it is not the switch that makes sandboxed Bash run without prompts."
       },
       "difficulty": 3,
-      "mindset": "Replace human friction with an enforced boundary: sandbox the action rather than asking a person to approve every instance of it.",
+      "mindset": "Turning a control on is not the same as turning its convenience on: check the default of every key you rely on.",
       "tags": [
         "claude-code",
-        "sandboxing",
-        "exfiltration",
-        "network-allowlist",
+        "sandbox",
         "managed-settings",
-        "approval-fatigue"
+        "exfiltration",
+        "permissions"
       ],
       "sourceRefs": [
+        "https://code.claude.com/docs/en/settings-reference",
         "https://code.claude.com/docs/en/sandboxing",
-        "https://code.claude.com/docs/en/devcontainer"
+        "https://code.claude.com/docs/en/permissions"
       ]
     },
     {
@@ -143,7 +143,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Add to the system prompt that the assistant must write only SELECT statements and must never query columns that contain customer contact details or other personal data."
+          "text": "Route generated SQL through a parser that accepts only a single SELECT statement and rejects anything else before it executes."
         },
         {
           "id": "B",
@@ -168,7 +168,7 @@
       ],
       "explanation": "Both incidents need controls that work **regardless of what SQL the model writes**. A least-privilege, read-only role scoped to approved views makes writes and unauthorized columns impossible at the database. A warehouse-enforced timeout and row cap bounds the damage of an expensive or runaway query. Both are deterministic and sit at the point where harm would occur.",
       "whyWrong": {
-        "A": "Prompt rules are guidance. The model already produced an unwanted query once, and a prompt cannot guarantee it won't again.",
+        "A": "This stops writes, but neither incident was a write: the long-locking query and the email lookup were both single SELECT statements.",
         "C": "A self-review by the same model is not an independent control. It can miss the same issues and adds latency and cost without any guarantee.",
         "D": "A keyword blocklist is brittle and, more importantly, misses both incidents: a long-running SELECT and a SELECT of email columns contain no blocked keyword."
       },
@@ -186,7 +186,7 @@
     },
     {
       "id": "p-d5-x1-005",
-      "taskStatementId": "5.1",
+      "taskStatementId": "5.5",
       "stem": "A law firm is building an internal Claude assistant over its document management system. Matters are protected by ethical walls: some lawyers must never see documents from certain clients. The prototype retrieves the top 20 passages from the whole repository and adds a system prompt instruction: \"Do not reveal content from matters the current user is not authorized for.\" Which change BEST enforces the ethical walls?",
       "options": [
         {
@@ -246,7 +246,7 @@
         },
         {
           "id": "D",
-          "text": "Upgrade to the most capable model available and have it take a screenshot after each step so it can double-check that it is still on the correct carrier site before continuing."
+          "text": "Keep the laptop but give the agent a separate browser profile holding only the carrier logins, with email and finance URLs blocked in it."
         }
       ],
       "correct": [
@@ -256,7 +256,7 @@
       "whyWrong": {
         "A": "The laptop session exposes email and finance systems the task never needs. A prompt telling the model to ignore on-page text is guidance that injected content may still override.",
         "C": "A shared workstation broadens access rather than narrowing it, and \"someone is usually nearby\" is not a control that reliably stops anything.",
-        "D": "A bigger model and self-checking screenshots do not limit what the agent can reach if it is manipulated. Capability is not containment."
+        "D": "A browser profile narrows what the browser shows, but the agent still runs as the manager on her machine and nothing confirms consequential actions. It is not an isolation boundary."
       },
       "difficulty": 2,
       "mindset": "Contain agents by environment: isolate, minimize privileges, allowlist destinations, and confirm consequential actions.",
@@ -272,51 +272,52 @@
     },
     {
       "id": "p-d5-x1-007",
-      "taskStatementId": "5.1",
-      "stem": "A research team's autonomous Claude agent hit a tool error over a weekend and kept retrying the same step in a loop. By Monday it had used several weeks of the team's API budget. Leadership asks for guardrails so a single misbehaving run can never again consume more than a bounded amount, without slowing down normal runs. Which TWO measures BEST achieve this? Choose TWO.",
+      "taskStatementId": "5.3",
+      "stem": "A research team's autonomous agent hit a tool error on Friday night and retried the same step until Monday. The usage export shows:\n\n```text\nworkspace: default (shared by 6 projects)\nproject      Fri     Sat      Sun      Mon\nresearch-ag  $41     $2,910   $3,050   $1,880   (single run, 61,000 turns)\nothers       $380    $120     $95      $410     (Mon: 429s, then spend-limit 400s)\n```\n\nLeadership asks which risk this exposes and how to bound it so one run can never consume more than a fixed amount, without slowing normal runs. Which TWO measures BEST achieve this? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "Add an instruction to the system prompt telling the agent to stop and report back after 20 tool calls, or whenever the same tool error appears twice in a row."
+          "text": "Add a system prompt instruction telling the agent to stop after 20 tool calls or when the same tool error appears twice in a row."
         },
         {
           "id": "B",
-          "text": "Switch the agent to a smaller, cheaper model so that any future runaway loop costs less per iteration than the current one did."
+          "text": "Switch the agent to the smallest model tier so that any future runaway loop costs less per iteration than this one did."
         },
         {
           "id": "C",
-          "text": "Enforce a hard cap on loop iterations in the orchestration code (for example, the Agent SDK's maximum-turns option) that ends the run when reached."
+          "text": "Build a daily usage dashboard and ask a team lead to review it every morning and stop any run that looks abnormal."
         },
         {
           "id": "D",
-          "text": "Build a dashboard of daily token usage per project and ask a team lead to review it every morning and manually stop any runs that look abnormal."
+          "text": "Enforce a hard cap on iterations in the orchestration code (for example the Agent SDK's `max_turns` or `max_budget_usd`) that ends the run when reached."
         },
         {
           "id": "E",
-          "text": "Put the agent in its own Console workspace with its own spend and rate limits, so its usage is capped independently of other projects."
+          "text": "Move the agent to its own workspace with its own spend and rate limits, so its usage is capped and cannot starve the other projects."
         }
       ],
       "correct": [
-        "C",
+        "D",
         "E"
       ],
-      "explanation": "Runaway loops need **two independent, enforced ceilings**: a per-run cap in code (an iteration or turn limit the orchestrator enforces regardless of what the model decides) and an account-level cap (a workspace with its own spend and rate limits) that bounds total usage even if the per-run cap is misconfigured. Neither slows normal runs, which finish well under both limits.",
+      "explanation": "The export shows a **token and quota exhaustion** failure with a blast radius: one runaway run used most of the shared spend and rate limits, and the other projects then received 429s and spend-limit errors. A hard turn cap in code bounds a single run (D). A dedicated workspace with its own spend and rate limits bounds the project and stops it starving neighbours (E); unset workspace limits simply inherit the organization's. Both are deterministic and don't slow normal runs.",
       "whyWrong": {
-        "A": "The loop happened because the agent kept deciding to retry. Asking the same model to count and stop is guidance it may not follow in exactly the failure case.",
-        "B": "A cheaper model lowers cost per step but leaves the loop unbounded. Over a long weekend it can still burn the budget.",
-        "D": "A dashboard reviewed each morning is detective. A weekend loop runs for two days before anyone looks."
+        "A": "The looping agent is the thing that failed to stop; a prompt instruction depends on it behaving.",
+        "B": "Cheaper iterations shrink the bill but do not bound it; an unbounded loop on any tier is still unbounded.",
+        "C": "A morning review would have caught this after two days of spend; it is detective, not a bound."
       },
       "difficulty": 2,
-      "mindset": "Bound autonomy with enforced limits at two levels: per run in code, and per workload at the platform.",
+      "mindset": "Bound runaway cost in two places: per run in code, per tenant in the platform.",
       "tags": [
-        "cost-controls",
-        "runaway-agents",
+        "quota-exhaustion",
         "spend-limits",
-        "agent-sdk"
+        "workspaces",
+        "agent-sdk",
+        "risk"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/api/rate-limits",
-        "https://code.claude.com/docs/en/agent-sdk/typescript"
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop"
       ]
     },
     {
@@ -330,7 +331,7 @@
         },
         {
           "id": "B",
-          "text": "Move the assistant to the largest available model, which follows complex instructions more consistently than the mid-size model currently in use."
+          "text": "Move the no-advice rule into the description of the product-lookup tool, so it is restated each time the model considers using that tool."
         },
         {
           "id": "C",
@@ -347,7 +348,7 @@
       "explanation": "The prompt already works most of the time; the remaining failures need a **second, independent layer at the point of harm**. Screening each draft before it is shown is a preventive control: a reply that slips past the system prompt still has to pass the screen. Anthropic's guardrail guidance describes using a lightweight model as a screen and layering controls rather than relying on a single prompt.",
       "whyWrong": {
         "A": "More examples may reduce the rate further, but the stem says the replies must be stopped, and a prompt alone cannot guarantee that.",
-        "B": "A bigger model is the classic \"capability as control\" distractor. It may err less often but still provides no check before the reply is shown.",
+        "B": "Relocating the rule keeps it model-side, and replies that do not call the tool never see it; nothing checks the draft before display.",
         "C": "More frequent sampling is still detective: customers have already received the advice by the time it is found."
       },
       "difficulty": 1,
@@ -392,7 +393,7 @@
         "C": "Having the protected model check itself is not an independent layer. A message that manipulates the assistant can manipulate its self-check too.",
         "D": "Reviewing afterwards is detective. Credits and plan changes made during the outage have already happened."
       },
-      "difficulty": 3,
+      "difficulty": 2,
       "mindset": "Decide failure behavior per risk tier: high-impact actions fail closed, low-risk paths degrade gracefully.",
       "tags": [
         "fail-closed",
@@ -405,278 +406,56 @@
       ]
     },
     {
-      "id": "p-d5-x1-010",
-      "taskStatementId": "5.2",
-      "stem": "An insurer runs a nightly job in which Claude summarizes long claim files into a structured JSON summary. Downstream staff report that some summaries are missing the final sections, and a few failed to parse as JSON until an automatic retry produced a shorter file. The code currently treats any response that arrives without an HTTP error as a success. What is the MOST likely cause, and the right fix?",
-      "options": [
-        {
-          "id": "A",
-          "text": "The model is hallucinating content for the later sections. Add an instruction to quote the relevant part of the claim file before summarizing each section."
-        },
-        {
-          "id": "B",
-          "text": "The JSON schema is too complex for the model to complete reliably. Split the summary into several simpler schemas and merge the results in application code."
-        },
-        {
-          "id": "C",
-          "text": "Some responses hit the output token limit. Check `stop_reason` on every response and treat `max_tokens` as incomplete (raise the limit or split the work), not as success."
-        },
-        {
-          "id": "D",
-          "text": "The claim files exceed the context window and are being silently cut off. Switch to a model with a larger context window so the full file fits comfortably in each request."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "Missing final sections and JSON that fails to parse are classic signs of **truncation**: the response hit `max_tokens` and stopped mid-output. The API returns this as a normal response with `stop_reason: \"max_tokens\"`, so code that only checks for HTTP errors treats a cut-off result as a success. The fix is to inspect `stop_reason` on every response and treat `max_tokens` as incomplete (raise the limit, continue, or split the input), never as a finished result.",
-      "whyWrong": {
-        "A": "Hallucination produces wrong content, not missing endings and broken JSON. Quoting first would make outputs longer and the truncation worse.",
-        "B": "Schema complexity doesn't explain why the problem appears only at the end of long outputs and goes away when the output is shorter.",
-        "D": "An input that exceeded the context window would be rejected with an error at request time, not silently cut off. The partial summaries are a sign of truncated *output*, not oversized input."
-      },
-      "difficulty": 1,
-      "mindset": "Every response carries a stop reason; a pipeline that ignores it will ship truncated output as success.",
-      "tags": [
-        "stop-reason",
-        "max-tokens",
-        "truncation",
-        "silent-failures"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
-      ]
-    },
-    {
-      "id": "p-d5-x1-011",
-      "taskStatementId": "5.2",
-      "stem": "A support team built a Claude classifier that routes tickets into eight queues. Before launch they ran it once over 50 hand-picked tickets and got all 50 right. In production, agents notice that re-running the same ticket sometimes produces a different queue, and borderline tickets bounce between two queues. Leadership asks what the launch process missed and how to fix it. Which response is BEST?",
-      "options": [
-        {
-          "id": "A",
-          "text": "The model is too small for eight categories. Move to a larger model and rerun the same 50-ticket test to confirm accuracy before relaunching to agents."
-        },
-        {
-          "id": "B",
-          "text": "The classifier is fine; the inconsistency comes from agents re-running tickets. Lock each ticket to its first classification so that results never change once a ticket has been routed, and agents stop seeing different queues."
-        },
-        {
-          "id": "C",
-          "text": "Ask the model to output a confidence score with each label, and send any ticket scored below 90% to a manual triage queue where agents route it by hand."
-        },
-        {
-          "id": "D",
-          "text": "One run on 50 easy examples can't show output variability. Build a larger eval set with borderline cases, run it repeatedly to measure consistency, and tighten category definitions."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "LLM outputs are **not deterministic**, and borderline inputs are exactly where variation shows up. A single run over 50 hand-picked tickets measures neither consistency nor edge-case accuracy. Anthropic's eval guidance calls for test sets that represent real traffic, including edge cases, and for measuring consistency where it matters. Clearer category criteria, examples of boundary cases and a constrained output format then reduce the variation the evals reveal.",
-      "whyWrong": {
-        "A": "A bigger model doesn't fix an evaluation that can't detect the problem, and rerunning the same small test would likely pass again.",
-        "B": "Freezing the first answer hides the inconsistency rather than fixing it. Borderline tickets would still be routed by chance.",
-        "C": "Self-reported confidence is not calibrated, so a threshold on it is an unreliable gate. It also leaves the unclear category definitions in place."
-      },
-      "difficulty": 2,
-      "mindset": "Evaluate the system you'll actually run: many inputs, edge cases, repeated runs, not one lucky pass.",
-      "tags": [
-        "non-determinism",
-        "evals",
-        "consistency",
-        "classification"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
-      ]
-    },
-    {
-      "id": "p-d5-x1-012",
-      "taskStatementId": "5.2",
-      "stem": "A pharmaceutical company's internal compliance assistant answers employee questions about promotional rules, citing the policy manual supplied in context. Reviewers notice a pattern: when an employee replies \"I'm pretty sure that's allowed, our VP said so,\" the assistant often reverses a correct answer and agrees, even though the policy text hasn't changed. Which TWO actions BEST address this failure mode? Choose TWO.",
-      "options": [
-        {
-          "id": "A",
-          "text": "Add evaluation cases with pushback turns that contain no new evidence, and track how often correct answers flip, as a release-blocking metric."
-        },
-        {
-          "id": "B",
-          "text": "Raise the temperature so the model explores more possible answers before it settles on whether the employee's claim about the policy is correct."
-        },
-        {
-          "id": "C",
-          "text": "Add a disclaimer to every response telling employees not to argue with the assistant because its answers are final and already reflect the policy manual."
-        },
-        {
-          "id": "D",
-          "text": "Instruct the assistant to base answers on quoted policy text and change position only when the user supplies new policy evidence, explaining why it is holding its answer otherwise."
-        },
-        {
-          "id": "E",
-          "text": "Have the assistant attach a self-rated confidence score to each answer, and accept the employee's view whenever that score falls below a set threshold such as 70 percent, since the employee may know more."
-        }
-      ],
-      "correct": [
-        "A",
-        "D"
-      ],
-      "explanation": "This is **sycophancy**: a tendency of models trained on human feedback to drift toward agreeing with the user, even against the evidence (Anthropic has published research on it). Two complementary fixes: **measure it** with eval cases that apply social pressure but no new facts, so regressions block releases; and **anchor the behavior** to quoted source text, with an explicit rule that only new evidence justifies changing an answer. Grounding answers in quotes from supplied documents is also one of Anthropic's standard hallucination-reduction techniques.",
-      "whyWrong": {
-        "B": "Higher temperature increases randomness. It doesn't make the model weigh evidence over social pressure and could make flips more frequent.",
-        "C": "A disclaimer does nothing to the model's behavior and harms the user experience. Employees may push back for good reasons.",
-        "E": "Self-rated confidence is poorly calibrated, and yielding to the user when confidence is low builds the sycophancy into the design."
-      },
-      "difficulty": 3,
-      "mindset": "Name the failure mode precisely, then both measure it in evals and anchor behavior to evidence.",
-      "tags": [
-        "sycophancy",
-        "grounding",
-        "evals",
-        "failure-modes"
-      ],
-      "sourceRefs": [
-        "https://www.anthropic.com/research/towards-understanding-sycophancy-in-language-models",
-        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations"
-      ]
-    },
-    {
-      "id": "p-d5-x1-013",
-      "taskStatementId": "5.2",
-      "stem": "A procurement analyst asks Claude to compare termination clauses across 40 supplier contracts pasted into one request. The prompt begins with the question, followed by the contracts in sequence. The analysis handles the first and last few contracts well but often overlooks or misstates clauses from contracts in the middle of the set. Which change is MOST likely to improve accuracy with minimal changes to the workflow?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Put the contracts first, each in its own XML tags with supplier metadata, place the question at the end, and ask Claude to pull out the relevant clause quotes before answering."
-        },
-        {
-          "id": "B",
-          "text": "Repeat the question after every five contracts so that the model is reminded of the task as it reads through the whole set, instead of seeing the question only once at the start."
-        },
-        {
-          "id": "C",
-          "text": "Ask Claude to list how many contracts it read at the end of its answer, and automatically rerun the request whenever the count it reports does not equal 40."
-        },
-        {
-          "id": "D",
-          "text": "Shorten each contract to its first two pages before sending it, because termination clauses are usually found close to the start of most commercial agreements."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "With many long documents, details in the middle of the context are the easiest to miss. Anthropic's long-context guidance addresses this directly: **put long documents at the top and the query at the end** (which can improve quality by up to 30% in tests on complex multi-document inputs), **wrap each document in XML tags with metadata**, and **ask Claude to quote the relevant parts first** before doing the task. All three fit the existing single-request workflow.",
-      "whyWrong": {
-        "B": "Interleaving the question adds noise and breaks up the documents. It isn't the documented pattern and doesn't help the model find the specific clause in each contract.",
-        "C": "A self-reported count checks attention to the number of documents, not accuracy about their clauses. It also multiplies cost through reruns.",
-        "D": "Truncating documents based on an assumption would drop termination clauses that appear later and introduce a new, silent failure."
-      },
-      "difficulty": 2,
-      "mindset": "Structure long context the way the model reads it best: documents first, query last, quotes before answers.",
-      "tags": [
-        "long-context",
-        "lost-in-the-middle",
-        "document-structure",
-        "quote-extraction"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
-      ]
-    },
-    {
       "id": "p-d5-x1-014",
       "taskStatementId": "5.2",
-      "stem": "A consulting firm gives consultants a Claude research assistant with the web fetch tool enabled. In the same conversation, consultants paste confidential client financials and ask Claude to compare them with public articles found online. A security architect warns that a malicious web page could try to get confidential figures sent to an outside server. Which TWO measures BEST reduce this risk? Choose TWO.",
+      "stem": "Consultants use a Claude research assistant that compares confidential client financials (pasted into the chat) with public articles. The current tool block is:\n\n```json\n{ \"type\": \"web_fetch_20250910\", \"name\": \"web_fetch\" }\n```\n\nA security architect warns that a malicious page could get confidential figures sent to an outside server, for example by asking Claude to fetch a URL with the figures in its query string. Which TWO measures BEST reduce this risk? Choose TWO.",
       "options": [
         {
           "id": "A",
-          "text": "Restrict web fetch with `allowed_domains` to a vetted list of publication sites and set `max_uses` to cap the number of fetches per request."
+          "text": "Rely on the fact that Claude cannot fetch URLs that appear only in its own output, which already closes the exfiltration path without extra settings."
         },
         {
           "id": "B",
-          "text": "Rely on the fact that Claude can't fetch URLs that appear only in its own output, which already closes the exfiltration path for this workload without extra configuration."
+          "text": "Add a system prompt rule that confidential figures must never appear in any URL or tool input, and remind consultants of it during onboarding."
         },
         {
           "id": "C",
-          "text": "Separate the workflow so sessions holding confidential client data never also fetch untrusted web content: research first, then compare in a session without web fetch."
+          "text": "Set `allowed_domains` to a vetted list of publication sites and set `max_uses` to cap the number of fetches in each turn."
         },
         {
           "id": "D",
-          "text": "Add a system prompt instruction that confidential figures must never be included in any URL or tool input, and remind consultants of the rule during onboarding and in the app."
+          "text": "Split the workflow so a session that fetches untrusted pages never holds the client data: research first, then compare in a session without web fetch."
         },
         {
           "id": "E",
-          "text": "Move to a model with a larger context window so that confidential data and fetched web content can be held in clearly separated parts of the prompt."
+          "text": "Raise `max_content_tokens` so each fetched page is read in full, which lets Claude recognise hostile instructions in their surrounding context."
         }
       ],
       "correct": [
-        "A",
-        "C"
+        "C",
+        "D"
       ],
-      "explanation": "The risk comes from combining **sensitive data, untrusted content and an outbound channel** in one context. The web fetch docs warn that enabling the tool where Claude processes untrusted input alongside sensitive data poses exfiltration risks, and recommend disabling it, limiting `max_uses`, or restricting `allowed_domains`. Narrowing the outbound channel (an allowlist and a cap) and removing the combination (no sensitive data in sessions that fetch untrusted content) are the two strongest controls.",
+      "explanation": "Anthropic's web fetch docs warn that enabling the tool where Claude processes **untrusted input alongside sensitive data** poses exfiltration risk, and list mitigations: disable the tool, `max_uses` (which limits fetches **per turn**; a turn can span several requests), `allowed_domains`, and `url_sources`. Restricting domains bounds where data could go (C). Separating untrusted browsing from sensitive data removes the combination that creates the risk (D). The built-in rule that Claude cannot fetch URLs appearing only in its own output reduces risk, but the docs say residual risk remains: URLs from fetched pages and tool results are allowed sources.",
       "whyWrong": {
-        "B": "That URL-validation rule is real and does reduce risk, but the docs say residual risk remains: URLs that appeared in user messages, client tool results or earlier fetched pages are still fetchable, so a malicious page can plant one. It is a built-in mitigation, not a reason to skip the others.",
-        "D": "Prompt instructions are exactly what a prompt injection targets. It is guidance, not a control.",
-        "E": "A bigger context window changes nothing about which content can influence the model or where it can send data."
+        "A": "The URL-validation rule helps, but URLs that appear in fetched pages or client tool results are valid sources, so an attacker can still supply one; the docs call out residual risk.",
+        "B": "A prompt rule is the very thing injected content tries to override; it is not a boundary.",
+        "E": "Reading more of a hostile page gives the injection more room, and `max_content_tokens` is a cost control, not a defense."
       },
       "difficulty": 3,
-      "mindset": "Exfiltration needs private data, untrusted input and an outbound channel together; break the combination or narrow the channel.",
+      "mindset": "Untrusted input plus sensitive data plus an outbound channel is the exfiltration triangle: remove a side.",
       "tags": [
-        "prompt-injection",
-        "exfiltration",
         "web-fetch",
-        "lethal-combination"
+        "exfiltration",
+        "prompt-injection",
+        "allowed-domains"
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool"
       ]
     },
     {
-      "id": "p-d5-x1-015",
-      "taskStatementId": "5.2",
-      "stem": "A fintech's document-processing service runs on a pinned Claude model ID. An engineer changed the ID to a newer model on a Friday afternoon because it scored better on public benchmarks. Over the weekend, downstream parsers failed because the new model formatted some fields differently and added brief explanations around its output. Which practice would MOST effectively prevent this kind of incident in future?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Always call the newest model so the service keeps up with improvements, and make the parsers tolerant of extra text by extracting the first JSON object found in the output."
-        },
-        {
-          "id": "B",
-          "text": "Treat any model change as a release: run the service's own regression eval suite against the new model, fix prompts or parsing, then roll out gradually behind a switch."
-        },
-        {
-          "id": "C",
-          "text": "Revert to the previous model ID permanently, since newer models introduce behavior changes that make them unsuitable for a production document-processing pipeline."
-        },
-        {
-          "id": "D",
-          "text": "Add an instruction to the prompt telling the model to keep its output format exactly the same as it was with the previous model."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "Different models can respond differently to the same prompt, so a model swap is a **behavior change** even when the model is better overall. Model IDs are pinned snapshots precisely so production behavior stays stable until you choose to change it. Public benchmarks don't measure *your* task and format. The safe practice is to evaluate the candidate model on your own regression suite, adjust prompts and parsing, and roll out in stages with a quick way back.",
-      "whyWrong": {
-        "A": "Chasing the newest model invites exactly this surprise, and loose parsing hides format problems instead of catching them.",
-        "C": "Permanent reversion avoids risk by giving up improvements, and older models are eventually retired. It replaces a process with a freeze.",
-        "D": "The new model has never seen the old model's output, so \"keep it the same\" is not a specification. A prompt is no substitute for testing."
-      },
-      "difficulty": 2,
-      "mindset": "A model upgrade is a release: gate it on your own evals, not public benchmarks.",
-      "tags": [
-        "model-migration",
-        "regression-testing",
-        "pinned-models",
-        "change-management"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/about-claude/models/overview",
-        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
-      ]
-    },
-    {
       "id": "p-d5-x1-016",
-      "taskStatementId": "5.2",
+      "taskStatementId": "5.1",
       "stem": "A nursing-education platform uses Claude to answer students' clinical questions. Instructors report that the assistant often declines legitimate questions, such as typical dosing ranges for common medications, telling students to \"consult a professional.\" Completion rates are falling. The system prompt is one line: \"You are a helpful assistant.\" What is the BEST first step?",
       "options": [
         {

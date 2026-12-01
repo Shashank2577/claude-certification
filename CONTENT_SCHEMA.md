@@ -5,12 +5,14 @@ All study content lives in `content/` as JSON. The app reads it at build/run tim
 ## content/certs.json
 ```json
 [{
-  "id": "foundations",                 // "foundations" | "professional"
+  "id": "foundations",                 // "foundations" | "professional" | "associate" | "developer"
   "name": "Claude Certified Architect – Foundations",
   "tagline": "string",
   "description": "string (markdown ok)",
   "examInfo": {
-    "questionCount": 60, "durationMinutes": 120, "passingScore": 720, "scoreScale": "100-1000",
+    "questionCount": 70,               // items on the real exam, scored + unscored; mocks use this many and score all
+    "scoredCount": 60,                 // optional: items the real exam scores (display only)
+    "durationMinutes": 120, "passingScore": 720, "scoreScale": "100-1000",
     "format": "string", "delivery": "string", "cost": "string", "prerequisites": "string",
     "retakePolicy": "string", "sourceUrl": "https://...", "verified": true, "notes": "string"
   },
@@ -20,7 +22,9 @@ All study content lives in `content/` as JSON. The app reads it at build/run tim
     "weight": 27,                      // percent of exam
     "summary": "string",
     "color": "#hex",
-    "taskStatements": [{ "id": "1.1", "text": "string" }]
+    "taskStatements": [{ "id": "1.1", "text": "string", "weight": 7.4 }]
+    // weight is optional (any unit, only ratios matter). Mocks draw a domain's seats in proportion to it
+    // when EVERY task in the domain has a positive weight; otherwise they spread evenly across tasks.
   }],
   "scenarios": [{ "id": "s1", "title": "string", "description": "string" }]   // exam scenario contexts, if any
 }]
@@ -49,7 +53,7 @@ All study content lives in `content/` as JSON. The app reads it at build/run tim
 
 ## content/questions/{certId}/{domainId}.part-N.json
 The loader reads `{domainId}.json` first if it exists, then every `{domainId}.part-N.json` in
-name order. Batches of 15-25 live in part files; the whole bank uses the `.part-N.json` form.
+name order (N must be digits; the loader reads nothing else). Batches of 15-25 live in part files; the whole bank uses the `.part-N.json` form.
 
 ```json
 {
@@ -89,11 +93,14 @@ name order. Batches of 15-25 live in part files; the whole bank uses the `.part-
 ```json
 {
   "candidateReports": [{ "source": "string", "url": "https://...", "cert": "foundations", "summary": "string", "tips": ["string"] }],
-  "mindsetPrinciples": [{ "id": "string", "title": "string", "body": "string", "example": "string" }],
-  "examDayChecklist": ["string"],
-  "commonMistakes": ["string"]
+  "mindsetPrinciples": [{ "id": "string", "title": "string", "body": "string", "example": "string", "certIds": ["developer"] }],
+  "examDayChecklist": ["string", { "text": "string", "certIds": ["associate"] }],
+  "commonMistakes": ["string", { "text": "string", "certIds": ["professional"] }]
 }
 ```
+`certIds` is optional on every principle, checklist item and mistake. Missing or empty means the item shows for every
+cert; otherwise it shows only when the learner's active cert is listed. Checklist and mistake items may be a plain
+string (global) or `{ "text", "certIds" }`.
 
 ## content/study-plans.json
 ```json

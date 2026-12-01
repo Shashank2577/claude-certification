@@ -11,7 +11,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "test/**/*.test.ts"],
     // Database tests use an in-memory PGlite, never ./data or a real DATABASE_URL.
     env: { PGLITE_DIR: "memory://", DATABASE_URL: "", NETLIFY_DATABASE_URL: "", CONTENT_DIR: "content/_sample" },
     testTimeout: 30_000,

@@ -1,0 +1,714 @@
+{
+  "certId": "developer",
+  "domainId": "d6-prompt-context",
+  "questions": [
+    {
+      "id": "v-d6-n3-017",
+      "taskStatementId": "6.3",
+      "stem": "A team turns on structured outputs with this schema, and every request returns HTTP 400:\n\n```json\n{\"type\": \"object\", \"additionalProperties\": false,\n \"required\": [\"sku\", \"qty\", \"note\"],\n \"properties\": {\n   \"sku\":  {\"type\": \"string\", \"pattern\": \"^[A-Z]{3}-[0-9]{4}$\"},\n   \"qty\":  {\"type\": \"integer\", \"minimum\": 1, \"maximum\": 500},\n   \"note\": {\"type\": \"string\", \"maxLength\": 200}}}\n```\n\nWhich TWO changes make the request valid while still enforcing the business rules? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Drop `additionalProperties: false`, because structured outputs require objects to allow extra properties."
+        },
+        {
+          "id": "B",
+          "text": "Remove `minimum`, `maximum` and `maxLength` from the schema; these constraint keywords are not supported."
+        },
+        {
+          "id": "C",
+          "text": "Replace the `pattern` on `sku` with an `enum` of every valid SKU, because regex patterns are rejected."
+        },
+        {
+          "id": "D",
+          "text": "Validate the quantity range and note length in application code after parsing the structured response."
+        },
+        {
+          "id": "E",
+          "text": "Add the strict-tools beta header, which allows numeric range keywords inside structured output schemas."
+        }
+      ],
+      "correct": [
+        "B",
+        "D"
+      ],
+      "explanation": "Structured outputs support a subset of JSON Schema. Numerical constraints (`minimum`, `maximum`, `multipleOf`) and string length constraints (`minLength`, `maxLength`) are **not supported** and cause a 400. Remove them and enforce those rules in code after parsing: the schema guarantees shape, and the application guarantees business rules. You can also describe the limits in the field `description` to steer the model.",
+      "whyWrong": {
+        "A": "`additionalProperties: false` is required on objects; any other value is what is unsupported.",
+        "C": "Simple regex `pattern` constraints are supported, so the SKU format can stay in the schema.",
+        "E": "No header turns unsupported keywords on; structured outputs and strict tools are generally available and reject these keywords either way."
+      },
+      "difficulty": 3,
+      "mindset": "Keep the schema to the supported subset, and move range and length rules into code.",
+      "tags": [
+        "structured-outputs",
+        "json-schema",
+        "validation",
+        "400-errors"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+      ]
+    },
+    {
+      "id": "v-d6-n3-018",
+      "taskStatementId": "6.3",
+      "stem": "A tagging service asks Claude for a map of tag name to weight. The schema field is:\n\n```json\n\"weights\": {\"type\": \"object\", \"additionalProperties\": {\"type\": \"number\"}}\n```\n\nThe request is rejected; a teammate changes it to `{\"type\": \"object\", \"properties\": {}, \"additionalProperties\": false}`, and now `weights` is always `{}`. The tag names are not known in advance. How should the field be modeled?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Give `weights` a `properties` entry for every tag the service has ever seen, so that each known name has a slot in the object."
+        },
+        {
+          "id": "B",
+          "text": "Ask for the map as a JSON string inside a `weights_json` string field, and parse that string in application code afterwards."
+        },
+        {
+          "id": "C",
+          "text": "Keep the empty object and ask in the prompt for the model to fill it, since prompt instructions override the compiled grammar."
+        },
+        {
+          "id": "D",
+          "text": "Use an array of `{name, weight}` objects with both fields required, then build the map from that array in application code."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Structured outputs require `additionalProperties: false` on objects, so an open-ended map cannot be expressed. An object with empty `properties` can only ever be `{}`, which is exactly the observed output. The documented approach for dynamic keys is a **list of key/value objects**, for example `[{\"name\": ..., \"weight\": ...}]`, which you convert into a map after parsing.",
+      "whyWrong": {
+        "A": "Unknown future tags would still have no slot, and a huge optional property list pushes against the schema complexity limits.",
+        "B": "A JSON string inside a string field gives up the guarantee: the inner text is unconstrained and can fail to parse.",
+        "C": "The grammar constrains the output; no prompt instruction can make the model emit keys the schema does not allow."
+      },
+      "difficulty": 2,
+      "mindset": "Dynamic keys become an array of key/value objects under a strict schema.",
+      "tags": [
+        "structured-outputs",
+        "json-schema",
+        "dynamic-keys",
+        "data-modeling"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+      ]
+    },
+    {
+      "id": "v-d6-n3-019",
+      "taskStatementId": "6.3",
+      "stem": "A platform team auto-generates strict tools from an internal API catalog. One agent registers 18 tools with `strict: true`. Across them there are 22 optional parameters and 14 union-type fields, many inside deeply nested objects, so every explicit per-request limit is met. Requests still fail with HTTP 400: \"Schema is too complex for compilation.\" Which approach is the documented way out?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Merge all 18 tools into one strict tool whose input is a union of their schemas, so only a single strict tool is registered."
+        },
+        {
+          "id": "B",
+          "text": "Keep `strict: true` only on tools whose inputs must be exact, make optional parameters required where possible, and flatten nesting."
+        },
+        {
+          "id": "C",
+          "text": "Raise the request timeout so grammar compilation can finish, since the error is only a compile-time timeout on very large tool sets."
+        },
+        {
+          "id": "D",
+          "text": "Move every tool definition into the system prompt as JSON text, which avoids grammar compilation and keeps the same guarantees."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Beyond the explicit limits (20 strict tools, 24 optional parameters and 16 union-type parameters per request), the API enforces internal limits on compiled grammar size, because optional parameters, unions, nesting and tool count interact. Exceeding them returns \"Schema is too complex for compilation\" even when each explicit limit is met. The documented tips, in order: **mark only critical tools as strict**, **reduce optional parameters** (make them required with an explicit default), **simplify nested structures**, and if needed split strict tools across separate requests or subagents.",
+      "whyWrong": {
+        "A": "Union-type parameters are among the most expensive features to compile; one giant union tool makes the grammar larger, not smaller.",
+        "C": "This is a complexity limit, not a client timeout; no request setting lets an over-limit schema compile.",
+        "D": "Tools described as text are not tools, and text in the prompt carries no grammar guarantee at all."
+      },
+      "difficulty": 3,
+      "mindset": "Strictness has a budget; spend it on the tools where exact inputs matter.",
+      "tags": [
+        "strict-tools",
+        "structured-outputs",
+        "schema-complexity",
+        "tool-design"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+      ]
+    },
+    {
+      "id": "v-d6-n3-020",
+      "taskStatementId": "6.3",
+      "stem": "A legacy summarizer that does not use structured outputs asks for JSON in the prompt. The parser does `json.loads(text)` and fails on about 3% of responses. Logged failures look like this:\n\n````text\nHere is the summary you asked for:\n```json\n{\"title\": \"Q3 churn review\", \"bullets\": [\"...\", \"...\"]}\n```\n````\n\nWhich parsing approach is most robust here?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Retry every failed response with the same prompt until `json.loads` succeeds, since the wrapper text appears only on some runs."
+        },
+        {
+          "id": "B",
+          "text": "Strip the first and last lines of every response before parsing, since the wrapper is always exactly one line above and below."
+        },
+        {
+          "id": "C",
+          "text": "Ask the model in capital letters never to add any text around the JSON, and keep the parser unchanged for every response."
+        },
+        {
+          "id": "D",
+          "text": "Extract the fenced `json` block if one is present, else the outermost braces, then validate against the schema and route failures."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Without a grammar guarantee, free-text JSON needs **defensive parsing**: look for a fenced `json` block first, fall back to the outermost `{...}` span, parse, then validate against the expected schema and send anything that still fails to a bounded retry with the error or to review. Where the route supports it, structured outputs remove the problem at the source.",
+      "whyWrong": {
+        "A": "Unbounded retries pay again for a formatting quirk that a parser can handle, and they can loop forever.",
+        "B": "This breaks the 97% of responses that are bare JSON and any response whose wrapper is not exactly one line.",
+        "C": "Emphasis does not guarantee format; the parser must still cope with whatever arrives."
+      },
+      "difficulty": 2,
+      "mindset": "Parse free-text output defensively: find, extract, validate, then route failures.",
+      "tags": [
+        "defensive-parsing",
+        "json",
+        "response-validation",
+        "free-text-output"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency"
+      ]
+    },
+    {
+      "id": "v-d6-n3-021",
+      "taskStatementId": "6.3",
+      "stem": "An order agent's `place_order` tool has this input schema: `{\"sku\": string, \"qty\": integer}`. The tool is not marked strict. A downstream service crashed on this logged call:\n\n```json\n{\"type\": \"tool_use\", \"name\": \"place_order\",\n \"input\": {\"sku\": \"ABC-1001\", \"qty\": \"2\"}}\n```\n\nWhat is the best fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add a sentence to the tool description saying that `qty` must be an integer, and keep the tool definition otherwise unchanged."
+        },
+        {
+          "id": "B",
+          "text": "Force the tool with `tool_choice` set to this tool, so the model must follow the schema exactly every time it is used."
+        },
+        {
+          "id": "C",
+          "text": "Set `strict: true` on the tool so inputs match the schema, and still validate inputs at the service boundary before acting."
+        },
+        {
+          "id": "D",
+          "text": "Cast every incoming value to the declared type in the downstream service, and let any failed cast become a zero quantity."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Without `strict: true`, tool inputs usually follow the schema but are not guaranteed to, which is how `\"2\"` arrived as a string. **Strict tool use** constrains generation to the schema, so `qty` is always an integer. Validation at the service boundary still belongs there for business rules (stock, limits) that a schema cannot express.",
+      "whyWrong": {
+        "A": "A description improves the odds but guarantees nothing; type errors can still slip through.",
+        "B": "Forcing a tool chooses which tool runs, not how its inputs are typed; and forced `tool_choice` returns a 400 on several current models.",
+        "D": "Coercing a failed cast to zero hides errors and can place wrong orders silently."
+      },
+      "difficulty": 2,
+      "mindset": "Use strict tools for type guarantees and keep boundary validation for business rules.",
+      "tags": [
+        "strict-tools",
+        "tool-use",
+        "validation",
+        "type-safety"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use"
+      ]
+    },
+    {
+      "id": "v-d6-n3-022",
+      "taskStatementId": "6.3",
+      "stem": "A legacy moderation route, which does not use structured outputs, asks for one label from `allow`, `review` or `block`. Over a week, the label column contains:\n\n```text\nallow 61.0%   review 22.4%   block 14.1%   Block 1.1%\n\"review.\" 0.6%   \"I think this should be reviewed\" 0.5%   (empty) 0.3%\n```\n\nThe route must never auto-allow content it cannot classify. Which TWO changes belong in the handling code? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Normalize case, whitespace and trailing punctuation before matching, then accept only the three exact labels."
+        },
+        {
+          "id": "B",
+          "text": "Treat any response that still matches no label as `allow`, since unclassified content is usually harmless."
+        },
+        {
+          "id": "C",
+          "text": "Send responses that match no label after normalization to the review queue, and log them for prompt fixes."
+        },
+        {
+          "id": "D",
+          "text": "Pick the closest label by edit distance for every unmatched response, so that each item gets a label."
+        },
+        {
+          "id": "E",
+          "text": "Retry unmatched responses up to ten times, then drop the item from the moderation pipeline entirely."
+        }
+      ],
+      "correct": [
+        "A",
+        "C"
+      ],
+      "explanation": "Free-text labels need **normalization** (case, whitespace, punctuation) and an exact match against the allowed set, which recovers `Block` and `review.` safely. Anything still unmatched, such as the sentence or the empty reply, must fail safe: route it to human review rather than guess. Logging those cases shows where the prompt needs work. Where available, structured outputs with an `enum` would remove most of this at the source.",
+      "whyWrong": {
+        "B": "Defaulting unclassified content to `allow` breaks the stated rule and is the most dangerous failure mode.",
+        "D": "Edit distance can map a sentence to any label, including `allow`, which is a guess presented as a decision.",
+        "E": "Dropping items means some content is never moderated, and ten retries per item is costly for a formatting problem."
+      },
+      "difficulty": 3,
+      "mindset": "Normalize what you can match exactly, and fail safe on the rest.",
+      "tags": [
+        "defensive-parsing",
+        "classification",
+        "fail-safe",
+        "free-text-output"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency"
+      ]
+    },
+    {
+      "id": "v-d6-n3-023",
+      "taskStatementId": "6.3",
+      "stem": "A loan-review app uses structured outputs with a schema that includes a required string field `step_by_step_reasoning`, described as \"your full internal chain of thought before the decision\". Some responses now come back like this:\n\n```json\n{\"stop_reason\": \"refusal\",\n \"stop_details\": {\"category\": \"reasoning_extraction\"},\n \"content\": [{\"type\": \"text\", \"text\": \"{\\\"decision\\\": \\\"\"}]}\n```\n\nWhat is the best fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Replace that field with a short `rationale` that justifies the decision, and use adaptive thinking for reasoning instead."
+        },
+        {
+          "id": "B",
+          "text": "Retry the refused requests until one completes, since `reasoning_extraction` refusals happen only on a small fraction of calls."
+        },
+        {
+          "id": "C",
+          "text": "Make `step_by_step_reasoning` optional so the model can leave it empty when it would otherwise refuse, keeping the rest intact."
+        },
+        {
+          "id": "D",
+          "text": "Prefill the assistant turn with the opening of the JSON object, so the model is already committed to the schema before it starts."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "A schema property asking the model to write out its internal chain of thought can trigger a refusal with `stop_details.category: \"reasoning_extraction\"`. Refusals return HTTP 200 and the output may not match the schema, as here. Ask instead for a concise, user-facing `rationale` for the decision, and let adaptive thinking do the reasoning. Always check `stop_reason` before parsing.",
+      "whyWrong": {
+        "B": "The cause is the field's request, so retries keep hitting it and pay each time.",
+        "C": "Making the field optional keeps the request for internal reasoning in the schema, so the trigger remains.",
+        "D": "Assistant prefill returns a 400 on current models and is incompatible with structured outputs."
+      },
+      "difficulty": 3,
+      "mindset": "Ask for a justification, not a transcript of internal reasoning, and check stop_reason before parsing.",
+      "tags": [
+        "structured-outputs",
+        "refusals",
+        "stop-reason",
+        "schema-design"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+      ]
+    },
+    {
+      "id": "v-d6-n3-024",
+      "taskStatementId": "6.3",
+      "stem": "A form-filling service builds a fresh JSON schema on every request by reordering properties and inserting the current customer's custom field names, then sends it with structured outputs. Accuracy is fine, but p50 latency is much higher than in a test where the schema was held fixed. What is the most likely cause and fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Structured outputs always add the same fixed overhead, so the test must have used a smaller model; match the models and re-test."
+        },
+        {
+          "id": "B",
+          "text": "Large schemas count as input tokens, so latency scales with schema size; shorten every property description to one word."
+        },
+        {
+          "id": "C",
+          "text": "The service is hitting a rate limit on schema uploads; register each customer schema in advance through the Files API."
+        },
+        {
+          "id": "D",
+          "text": "Every new schema structure is compiled before generation, while a fixed schema hits a cached grammar; keep the structure stable."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The first request with a given schema pays an extra compilation step; compiled grammars are then **cached for 24 hours** from last use. Changing the JSON schema **structure** (or the set of tools) invalidates that cache, while changing only `name` or `description` fields does not. Rebuilding the structure per request means compiling on every request. Use one stable schema (for example, custom fields as a key/value array) so the grammar is reused.",
+      "whyWrong": {
+        "A": "The overhead is not fixed: it is paid on the first use of a structure and avoided when the cached grammar is reused.",
+        "B": "Schema size matters less than whether its structure changes, and shortening descriptions does not invalidate or create a cache hit.",
+        "C": "There is no schema upload step to rate-limit; schemas are sent inline and compiled grammars are cached server-side."
+      },
+      "difficulty": 2,
+      "mindset": "Hold the schema structure constant so its compiled grammar can be reused.",
+      "tags": [
+        "structured-outputs",
+        "latency",
+        "grammar-caching",
+        "schema-design"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs"
+      ]
+    },
+    {
+      "id": "v-d6-n3-025",
+      "taskStatementId": "6.1",
+      "stem": "A developer has spent two hours in Claude Code debugging a payment webhook. The fix is merged. They now want to start on an unrelated task: renaming a CSS theme across the frontend. The session's context is large and full of webhook logs. What should they do before starting the new task?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Run `/compact` first so the webhook work is summarized and carried forward into the theme task, in case it is needed later."
+        },
+        {
+          "id": "B",
+          "text": "Run `/clear` to start the new task in a fresh context, since nothing from the webhook session is relevant to the theme change."
+        },
+        {
+          "id": "C",
+          "text": "Keep going in the same session, since the 1M-token window has room for both tasks and the earlier logs do no harm at all."
+        },
+        {
+          "id": "D",
+          "text": "Paste a summary of the webhook fix into CLAUDE.md so the next task starts with that knowledge loaded into every session."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Claude Code's guidance is to **`/clear` between unrelated tasks**: stale context costs tokens on every later message and can distract the model. `/clear` itself costs nothing, while `/compact` is itself a large summarization request and is meant for continuing related work in a long session. Durable project knowledge belongs in CLAUDE.md, but a one-off bug fix is not that.",
+      "whyWrong": {
+        "A": "Compacting is for keeping related context; here it pays for a summary of work the new task does not need.",
+        "C": "Unrelated context still costs tokens on every message and can pull the model toward the webhook code.",
+        "D": "CLAUDE.md is loaded into every session, so filling it with one-off history wastes context permanently."
+      },
+      "difficulty": 1,
+      "mindset": "Unrelated next task: clear. Same task, long session: compact.",
+      "tags": [
+        "context-management",
+        "claude-code",
+        "clear-vs-compact",
+        "cost"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/costs",
+        "https://code.claude.com/docs/en/best-practices"
+      ]
+    },
+    {
+      "id": "v-d6-n3-026",
+      "taskStatementId": "6.1",
+      "stem": "A long-running procurement agent on the Claude API uses server-side compaction with a custom summarization prompt that already keeps supplier IDs and open orders intact. One problem remains: the rule \"never commit spend above $50,000 without approval\", stated once in the first user turn, is followed early on but ignored in the hours after a compaction. Which change fixes this most reliably?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Move the spending rule into the system prompt, which is sent unchanged on every request and is never summarized away."
+        },
+        {
+          "id": "B",
+          "text": "Lower the compaction trigger threshold so compaction runs more often and each summary covers a shorter stretch of history."
+        },
+        {
+          "id": "C",
+          "text": "Add the rule to the custom summarization prompt so that each summary repeats it in its own words for the next stretch."
+        },
+        {
+          "id": "D",
+          "text": "Tell the agent in the first turn to restate the rule in every reply, so the rule always sits in the recent part of history."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Compaction replaces older conversation turns with a summary, so a rule that lives only in an early user turn survives only as well as the summary paraphrases it. A standing constraint that must hold on every turn belongs in the **system prompt**: it is part of every request, it is not compacted, and it states the rule in your words rather than the summarizer's. Per-turn data stays in the user turns.",
+      "whyWrong": {
+        "B": "More frequent compaction summarizes more often and gives the rule more chances to be paraphrased away.",
+        "C": "This can help, but the rule still depends on a lossy summary each time; the system prompt carries it verbatim on every request.",
+        "D": "Restating the rule spends output tokens on every turn and still leaves it inside the history that compaction summarizes."
+      },
+      "difficulty": 2,
+      "mindset": "Rules that must always hold go in the system prompt, not in history that compaction rewrites.",
+      "tags": [
+        "compaction",
+        "context-management",
+        "system-prompt",
+        "agents"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/compaction",
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
+      ]
+    },
+    {
+      "id": "v-d6-n3-027",
+      "taskStatementId": "6.1",
+      "stem": "A coding agent answers \"where is rate limiting implemented?\" by grepping and reading files in its main conversation. A context breakdown after one such question:\n\n```text\nsystem + tools          18,000 tokens\nconversation so far     22,000\nsearch tool results    141,000   (37 files read, 3 relevant)\nfinal answer               900\n```\n\nThe main task needs only the conclusion and the three relevant paths. What is the best change?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Raise `max_tokens` so the model has room to write a full answer after reading all of those search results in context."
+        },
+        {
+          "id": "B",
+          "text": "Cache the search results with a breakpoint, so that repeating the same searches later in the session costs less."
+        },
+        {
+          "id": "C",
+          "text": "Tell the agent to read only the first 50 lines of each file it opens, so that each search result takes less space."
+        },
+        {
+          "id": "D",
+          "text": "Delegate exploration to a subagent with its own context, and have it return only the conclusion and the relevant paths."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Exploration noise dominates the window: 141,000 tokens to find three files. A **subagent** runs the search in its own context and returns only a compact result, so the main conversation keeps the conclusion without the 37 files of noise. This is the isolation pattern Claude Code recommends for investigation work that would otherwise fill the main context.",
+      "whyWrong": {
+        "A": "The answer was only 900 tokens; output room is not the problem, and the noise stays in context for every later turn.",
+        "B": "Caching lowers the cost of repeated tokens but keeps all of them in the window, where they still crowd the task.",
+        "C": "Truncated reads can miss the relevant code, and 37 partial files are still mostly noise in the main context."
+      },
+      "difficulty": 2,
+      "mindset": "Keep exploration noise out of the main context: delegate it and keep only the result.",
+      "tags": [
+        "subagents",
+        "context-isolation",
+        "context-management",
+        "agents"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/best-practices",
+        "https://code.claude.com/docs/en/context-window"
+      ]
+    },
+    {
+      "id": "v-d6-n3-028",
+      "taskStatementId": "6.1",
+      "stem": "A migration agent works through 400 database tables over several days. Each session ends with the context nearly full. The team currently compacts and continues, but after a few compactions the agent re-migrates tables it already finished. The repo is under git, and the agent can read and write files. What is the most reliable pattern?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Have the agent keep a progress file (done, in progress, next) and commit often; start each session in a fresh context that reads it."
+        },
+        {
+          "id": "B",
+          "text": "Compact more often with the default prompt, so that each summary covers fewer tables and loses less detail per compaction."
+        },
+        {
+          "id": "C",
+          "text": "Switch to a model with a larger context window so the whole multi-day run fits in one conversation without any compaction."
+        },
+        {
+          "id": "D",
+          "text": "Send the full list of 400 table names at the top of every request so the agent can always see what the overall scope is."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "For long work that spans several context windows, the prompting best practices suggest considering a **brand new context window rather than compaction**, with state kept outside the conversation: a structured progress file plus git history. A fresh session reads the progress file and git log and knows exactly what is done and what is next. Compaction summaries are lossy, which is how finished tables got forgotten.",
+      "whyWrong": {
+        "B": "More frequent lossy summaries compound the loss instead of preserving exact state.",
+        "C": "A multi-day, 400-table run exceeds any window, and recall degrades as context grows even before the limit.",
+        "D": "Scope is not the problem; the agent needs to know which tables are finished, which the list does not say."
+      },
+      "difficulty": 2,
+      "mindset": "Durable state lives in files and git, not in the conversation; fresh windows read it back.",
+      "tags": [
+        "long-horizon-agents",
+        "context-management",
+        "state-files",
+        "compaction"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+        "https://platform.claude.com/docs/en/build-with-claude/compaction"
+      ]
+    },
+    {
+      "id": "v-d6-n3-029",
+      "taskStatementId": "6.1",
+      "stem": "An agent on Claude Opus 5.5 runs 60-turn tool loops with adaptive thinking. Input tokens per turn keep climbing, and a breakdown at turn 45 shows prior-turn thinking blocks at about 55% of the context, more than the tool results. Recent reasoning matters for the next step, but reasoning from 30 turns ago does not. What is the best fix?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Turn thinking off for the loop, since thinking blocks from earlier turns are the main contributor to context growth here."
+        },
+        {
+          "id": "B",
+          "text": "Strip all thinking blocks from history in the client before each request, so that only the visible text is resent."
+        },
+        {
+          "id": "C",
+          "text": "Use context editing with `clear_thinking_20251015` and a `keep` setting, so only the most recent thinking turns are kept."
+        },
+        {
+          "id": "D",
+          "text": "Lower `max_tokens` on every turn, so that each turn's thinking is shorter and adds less to the context window over time."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "On Opus 4.5 and later models, prior thinking blocks are kept in context by default, so long tool loops accumulate them. **Context editing** with the `clear_thinking_20251015` strategy clears older thinking server-side while `keep` retains the most recent thinking turns, which is what the next step needs. The client keeps sending its full history; the API applies the edit before the model sees it.",
+      "whyWrong": {
+        "A": "Thinking is always on for Opus 5.5 and cannot be disabled; the problem is old thinking, not current thinking.",
+        "B": "Removing all thinking throws away the recent reasoning the next step depends on, and hand-editing history is error-prone.",
+        "D": "Thinking counts toward `max_tokens`, so a lower cap risks truncated turns while old blocks still accumulate."
+      },
+      "difficulty": 3,
+      "mindset": "Clear old thinking server-side and keep the recent turns the next step needs.",
+      "tags": [
+        "context-editing",
+        "adaptive-thinking",
+        "context-management",
+        "agents"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/context-editing",
+        "https://platform.claude.com/docs/en/build-with-claude/thinking"
+      ]
+    },
+    {
+      "id": "v-d6-n3-030",
+      "taskStatementId": "6.2",
+      "stem": "A support assistant's system prompt says \"Be concise.\" The eval suite shows two problems at once:\n\n```text\nticket type        target length      observed (median)   pass\npassword reset     2-3 sentences      9 sentences          31%\nrefund dispute     full policy steps  2 sentences          44%\n```\n\nWhich prompt revision addresses both problems?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Change \"Be concise\" to \"Be VERY concise\" so that the instruction carries more weight for the password-reset tickets."
+        },
+        {
+          "id": "B",
+          "text": "Remove the length instruction entirely and let the model judge length from the ticket text, which the model does well."
+        },
+        {
+          "id": "C",
+          "text": "Add a closing instruction asking the model to double-check that its answer is the right length before it sends the reply."
+        },
+        {
+          "id": "D",
+          "text": "Give an explicit output spec per ticket type, such as 2-3 sentences for resets and numbered policy steps for disputes."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "\"Be concise\" is vague, so the model's idea of concise does not match either target, too long for resets and too short for disputes. The prompting guidance is to be **explicit and specific about the desired output**: state the length or format for each case. Per-type specs fix both failures at once and make each criterion testable in the eval.",
+      "whyWrong": {
+        "A": "Emphasis does not define a target; it can shorten disputes further, which makes the second failure worse.",
+        "B": "Without a stated target the model has no way to know the team's length expectations for each type.",
+        "C": "A self-check against an undefined length still has no target to check against."
+      },
+      "difficulty": 1,
+      "mindset": "Replace a vague adjective with an explicit spec for each case the eval measures.",
+      "tags": [
+        "prompt-design",
+        "explicit-instructions",
+        "output-format",
+        "eval-table"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+        "https://platform.claude.com/docs/en/test-and-evaluate/define-success"
+      ]
+    },
+    {
+      "id": "v-d6-n3-031",
+      "taskStatementId": "6.2",
+      "stem": "A classifier's prompt includes three few-shot examples, all short English emails labeled `billing`. In evals, long emails, non-English emails and `technical` emails are often mislabeled `billing`, and outputs copy the examples' phrasing. What should the team change in the examples?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Replace all three examples with a single detailed example, so the model focuses on that one case and copies less of it."
+        },
+        {
+          "id": "B",
+          "text": "Use 3-5 examples that vary in length, language and label, including edge cases, and wrap them in `<example>` tags."
+        },
+        {
+          "id": "C",
+          "text": "Move the examples to the very end of the prompt, after the input, so they become the last thing the model reads."
+        },
+        {
+          "id": "D",
+          "text": "Keep the three examples and add a line that tells the model not to copy them, since they are only meant as illustrations."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "Few-shot examples are powerful, and the model follows them closely, so **non-diverse examples teach the wrong pattern**: here, that most emails are short, English and `billing`. The guidance is to make examples relevant, **diverse** (covering edge cases and varied enough that the model does not pick up unintended patterns) and clearly separated in `<example>` tags; 3-5 examples is the usual starting point.",
+      "whyWrong": {
+        "A": "One example narrows the pattern further and gives the model even more reason to copy it.",
+        "C": "Placement does not fix the bias in what the examples show, and putting them after the input blurs what to classify.",
+        "D": "A \"do not copy\" note fights the examples instead of fixing them; the skewed pattern remains."
+      },
+      "difficulty": 1,
+      "mindset": "Diverse, tagged examples teach the task; uniform ones teach a bias.",
+      "tags": [
+        "few-shot",
+        "prompt-design",
+        "examples",
+        "classification"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
+      ]
+    },
+    {
+      "id": "v-d6-n3-032",
+      "taskStatementId": "6.2",
+      "stem": "A product-description generator's prompt says: \"Do not use markdown. Do not use bullet points. Do not use headers.\" Output still often contains bullet lists. Which revision follows the prompting guidance most directly?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Write the positive version, such as \"Write in flowing prose paragraphs,\" and format the prompt itself in plain prose."
+        },
+        {
+          "id": "B",
+          "text": "Add \"NEVER\" in capital letters before each prohibition and repeat the full list once more at the end of the prompt."
+        },
+        {
+          "id": "C",
+          "text": "Strip markdown from every output in post-processing code, and leave the instructions in the prompt exactly as they are."
+        },
+        {
+          "id": "D",
+          "text": "Add a few-shot example of a bad bullet-list output labeled \"wrong\" so the model can see what to avoid in its replies."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "The guidance is to **tell Claude what to do instead of what not to do**: \"write in smoothly flowing prose paragraphs\" works better than a list of prohibitions. It also suggests matching the prompt's own style to the desired output, since a heavily formatted prompt pulls the output toward formatting.",
+      "whyWrong": {
+        "B": "Capitalized prohibitions are still prohibitions with no target described, and stronger emphasis can make the model over-react elsewhere.",
+        "C": "Post-processing hides the symptom and mangles structure instead of getting the format right from the model.",
+        "D": "Showing the unwanted format puts it in front of the model; describe and show the wanted format instead."
+      },
+      "difficulty": 1,
+      "mindset": "Describe the output you want; don't list the outputs you don't.",
+      "tags": [
+        "prompt-design",
+        "positive-instructions",
+        "output-format",
+        "formatting"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices"
+      ]
+    }
+  ]
+}

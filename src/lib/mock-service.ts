@@ -4,8 +4,8 @@ import { XP, type Reward } from "./gamification";
 import { matchScenario, mockXp, sampleMockQuestions, sampleScenarioMock, sanitizeMockState, scoreMock } from "./mock-core";
 import type { MockState } from "./quiz-types";
 import { recordActivity } from "./repo/activity";
-import { recordAttempt } from "./repo/attempts";
-import { createMockAttempt, getMockAttempt, markMockSubmitted, type MockAttempt } from "./repo/mock";
+import { recordAttempts } from "./repo/attempts";
+import { createMockAttempt, getMockAttempt, markMockSubmitted, mockSeenQuestions, type MockAttempt } from "./repo/mock";
 
 /** Time allowed for a mock: the real duration, scaled down when the bank is short. */
 export function mockDurationMinutes(examMinutes: number, examCount: number, actualCount: number): number {
@@ -17,18 +17,22 @@ export async function startMockAttempt(userId: number, certId: string): Promise<
   const cert = getCert(certId);
   if (!cert) return null;
   const questions = getCertQuestions(cert.id);
+  // Every item on the real exam, scored or not: mocks score all of them.
   const count = cert.examInfo.questionCount;
+  // Questions from earlier mocks are drawn only once the unseen ones run out.
+  const opts = { seen: await mockSeenQuestions(userId, cert.id) };
   // Like the real exam: questions grouped under a few randomly chosen scenarios, when the bank allows it.
   const scenarios = cert.scenarios ?? [];
   const byScenario =
     scenarios.length > 0
       ? sampleScenarioMock(
-          questions.map((q) => ({ id: q.id, domainId: q.domainId, scenarioId: matchScenario(q.scenario, scenarios) })),
+          questions.map((q) => ({ id: q.id, domainId: q.domainId, taskStatementId: q.taskStatementId, scenarioId: matchScenario(q.scenario, scenarios) })),
           cert.domains,
           count,
+          opts,
         )
       : null;
-  const ids = byScenario ?? sampleMockQuestions(questions, cert.domains, count);
+  const ids = byScenario ?? sampleMockQuestions(questions, cert.domains, count, opts);
   if (ids.length === 0) return null;
   const minutes = mockDurationMinutes(cert.examInfo.durationMinutes, cert.examInfo.questionCount, ids.length);
   return createMockAttempt(userId, cert.id, ids, minutes * 60_000);
@@ -50,23 +54,27 @@ export async function finalizeMock(userId: number, attempt: MockAttempt, clientS
   if (!ok) return null;
 
   // Answered questions feed mastery like practice; skipped ones don't count against you twice.
-  for (const p of result.perQuestion) {
-    const q = qmap.get(p.id);
-    const sel = state.answers[p.id];
-    if (!q || !sel?.length) continue;
-    await recordAttempt({
-      userId,
-      questionId: q.id,
-      certId: q.certId,
-      domainId: q.domainId,
-      taskId: q.taskStatementId,
-      selected: sel,
-      correct: p.correct,
-      ms: state.timeMs[p.id] ?? 0,
-      mode: "mock",
-      sessionId: attempt.id,
-    });
-  }
+  await recordAttempts(
+    result.perQuestion.flatMap((p) => {
+      const q = qmap.get(p.id);
+      const sel = state.answers[p.id];
+      if (!q || !sel?.length) return [];
+      return [
+        {
+          userId,
+          questionId: q.id,
+          certId: q.certId,
+          domainId: q.domainId,
+          taskId: q.taskStatementId,
+          selected: sel,
+          correct: p.correct,
+          ms: state.timeMs[p.id] ?? 0,
+          mode: "mock" as const,
+          sessionId: attempt.id,
+        },
+      ];
+    }),
+  );
   const answered = result.perQuestion.filter((p) => (state.answers[p.id]?.length ?? 0) > 0).length;
   const minutes = Math.min((Date.now() - attempt.startedAt) / 60_000, (attempt.endsAt - attempt.startedAt) / 60_000 + 1);
   return recordActivity(userId, {

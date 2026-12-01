@@ -3,141 +3,6 @@
   "domainId": "d8-tools-mcp",
   "questions": [
     {
-      "id": "v-d8-g2-001",
-      "taskStatementId": "8.2",
-      "scenario": "A platform team writes an internal MCP server in Python that Claude Code launches locally over stdio. While debugging a caching bug in the server, a developer adds print() statements that dump internal state. After that, the /mcp panel shows the server dropping mid-session exactly when the cache code path runs, and nothing is wrong at the API layer.",
-      "stem": "What should they do to keep the diagnostic output without breaking the connection?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Send diagnostics to stderr and reserve stdout for newline-delimited JSON-RPC protocol messages only."
-        },
-        {
-          "id": "B",
-          "text": "Prefix each debug line with a marker such as \"DEBUG:\" so the client's parser can recognize and skip it."
-        },
-        {
-          "id": "C",
-          "text": "Increase the server startup timeout so the client has time to resynchronize after unexpected output."
-        },
-        {
-          "id": "D",
-          "text": "Switch the server to Streamable HTTP so that logs and protocol traffic travel over separate channels."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "On the stdio transport, the client launches the server as a subprocess and speaks newline-delimited JSON-RPC over stdin/stdout. **stdout must contain only valid MCP messages**; any stray bytes corrupt the message framing and the session fails intermittently — exactly the symptom described. Diagnostic logging belongs on **stderr**, which sits outside the protocol channel.",
-      "whyWrong": {
-        "B": "There is no marker convention in the protocol: the client parses stdout strictly as JSON-RPC messages, so any non-protocol line breaks framing regardless of prefix.",
-        "C": "Timeouts govern how long the client waits for the server, not recovery from a corrupted byte stream; by then the framing is already broken.",
-        "D": "Streamable HTTP is the remote transport, not a logging fix — rewriting the server's transport to work around a print statement is a disproportionate change, and diagnostic logs still do not get their own channel there."
-      },
-      "difficulty": 2,
-      "mindset": "On stdio, stdout belongs to the protocol and stderr belongs to logs.",
-      "tags": [
-        "mcp",
-        "stdio",
-        "transports",
-        "debugging"
-      ],
-      "sourceRefs": [
-        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"
-      ]
-    },
-    {
-      "id": "v-d8-g2-002",
-      "taskStatementId": "8.2",
-      "scenario": "A company stands up an internal MCP server on Streamable HTTP so several Claude applications can reach it across the network. A security review flags that the endpoint has no authentication, and that the copy developers run locally for testing binds 0.0.0.0. It is justified internally by \"it's only reachable on the office LAN.\"",
-      "stem": "Which change best addresses the documented security requirements for this transport?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Move the endpoint behind the office VPN and keep the 0.0.0.0 binding on the local instance, since traffic is then encrypted in transit."
-        },
-        {
-          "id": "B",
-          "text": "Restrict responses to application/json and disable the optional GET server-initiated stream on the endpoint."
-        },
-        {
-          "id": "C",
-          "text": "Require authentication and Origin-header validation on the endpoint, and bind local instances to 127.0.0.1 rather than 0.0.0.0."
-        },
-        {
-          "id": "D",
-          "text": "Mark the server's tool annotations as trusted so clients apply their hints instead of ignoring them."
-        }
-      ],
-      "correct": [
-        "C"
-      ],
-      "explanation": "The MCP security best practices for Streamable HTTP are explicit: **validate the Origin header** (to defeat DNS-rebinding and other browser-originated requests), **authenticate** the endpoint, and when a server runs locally, **bind to 127.0.0.1 rather than 0.0.0.0**. These are exactly the controls the review found missing; network position is not a substitute for any of them.",
-      "whyWrong": {
-        "A": "Network position reduces exposure but does not satisfy the stated requirements — Origin validation still matters for browser-originated requests, and VPN encryption is not authentication.",
-        "B": "Response formats and the optional GET stream are protocol mechanics, not access controls; changing them authenticates no one.",
-        "D": "Annotations are metadata the client treats as untrusted unless the server itself is trusted, and they are not a transport-security mechanism at all."
-      },
-      "difficulty": 2,
-      "mindset": "Remote MCP means Streamable HTTP with authentication and Origin validation; local servers bind loopback, not 0.0.0.0.",
-      "tags": [
-        "mcp",
-        "streamable-http",
-        "transports",
-        "security",
-        "deployment"
-      ],
-      "sourceRefs": [
-        "https://modelcontextprotocol.io/specification/2025-06-18/basic/security_best_practices",
-        "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports"
-      ]
-    },
-    {
-      "id": "v-d8-g2-003",
-      "taskStatementId": "8.2",
-      "scenario": "A developer-docs platform wants to give Claude applications an on-demand catalog of current database schemas and documentation trees. Applications should browse the catalog and pull entries into context when needed, without the model having to invoke an action just to explore what exists.",
-      "stem": "Which MCP primitive should the server expose for this catalog?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Tools that return catalog entries whenever the model decides to call them during the conversation."
-        },
-        {
-          "id": "B",
-          "text": "Resources with URIs and URI templates that the client application lists and reads as read-only context."
-        },
-        {
-          "id": "C",
-          "text": "Prompts that embed the current catalog inside reusable, user-invoked message templates."
-        },
-        {
-          "id": "D",
-          "text": "Sampling requests that ask the client's model to summarize the catalog on demand."
-        }
-      ],
-      "correct": [
-        "B"
-      ],
-      "explanation": "MCP's primitives have distinct control models: **tools are model-controlled actions, resources are application-driven read-only context** (addressed by URIs and URI templates, listed and read by the application), **prompts are user-invoked templates**, and sampling is a server-initiated LLM call through the client. A browsable catalog of schemas and doc hierarchies is exactly the resources use case — and it cuts exploratory tool calls by the model.",
-      "whyWrong": {
-        "A": "Making exploration a tool call forces the model to spend turns and context discovering what exists; the catalog should be addressable context the application reads.",
-        "C": "Prompts are templated messages chosen by the user, not a data catalog the application can query programmatically.",
-        "D": "Sampling runs an LLM call, which is unnecessary for serving static catalog entries and puts generation where deterministic data retrieval belongs."
-      },
-      "difficulty": 1,
-      "mindset": "Match the primitive to who controls it: tools=model, resources=application, prompts=user.",
-      "tags": [
-        "mcp",
-        "resources",
-        "primitives",
-        "server-design"
-      ],
-      "sourceRefs": [
-        "https://modelcontextprotocol.io/specification/2025-06-18/server/resources",
-        "https://modelcontextprotocol.io/specification/2025-06-18/architecture"
-      ]
-    },
-    {
       "id": "v-d8-g2-004",
       "taskStatementId": "8.2",
       "scenario": "An MCP server wrapping an upstream customer-data API currently reports every failure as a generic JSON-RPC internal error (-32603) with the message \"Operation failed.\" Consuming agents respond erratically: some abort the whole workflow, some retry business-rule rejections, some invent recovery steps.",
@@ -145,11 +10,11 @@
       "options": [
         {
           "id": "A",
-          "text": "Return tool execution failures in the tool result with isError: true and a human-readable message stating what failed and what to try instead."
+          "text": "Return tool execution failures in the tool result with isError: true and a readable message saying what failed and what to try instead."
         },
         {
           "id": "B",
-          "text": "Classify each failure (transient, validation, permission, business rule) and include whether the operation is retryable so the caller can pick a recovery path."
+          "text": "Classify each failure (transient, validation, permission, business rule) and say whether it is retryable, so the caller can pick a recovery."
         },
         {
           "id": "C",
@@ -157,11 +22,11 @@
         },
         {
           "id": "D",
-          "text": "Retry every failure indefinitely inside the server so the model never observes an error at all."
+          "text": "Retry every failure inside the server, with backoff and no upper limit, so the consuming model never observes an error at all."
         },
         {
           "id": "E",
-          "text": "Surface business-rule rejections as JSON-RPC protocol errors so the client displays them to the user directly."
+          "text": "Surface business-rule rejections as JSON-RPC protocol errors with a specific error code, so the client displays them to the user directly."
         }
       ],
       "correct": [
@@ -194,11 +59,11 @@
       "options": [
         {
           "id": "A",
-          "text": "Add \"mcp__*\" to allowed_tools so the agent is required to prefer MCP tools over built-ins."
+          "text": "Add \"mcp__*\" to allowed_tools so the agent is required to prefer MCP tools over built-in tools such as Grep whenever both could do the job."
         },
         {
           "id": "B",
-          "text": "Wrap query() in a broader try/catch, since a failed MCP server raises only when the first tool call is attempted."
+          "text": "Wrap query() in a broader try/except, since a failed MCP server raises only when the first tool call to it is attempted later in the run."
         },
         {
           "id": "C",
@@ -206,7 +71,7 @@
         },
         {
           "id": "D",
-          "text": "Inspect each server's status field in the SDK init message and address any that report failed or needs-auth, passing tokens via headers."
+          "text": "Inspect each server's status in the SDK's init message and fix any reported as failed or needing auth, passing tokens via headers."
         }
       ],
       "correct": [
@@ -232,51 +97,6 @@
       ]
     },
     {
-      "id": "v-d8-g2-006",
-      "taskStatementId": "8.2",
-      "scenario": "A team wants every engineer's Claude Code sessions to use an internal package-registry MCP server. The server is reached over HTTP and requires a personal API token that must not be committed to the shared repository.",
-      "stem": "Which configuration approach best meets both the sharing and the secrecy requirements?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Commit a project-scope .mcp.json whose headers reference ${REGISTRY_TOKEN}, with each engineer exporting the token locally."
-        },
-        {
-          "id": "B",
-          "text": "Commit the registry token directly inside .mcp.json, since the repository is private to the organization."
-        },
-        {
-          "id": "C",
-          "text": "Have each engineer run claude mcp add with user scope and paste their token into ~/.claude.json by hand."
-        },
-        {
-          "id": "D",
-          "text": "Keep the server in local scope and distribute one shared ~/.claude.json to the team through a dotfiles repo."
-        }
-      ],
-      "correct": [
-        "A"
-      ],
-      "explanation": "Project scope is the team-sharing mechanism: a **`.mcp.json` at the repo root** committed to git, with **`${VAR}` (and `${VAR:-default}`) expansion** in url, headers, command, args, and env so secrets stay out of version control. Each engineer supplies the environment variable locally. Use a dedicated variable name such as REGISTRY_TOKEN — well-known credential variables like ANTHROPIC_API_KEY are read as empty when expanded for remote servers.",
-      "whyWrong": {
-        "B": "A private repo is not a secret store — committed tokens leak through clones, history, and CI, which is exactly what expansion exists to avoid.",
-        "C": "User scope is per-machine and never travels with the repo, so every engineer repeats manual setup and drifts; it defeats the sharing requirement.",
-        "D": "Local scope is private per project per machine, and passing around ~/.claude.json conflates personal config with shared team config — the wrong file and the wrong scope."
-      },
-      "difficulty": 1,
-      "mindset": "Team sharing = committed .mcp.json; secrets = ${VAR} expansion, never file contents.",
-      "tags": [
-        "mcp",
-        "claude-code",
-        "mcp-json",
-        "secrets",
-        "scopes"
-      ],
-      "sourceRefs": [
-        "https://code.claude.com/docs/en/mcp"
-      ]
-    },
-    {
       "id": "v-d8-g2-007",
       "taskStatementId": "8.2",
       "scenario": "An MCP server that enriches CRM records needs LLM reasoning (lead classification) as a step inside its own processing pipeline, before results are returned. It will run inside customer environments. The security policy forbids shipping any model API keys with the server, and the security team requires a human review point for model calls.",
@@ -284,19 +104,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Ship a read-only Anthropic API key in the server's environment variables and call the API directly from the server."
+          "text": "Ship a read-only, rate-limited Anthropic API key in the server's environment variables and call the Messages API directly from the server's pipeline."
         },
         {
           "id": "B",
-          "text": "Use the client's sampling feature: the server sends a sampling/createMessage request and the host executes the LLM call, with human review of the request."
+          "text": "Use the client's sampling feature: the server sends sampling/createMessage and the host runs the LLM call, with human review of the request."
         },
         {
           "id": "C",
-          "text": "Return a tool result asking the calling model to classify the lead itself and then invoke the tool a second time with the answer."
+          "text": "Return a tool result asking the calling model to classify the lead itself, then have it invoke the tool a second time with its classification attached."
         },
         {
           "id": "D",
-          "text": "Require clients to forward their full conversation history so the server can run its own prompting loop over it."
+          "text": "Require clients to forward their full conversation history with each call so the server can run its own prompting loop over it to classify the lead."
         }
       ],
       "correct": [
@@ -329,19 +149,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Send an elicitation request whose schema is a nested object capturing the delivery option, card number, and billing address."
+          "text": "Send an elicitation request whose schema is a nested object capturing the delivery option, card number and billing address in one step."
         },
         {
           "id": "B",
-          "text": "Return isError: true with a message telling the calling model to ask the user in chat, then retry the tool call."
+          "text": "Return isError: true telling the calling model to ask the user in chat, then retry the call."
         },
         {
           "id": "C",
-          "text": "Send an elicitation request with a flat schema whose enum lists the three delivery windows."
+          "text": "Send an elicitation request with a flat schema whose enum lists the three delivery windows for the user to pick from."
         },
         {
           "id": "D",
-          "text": "Open a server-initiated stream and push a custom form payload that the client is expected to render."
+          "text": "Open a server-initiated stream and push a custom form payload that the client application is expected to render for the user."
         }
       ],
       "correct": [
@@ -373,19 +193,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Roots are advisory boundaries: servers SHOULD stay within them, and clients MUST validate requests to prevent traversal — the protocol itself does not enforce a sandbox."
+          "text": "Roots are advisory boundaries: servers SHOULD stay within them and clients MUST validate requests against traversal; the protocol itself enforces no sandbox."
         },
         {
           "id": "B",
-          "text": "Roots are a protocol-enforced sandbox, so any access outside the declared roots is automatically rejected."
+          "text": "Roots are a protocol-enforced sandbox, so the access shown in the demo must have come through a root the client declared without realizing it."
         },
         {
           "id": "C",
-          "text": "Roots are the server's declaration of which directories it is permitted to read or write."
+          "text": "Roots are the server's own declaration of which directories it is permitted to read or write, so the server simply declared too broad a root."
         },
         {
           "id": "D",
-          "text": "Roots apply only to servers reached over Streamable HTTP, not to locally launched servers."
+          "text": "Roots apply only to servers reached over Streamable HTTP, so a locally launched stdio server like this one is never bound by them at all."
         }
       ],
       "correct": [
@@ -418,34 +238,34 @@
       "options": [
         {
           "id": "A",
-          "text": "Raise MAX_MCP_OUTPUT_TOKENS on every client machine so the full dumps always fit within the session."
+          "text": "Raise MAX_MCP_OUTPUT_TOKENS on every client machine so the full query dumps always fit within the session without truncation warnings."
         },
         {
           "id": "B",
-          "text": "Embed several complete example outputs in each tool's description so the model knows what to expect."
+          "text": "Embed several complete example outputs in each tool's description so the model knows what to expect and requests smaller results."
         },
         {
           "id": "C",
-          "text": "Return high-signal, paginated results with filters, ranges, and cursors, applying sensible truncation defaults."
+          "text": "Return high-signal, paginated results with filters, ranges and cursors, applying sensible truncation defaults."
         },
         {
           "id": "D",
-          "text": "Copy full tool results into the system prompt so they persist across turns instead of repeating them."
+          "text": "Leave rarely used servers' schemas deferred through the default tool search instead of forcing alwaysLoad on every server."
         },
         {
           "id": "E",
-          "text": "Leave rarely used tools' schemas deferred through the default tool-search behavior instead of forcing alwaysLoad for every server."
+          "text": "Copy full tool results into the system prompt so they persist across turns instead of being re-fetched each time they are needed."
         }
       ],
       "correct": [
         "C",
-        "E"
+        "D"
       ],
       "explanation": "Two levers apply. **Token-efficient results**: paginate, filter, and truncate MCP tool output with sensible defaults — oversized output (warned at ~10k tokens, capped around 25k before being offloaded to a file) wastes context. **Schema deferral**: tool search defers MCP tool schemas by default so they load only when needed; `alwaysLoad: true` exempts a server and should be used sparingly.",
       "whyWrong": {
         "A": "Raising the cap makes the dumps fit but multiplies context cost on every call — it treats the symptom and worsens the disease.",
         "B": "Example outputs in descriptions add hundreds of tokens up front on every turn; descriptions should be concise, not data dumps.",
-        "D": "Tool results belong in tool_result blocks; moving them to the system prompt inflates every future turn, churns the cached prefix, and mixes untrusted content into trusted instructions."
+        "E": "Tool results belong in tool_result blocks; moving them to the system prompt inflates every future turn, churns the cached prefix, and mixes untrusted content into trusted instructions."
       },
       "difficulty": 2,
       "mindset": "Context discipline: paginate what you return, defer what you rarely use.",
@@ -473,19 +293,19 @@
         },
         {
           "id": "B",
-          "text": "Once /mcp shows the server as connected, treat its tool results as authoritative data that is safe to act on directly."
+          "text": "Once /mcp shows the server as connected and authenticated, treat its tool results as authoritative data that is safe to act on directly."
         },
         {
           "id": "C",
-          "text": "Enable all discovered MCP servers globally so the agent can select the most appropriate one for each task."
+          "text": "Enable all discovered MCP servers globally at user scope so the agent can select the most appropriate one for each task in every project."
         },
         {
           "id": "D",
-          "text": "Grant the server a narrowly scoped permission set, such as per-tool or mcp__server__* rules, rather than blanket approval."
+          "text": "Grant the server a narrowly scoped permission set, such as per-tool or mcp__server__* rules, not blanket approval."
         },
         {
           "id": "E",
-          "text": "Rely on the MCP session identifier as proof of user identity for subsequent requests to the server."
+          "text": "Rely on the MCP session identifier as proof of the user's identity for subsequent requests the agent sends to the server."
         }
       ],
       "correct": [
@@ -520,19 +340,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Nothing is wrong: MCP sessions are stateless, so a single client can freely multiplex several servers."
+          "text": "Nothing is wrong: MCP sessions are stateless, so one client can freely multiplex requests to several servers and pool their connections."
         },
         {
           "id": "B",
-          "text": "It works only if all five servers share a single HTTP endpoint that the client targets."
+          "text": "It works only if all five servers sit behind one shared HTTP endpoint that the client targets."
         },
         {
           "id": "C",
-          "text": "The design is inverted because servers create clients, not the other way around."
+          "text": "The design is inverted, because in MCP each server creates and manages the clients that connect to it, not the other way around."
         },
         {
           "id": "D",
-          "text": "Each client holds a 1:1 stateful session with exactly one server, so five servers means five clients created and managed by the host."
+          "text": "Each client holds a 1:1 stateful session with one server, so five servers means five clients, created and managed by the host."
         }
       ],
       "correct": [
@@ -564,19 +384,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Describe the intended JSON shape thoroughly in the tool's description and rely on the model to preserve it."
+          "text": "Describe the intended JSON shape thoroughly in the tool's description, with an example, and rely on the model to preserve it in every result."
         },
         {
           "id": "B",
-          "text": "Return a plain string and have each client parse it defensively with regexes and fallbacks."
+          "text": "Return a plain string and have each client parse it defensively with regexes and fallbacks, logging any result that fails to parse."
         },
         {
           "id": "C",
-          "text": "Use notifications/tools/list_changed to publish the current result schema to clients."
+          "text": "Send notifications/tools/list_changed to publish the current result schema to clients."
         },
         {
           "id": "D",
-          "text": "Declare an outputSchema on the tool and return structuredContent that conforms to it, echoing the JSON as text for compatibility."
+          "text": "Declare an outputSchema on the tool and return conforming structuredContent, echoing the JSON as text for compatibility."
         }
       ],
       "correct": [
@@ -609,19 +429,19 @@
       "options": [
         {
           "id": "A",
-          "text": "Acceptable as long as the key is stored only in environment variables on the gateway and never written to logs."
+          "text": "Acceptable as long as the key is stored only in environment variables on the gateway, rotated regularly, and never written to logs or traces."
         },
         {
           "id": "B",
-          "text": "Out of policy: servers must not accept or forward tokens that were not issued for them, so the gateway needs per-service credentials with audience validation."
+          "text": "Out of policy: servers must not accept or pass through tokens not issued for them; use per-service credentials with audience validation."
         },
         {
           "id": "C",
-          "text": "Acceptable if the client marks the token as read-only in the request metadata."
+          "text": "Acceptable if the client marks the forwarded token as read-only in the request metadata, so upstream services cannot use it to write data."
         },
         {
           "id": "D",
-          "text": "Acceptable when the key is forwarded only to first-party Anthropic endpoints rather than third-party ones."
+          "text": "Acceptable when the key is forwarded only to first-party Anthropic endpoints rather than to the third-party SaaS APIs behind the gateway."
         }
       ],
       "correct": [
@@ -654,7 +474,7 @@
       "options": [
         {
           "id": "A",
-          "text": "Commit the local-scope server entries from ~/.claude.json into the repository so CI sees the same servers."
+          "text": "Commit the local-scope server entries from ~/.claude.json into the repository so CI sees exactly the same servers as each developer's machine."
         },
         {
           "id": "B",
@@ -662,15 +482,15 @@
         },
         {
           "id": "C",
-          "text": "Disable tool search in CI so every server's full schemas load on each run, keeping behavior identical."
+          "text": "Disable tool search in CI so every server's full schemas load on each run, keeping the model's view of the tools identical from run to run."
         },
         {
           "id": "D",
-          "text": "Place the OAuth client secret directly in .mcp.json headers, since CI environments are internal."
+          "text": "Place the OAuth client secret directly in the .mcp.json headers, since the CI environment is internal and the file never leaves the repository."
         },
         {
           "id": "E",
-          "text": "Control which project-scoped servers are enabled in CI through settings such as enabledMcpjsonServers or enableAllProjectMcpServers, since the interactive approval is skipped."
+          "text": "Set which project-scoped servers are enabled in CI with enabledMcpjsonServers or enableAllProjectMcpServers, since no approval prompt appears."
         }
       ],
       "correct": [
@@ -696,6 +516,235 @@
       "sourceRefs": [
         "https://code.claude.com/docs/en/mcp",
         "https://code.claude.com/docs/en/headless"
+      ]
+    },
+    {
+      "id": "v-d8-g3-001",
+      "taskStatementId": "8.3",
+      "scenario": "A platform team uses Claude Code across a large monorepo. They maintain a detailed release runbook: a staged checklist, rollback steps, and three helper scripts. Releases happen a few times per sprint. When they pasted the whole runbook into the project CLAUDE.md, every session — including unrelated coding sessions — paid the context cost, and Claude sometimes wove release steps into ordinary work.",
+      "stem": "Which approach best makes the runbook available for releases while keeping its context cost near zero the rest of the time?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Keep the runbook in the project CLAUDE.md but wrap it in XML tags labelled release-only, so Claude ignores it unless the current task is a release."
+        },
+        {
+          "id": "B",
+          "text": "Package it as a Skill: a concise SKILL.md holding the checklist, with the three helper scripts in the skill directory, invoked as /release when a release starts."
+        },
+        {
+          "id": "C",
+          "text": "Build a custom tool that executes the entire release end to end, so the runbook never has to enter the conversation at all."
+        },
+        {
+          "id": "D",
+          "text": "Expose the three helper scripts as tools on an MCP server and describe the checklist steps inside those tools' descriptions."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "**Skills are the mechanism for on-demand procedural knowledge.** Through progressive disclosure, only the skill's name and description occupy context until it is invoked, so ordinary sessions pay almost nothing, and the helper scripts ship inside the skill directory. CLAUDE.md is for standards that should apply to *every* session — the exact opposite of an occasional runbook.",
+      "whyWrong": {
+        "A": "Tags do not gate loading: CLAUDE.md content is injected into every session regardless of markup, so the context cost and step-bleed remain.",
+        "C": "Collapses a judgment-heavy, multi-step procedure into one opaque action; the team loses Claude's ability to follow, adapt, and report each step, and the runbook knowledge still has no proper home.",
+        "D": "MCP servers deliver shared live access, not procedural knowledge; burying a staged checklist inside tool descriptions puts it in the wrong place and adds a component to deploy and maintain."
+      },
+      "difficulty": 1,
+      "mindset": "Match the mechanism to the gap: on-demand know-how → Skill; always-on standards → CLAUDE.md; live access → tools/MCP.",
+      "tags": [
+        "skills",
+        "progressive-disclosure",
+        "claude-code",
+        "mechanism-selection"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/skills",
+        "https://www.anthropic.com/engineering/building-effective-agents"
+      ]
+    },
+    {
+      "id": "v-d8-g3-002",
+      "taskStatementId": "8.3",
+      "scenario": "A customer-support application retrieves the top five knowledge-base articles with its own search service before every Claude call and passes them as documents in the request. Response quality meets targets. A new architect proposes replacing this with an MCP server that exposes search so Claude can \"search agentically,\" arguing it is more flexible. Leadership asks for the change with the lowest cost and risk.",
+      "stem": "Given that rule-based retrieval already meets quality targets and no use case requires the model to iterate on searches, which course of action is BEST?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Build the MCP search server now, so the agent can issue its own follow-up searches whenever it decides that more articles are needed for a ticket."
+        },
+        {
+          "id": "B",
+          "text": "Keep app-side retrieval and also add the MCP server, letting Claude choose whichever retrieval path it prefers per ticket."
+        },
+        {
+          "id": "C",
+          "text": "Replace app-side retrieval with a custom search tool that the model must call several times per ticket to gather its own articles."
+        },
+        {
+          "id": "D",
+          "text": "Keep the app-side retrieval that passes articles as input, and add a search tool only if a concrete need for model-driven searching appears."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "**Add mechanisms when a requirement demands them, not for hypothetical flexibility.** The retrieval need is deterministic (fixed top-five), already works, and the stated goals are lowest cost and risk. Start simple and add complexity only when it demonstrably helps — an MCP server here buys unneeded \"flexibility\" at the price of a new deployable, added latency, and a growing tool context.",
+      "whyWrong": {
+        "A": "Every new server must be deployed, secured, and paid for in context and maintenance; flexibility with no demonstrated requirement is pure downside.",
+        "B": "Combines the costs of both paths and makes behavior unpredictable — the model may bypass a retrieval process that already meets quality targets.",
+        "C": "Forces the same articles through multiple model-driven turns, raising tokens, latency, and failure surface with no quality gain."
+      },
+      "difficulty": 3,
+      "mindset": "The simplest design that meets the requirement wins; new mechanisms must be justified by a real need.",
+      "tags": [
+        "proportionate-design",
+        "custom-tools",
+        "mcp",
+        "retrieval"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents",
+        "https://www.anthropic.com/engineering/writing-tools-for-agents"
+      ]
+    },
+    {
+      "id": "v-d8-g3-003",
+      "taskStatementId": "8.3",
+      "scenario": "Three product teams each maintain their own copy of HTTP glue code so their Claude applications can create, update, and transition tickets in the corporate issue tracker. When the tracker's workflow changes, each app breaks separately and is patched on its own schedule. The platform group wants one integration, owned and maintained in one place, that current and future Claude apps can all use.",
+      "stem": "Which approach best meets the requirement?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Consolidate the operations into one MCP server owned by the platform group, exposing create, update and transition as tools each app connects to."
+        },
+        {
+          "id": "B",
+          "text": "Move the HTTP calls into each application's system prompt as documented curl templates, so Claude issues the REST requests itself through a shell tool."
+        },
+        {
+          "id": "C",
+          "text": "Publish the glue as a shared library and have each application's Claude write ad-hoc scripts against it at runtime whenever a ticket must change."
+        },
+        {
+          "id": "D",
+          "text": "Keep one custom tool per application but generate all of them from a shared OpenAPI spec, so the three implementations always stay in sync."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "**An MCP server is the mechanism for access that is shared across applications and maintained independently.** One owner fixes the tracker integration once, authentication and behavior are consistent for every consumer, and new apps connect rather than re-implement. This is exactly the reuse-and-independent-maintenance tradeoff that separates MCP servers from per-app custom tools.",
+      "whyWrong": {
+        "B": "Describing access in prompts and executing it through a generic shell tool is fragile, pushes credentials toward the model, and makes every app re-implement the behavior differently.",
+        "C": "Runtime, model-authored integration code is unreliable and unauditable; the model would re-derive API usage on every run.",
+        "D": "Generated duplicates are still three deployments to patch; a shared spec reduces but does not remove per-app maintenance and drift."
+      },
+      "difficulty": 2,
+      "mindset": "When several apps need the same live access and one team should own it, that access belongs behind an MCP server.",
+      "tags": [
+        "mcp",
+        "reuse",
+        "integration",
+        "mechanism-selection"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/architecture",
+        "https://code.claude.com/docs/en/mcp"
+      ]
+    },
+    {
+      "id": "v-d8-g3-004",
+      "taskStatementId": "8.3",
+      "scenario": "An interactive internal tool calls Claude on behalf of signed-in employees. One capability must execute actions against an internal approvals API using the employee's short-lived session credentials, which live in the application's memory and must not be persisted or forwarded anywhere else. The action must add as little latency as possible, and no other application will ever use this capability.",
+      "stem": "Which implementation choice best fits these constraints?",
+      "options": [
+        {
+          "id": "A",
+          "text": "An MCP server that receives the employee's token on each call and forwards it to the approvals API, acting on the agent's behalf for that employee."
+        },
+        {
+          "id": "B",
+          "text": "A Skill that documents the approvals API and instructs Claude to call it through Bash, passing the employee's token from an environment variable."
+        },
+        {
+          "id": "C",
+          "text": "A custom tool inside the application that uses the in-memory session credentials directly and executes the call in-process."
+        },
+        {
+          "id": "D",
+          "text": "An MCP server beside the app that keeps per-employee tokens in a vault for reuse across calls."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "**A custom tool fits app-specific access used by one application.** It runs in the app's process, uses the session credential where it already lives, and adds no network hop. MCP's benefits — cross-app reuse and independent maintenance — are explicitly not needed here, while its costs (a separate deployable, credential hand-off) directly conflict with the constraints. Credentials belong in the harness, never in model-visible text.",
+      "whyWrong": {
+        "A": "Every call forwards a credential to another component — the exact pattern the constraint forbids — and adds a hop against the latency budget.",
+        "B": "A Skill adds know-how, not access: it would route the token through model-visible commands and turn a security boundary into prompt guidance.",
+        "D": "Persisting short-lived credentials in a vault violates the constraint, and the reuse it enables is explicitly out of scope."
+      },
+      "difficulty": 3,
+      "mindset": "Single consumer plus tight coupling to app state and secrets → custom tool in the harness, not a standalone server.",
+      "tags": [
+        "custom-tools",
+        "mcp",
+        "credentials",
+        "mechanism-selection"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+        "https://www.anthropic.com/engineering/writing-tools-for-agents"
+      ]
+    },
+    {
+      "id": "v-d8-g3-005",
+      "taskStatementId": "8.3",
+      "scenario": "During an architecture review, a team sorts proposed capabilities by the mechanism that should deliver each one: a built-in tool, a custom tool, a Skill, or an MCP server.",
+      "stem": "For which TWO capabilities is an MCP server the most appropriate primary mechanism? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "A deployment-status service owned by the platform group that several Claude apps and coding agents query, maintained apart from any one app."
+        },
+        {
+          "id": "B",
+          "text": "Governed access to a payments sandbox (central auth, per-call authorization, rate limits, audit logs) that multiple teams' agents require."
+        },
+        {
+          "id": "C",
+          "text": "A 30-step incident-response procedure with helper scripts that agents should follow only during incidents and must be able to adapt step by step."
+        },
+        {
+          "id": "D",
+          "text": "A pricing calculator that reads one application's in-memory cart state and is meaningless outside that application, but is called on every checkout."
+        },
+        {
+          "id": "E",
+          "text": "Retrieving current web pages and searching the public web from any Claude application, with results that must be cited back to the user."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "**MCP servers earn their cost when access is shared and independently owned or governed.** A fits the core reuse pattern (multiple consumers, one maintaining owner); D fits the governance pattern, where the server is the natural place to centralize authentication, per-call authorization, rate limits, and audit logs.",
+      "whyWrong": {
+        "C": "Procedural knowledge used occasionally is a Skill — progressive disclosure keeps its cost near zero until invoked.",
+        "D": "A single consumer coupled to in-process app state is the textbook custom tool; a server adds infrastructure with no reuse.",
+        "E": "Web search and fetch are built-in capabilities that are already maintained and tested; rebuilding them duplicates work for no new ability."
+      },
+      "difficulty": 2,
+      "mindset": "MCP = shared access with independent ownership or centralized control; everything else maps to tool, Skill, or built-in.",
+      "tags": [
+        "mcp",
+        "mechanism-selection",
+        "multi-response"
+      ],
+      "sourceRefs": [
+        "https://modelcontextprotocol.io/specification/2025-06-18/architecture",
+        "https://code.claude.com/docs/en/agent-sdk/mcp"
       ]
     }
   ]

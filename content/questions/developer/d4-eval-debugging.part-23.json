@@ -1,0 +1,890 @@
+{
+  "certId": "developer",
+  "domainId": "d4-eval-debugging",
+  "questions": [
+    {
+      "id": "v-d4-g2-013",
+      "taskStatementId": "4.1",
+      "scenario": "Ironbridge just fixed the hallucinated `vendor_id` field. They want a permanent test so the class of defect cannot silently return as vendors, carriers and field names change.",
+      "stem": "Which eval design actually catches this defect class?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Exact field comparison with ground truth on held-out real invoices, plus a check that every value appears verbatim in the source text."
+        },
+        {
+          "id": "B",
+          "text": "A string-similarity score between each extraction and the known-good extraction, with a 0.9 threshold tuned on last month's invoices."
+        },
+        {
+          "id": "C",
+          "text": "An LLM judge, given the invoice and the extraction, rates on a 1-5 scale whether the result looks correct, with a pass mark of 4 per case."
+        },
+        {
+          "id": "D",
+          "text": "A golden test that runs one representative invoice on every deploy and fails on any byte-level difference from the recorded output."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "Success criteria come before graders. For a structured extraction task the ground truth is a known field mapping, so the primary grader is deterministic exact-match comparison — fast, free, and reproducible. The hallucination class needs a second, different check: the schema cannot tell you a value was fabricated, so verify provenance mechanically, that each extracted string appears in the source document you actually sent. That combination turns \"did it get the field right\" and \"did it make it up\" into two independently failing signals. LLM judges earn their place on qualities with no ground truth (tone, helpfulness), and a byte-equality golden test will fail on every legitimate non-determinism.",
+      "whyWrong": {
+        "B": "String similarity rewards getting most fields right and cannot distinguish a near-miss from a fabrication. It also says nothing about provenance.",
+        "C": "An LLM judge on this task is both expensive and unreliable: it is the same class of model reasoning that produced the defect, and a 1-5 scale with a pass mark hides regressions in the noise.",
+        "D": "Byte equality against a single recorded output fails on legitimate non-determinism, so the team disables it within a sprint and loses the signal entirely."
+      },
+      "difficulty": 2,
+      "visualId": "eval-loop",
+      "mindset": "Ground-truth comparison catches wrong answers; a provenance check catches invented ones. Both, or the class slips through.",
+      "tags": [
+        "evals",
+        "hallucination",
+        "regression-prevention"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d4-g2-015",
+      "taskStatementId": "4.1",
+      "scenario": "Ironbridge's \"eval suite\" is 200 invoices graded by an LLM against a rubric written in one meeting. Scores drift by 8 points between runs of the identical code, and a prompt change that the team believes is an improvement moves the average by 2 points.",
+      "stem": "Which TWO changes should they make before drawing any conclusions? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Average three runs per case to shrink the noise, then treat the averaged score as the reliable signal for decisions."
+        },
+        {
+          "id": "B",
+          "text": "Expand the golden set from 200 to 2,000 invoices so that the grader's noise averages out across many more cases."
+        },
+        {
+          "id": "C",
+          "text": "Define success first, here exact agreement with ground-truth fields, and grade it with deterministic code-based checks."
+        },
+        {
+          "id": "D",
+          "text": "Calibrate the model grader against human labels on a sample and measure its run-to-run variance before reading deltas."
+        },
+        {
+          "id": "E",
+          "text": "Compare prompt variants only on the cases where their two outputs disagree, since that is where the useful information lies."
+        }
+      ],
+      "correct": [
+        "C",
+        "D"
+      ],
+      "explanation": "Both symptoms — an 8-point swing on identical code and a 2-point \"improvement\" — mean the measurement is noisier than the effect. The first thing to establish is what success *is*: \"define your success criteria\" comes before graders, and for structured extraction the criterion is exact agreement with a known field mapping, which a code-based grader can check for free and identically every time. Model judges then get the residual: qualities with no ground truth, calibrated against human labels and with their variance quantified, so you know the noise floor before you interpret a delta. Anthropic's guidance on LLM-based grading is consistent — a judge must be validated against human judgement before its score means anything.",
+      "whyWrong": {
+        "A": "Averaging reduces variance but does not tell you whether the residual noise is still larger than the effect you are trying to detect, and it triples eval cost while leaving an uncalibrated grader.",
+        "B": "More cases shrink sampling error, but the 8-point swing is on identical code, which is grader noise. An undefined, uncalibrated grader stays undefined and uncalibrated at 2,000 cases, at ten times the cost.",
+        "E": "Comparing only on disagreement cases tells you where the two variants differ but gives no absolute quality anchor, so \"better\" remains undefined."
+      },
+      "difficulty": 2,
+      "visualId": "eval-loop",
+      "mindset": "Define success before choosing a grader, then calibrate the grader — otherwise a 2-point delta is noise, not a result.",
+      "tags": [
+        "evals",
+        "llm-judge",
+        "define-success"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/define-success",
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests#tips-for-llm-based-grading"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-007",
+      "taskStatementId": "4.1",
+      "scenario": "Harrowgate Health's triage agent misroutes about 2% of referrals. The team builds a reproduction script that replays captured requests, and three weeks later the script no longer reproduces because the routing rules the agent depends on have changed in the upstream service.",
+      "stem": "What does this tell you about the reproduction, and what should the team do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The script is fine: a replay sends identical messages, so whatever the upstream service returns now cannot change the result."
+        },
+        {
+          "id": "B",
+          "text": "The replay froze the request but not its dependencies; capture tool outputs and retrieved content too, and version it."
+        },
+        {
+          "id": "C",
+          "text": "Delete the script: the defect was identified, and a fixture that no longer reproduces only confuses the next investigator."
+        },
+        {
+          "id": "D",
+          "text": "Capture with `temperature: 0` next time, which makes every replay deterministic and therefore immune to upstream changes."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "This is the natural consequence of capturing half of what determines a result. Replaying the captured request — the same model, the same parameters, the same `messages` array — is the documented way to isolate whether the origin is the integration layer or the model's output, and it works because the request is fully specified. What it does not freeze is everything the request *pointed at*: tool results, retrieved chunks, and the behaviour of the services behind them. So the reproduction's fidelity was always going to expire, and the expiry is a property of the fixture, not evidence that the original diagnosis was wrong. The response is to capture the dependencies too — the tool outputs and retrieved content the agent actually saw, plus the full model identifier — and to version the fixture so that a dependency change forces an explicit re-record rather than a silently passing test. Note the related trap on the other side of the capture: a hand-built harness is not a reproduction at all, because environment and settings precedence are decided per key pair rather than by level, so the local run can be on a different model from the one that failed.",
+      "whyWrong": {
+        "A": "It assumes the request fully determines the result. The `messages` array contains what the tools and retrieval returned at capture time; replaying it exercises that frozen content, so an upstream change alters the *production* result while leaving the fixture happily green.",
+        "C": "It proposes deleting the diagnostic asset at the moment it becomes most valuable. Kept as a permanent eval entry it is the guard that prevents the defect class returning, and a fixture that needs re-recording says so explicitly.",
+        "D": "Sampling settings cannot freeze what a tool returns, and on current API versions `temperature` is rejected with a 400 anyway. The drift is in the dependencies, not in sampling."
+      },
+      "difficulty": 2,
+      "mindset": "A replay is only as good as what it froze — capture tool outputs and retrieved content alongside the request, and version the fixture.",
+      "tags": [
+        "reproducibility",
+        "origin-isolation",
+        "evals",
+        "trace-analysis"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/errors",
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-010",
+      "taskStatementId": "4.1",
+      "scenario": "Harrowgate Health's referral pipeline records one row per referral with the HTTP status. Downstream, clinicians act on the routing. The pipeline reports a 97% success rate while 4% of referrals were routed to the wrong department and none of them raised an error.",
+      "stem": "What is the blind spot, and what closes it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "No blind spot: 97% success and 4% misrouting are consistent, so the pipeline reports correctly and only the routing logic is at fault."
+        },
+        {
+          "id": "B",
+          "text": "Status only shows calls didn't fail; check each routing against the policy table and track that as its own metric."
+        },
+        {
+          "id": "C",
+          "text": "The missing model identifier; without it the team cannot tell whether wrong routes correlate with a model release."
+        },
+        {
+          "id": "D",
+          "text": "The missing per-call latency field: recording duration would reveal which routings were slow and so are the suspect ones."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "The pipeline is measuring one thing and being asked about another. A status column records whether the call failed; a routing error is a call that succeeded and was wrong. Nothing about HTTP status distinguishes them, which is why a healthy-looking 97% coexists with 4% misrouting that clinicians act on. The reason is structural rather than an oversight in the logging: the guarantees available are about the form of a response. Structured outputs compile the schema into a grammar so the fields you consume are the fields emitted, and strict tool use guarantees the tool input follows your `input_schema` with a valid tool name — but enum membership is about the shape of the allowed set, not about which member is correct. A plausible department that happens to be a legal enum value passes everything. The fix is an acceptance layer with a business-trusted assertion rather than a generic plausibility check, plus a routing for assertion failures that reuses the dead-letter path, so a wrong-but-well-formed answer is treated as the failure it is.",
+      "whyWrong": {
+        "A": "It performs arithmetic that does not resolve anything. The consistency observation is true and irrelevant: the pipeline is reporting accurately about failures while being blind to correctness, and that is the gap to close.",
+        "C": "It identifies a genuinely useful trace field but not the blind spot in question. Recording the model is necessary for attribution but cannot detect a wrong answer that the schema permitted.",
+        "D": "It substitutes latency for correctness. Duration tells you about the request, not about whether the department chosen was right; the misrouted referrals were fast and well-formed."
+      },
+      "difficulty": 2,
+      "visualId": "structured-output",
+      "mindset": "A status column records 'did not fail', not 'was right' — add a business-trusted acceptance assertion and dead-letter its failures too.",
+      "tags": [
+        "output-validation",
+        "observability",
+        "structured-output",
+        "error-handling"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/structured-outputs",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-016",
+      "taskStatementId": "4.1",
+      "scenario": "Harrowgate Health's referral eval suite has been green for four months. A reviewer notices the LLM-judge component returns a positive verdict on every single case, including three the reviewer wrote to be obviously wrong. The team concludes the prompt change under review is safe.",
+      "stem": "What is the actual state of the suite, and what should happen?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The judge has measured nothing; seed known-bad cases to prove it can fail, and treat its verdicts as absent until it does."
+        },
+        {
+          "id": "B",
+          "text": "Replace the suite with byte-level golden-output comparison, which is deterministic and so immune to any grader leniency."
+        },
+        {
+          "id": "C",
+          "text": "It works as designed: a lenient judge suits a task where near-correct answers are acceptable, and four green months show safety."
+        },
+        {
+          "id": "D",
+          "text": "The judge is fine and the three cases are mislabelled, since recent prompt work made borderline referrals genuinely accurate."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "A grader that never fails is not a lenient grader, it is an absent measurement — and that reframes everything the suite has reported. Four months of green means four months of decisions made without evidence about the quality dimension the judge was supposed to cover, so the conclusion about the prompt change is unsupported rather than supported. The first task is proving the grader discriminates at all, which is what the three known-bad cases are for: a suite needs cases it is expected to fail, and a judge that cannot fail them cannot be trusted on the ones you care about. Until then the honest move is to treat that component as absent rather than as weak positive evidence, which also means re-examining which earlier conclusions rested on it. The durable structure is the one the docs recommend: define the success criteria explicitly first, prefer deterministic graders wherever a ground truth exists, reserve model graders for qualities that genuinely have none, and when you do use one, calibrate it against human labels and measure its run-to-run variance so a small movement can be distinguished from noise.",
+      "whyWrong": {
+        "B": "It jumps to the opposite extreme. Byte-level comparison is unachievable for a task whose output is generated text, and it would fail on harmless variation while still not measuring whether an answer is right.",
+        "C": "It treats a non-discriminating grader as evidence. The duration of the green run says nothing about the prompt change precisely because the component that would have detected a regression never reported one.",
+        "D": "It accepts a grader's verdict over the reviewer's own ground truth. The reviewer wrote those cases to be wrong; a prompt change making them right would be a finding to investigate, not a convenient redefinition of the labels."
+      },
+      "difficulty": 3,
+      "visualId": "eval-loop",
+      "mindset": "A grader that passes everything is an absent measurement — prove it discriminates, or treat it as absent and re-check what rested on it.",
+      "tags": [
+        "evals",
+        "grading",
+        "llm-judge",
+        "define-success"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/define-success",
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-019",
+      "taskStatementId": "4.1",
+      "scenario": "Two Harrowgate Health engineers run the referral eval suite on the same commit and get 91% and 87%. The suite's cases are stored request transcripts, but the grading step calls the live benefits-verification service. The team concludes the suite is unreliable and proposes deleting the flaky component.",
+      "stem": "What does the discrepancy actually indicate, and what is the right response?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Replace the live-service call with responses recorded from one capture, so the suite is deterministic and stays representative."
+        },
+        {
+          "id": "B",
+          "text": "The suite is flaky in the ordinary sense; run each case five times and take the majority, which removes the variance."
+        },
+        {
+          "id": "C",
+          "text": "Grading calls a live service, so that part is an integration test; gate on frozen fixtures and report the live check apart."
+        },
+        {
+          "id": "D",
+          "text": "The gap is unimportant: both scores sit in a normal band for an LLM-judged suite, so set the decision threshold at ten points."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "A spread between two runs of identical code is a statement about the suite's dependencies, and the diagnosis here is available rather than mysterious. The cases are frozen transcripts, so the request side is reproducible; the grading step calls a live service, so the *answer* changes when that service changes. That makes the component an integration check, which is a real and useful thing to have — it is the mislabelling as a deterministic regression guard that is the problem. The right move is to split rather than prune: deterministic graders over frozen fixtures as the gate that blocks a regression from shipping, and the live check reported separately with its own expectation about how much movement is acceptable. Two tempting alternatives both destroy information. Majority voting over five runs does not remove a live dependency's variability; it samples it five times and reports the mode, which is a different claim from the one the metric appears to make. And replacing the live call with one recorded capture is worse, because the recorded responses stop representing production at exactly the moment they are trusted most — the moment the service changes.",
+      "whyWrong": {
+        "A": "It proposes a single capture in place of a live dependency, trading one problem for a worse one. The captured responses become stale silently, so the check keeps passing while measuring something that no longer exists in production.",
+        "B": "It treats a dependency's variability as sampling noise. Repeating a live call five times gives five samples of a changing service; the majority is a defensible summary but it is not the deterministic property the suite was being relied on for.",
+        "D": "It resolves the observation by widening the threshold instead of explaining the spread. A ten-point band is what made a four-point movement invisible in the first place, and it removes the suite's ability to detect a real regression."
+      },
+      "difficulty": 3,
+      "visualId": "eval-loop",
+      "mindset": "Run-to-run spread means a live dependency: split the suite into a deterministic gate and a reported integration signal — never average it away or replace it with one stale capture.",
+      "tags": [
+        "evals",
+        "grading",
+        "variance",
+        "debugging-discipline"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-027",
+      "taskStatementId": "4.1",
+      "scenario": "Harrowgate Health's referral defect occurs in about 0.5% of referrals. The eval set has 400 cases and the current suite reports a single aggregate accuracy figure. The team wants to ship a prompt change that they believe fixes the defect and asks whether the suite will show it.",
+      "stem": "Which assessment of the suite's suitability is correct?",
+      "options": [
+        {
+          "id": "A",
+          "text": "It is suitable: 0.5% of 400 is two cases, and an aggregate accuracy figure is the standard way to evaluate a prompt change."
+        },
+        {
+          "id": "B",
+          "text": "It is suitable once the pass threshold is loosened to a one-point band, so a real improvement registers without blocking changes."
+        },
+        {
+          "id": "C",
+          "text": "It lacks only volume: expanding to 2,000 random cases gives the resolution needed, after which the aggregate figure is meaningful."
+        },
+        {
+          "id": "D",
+          "text": "Too weak and unattributable: compare per case on the same inputs, and enrich the set with enough instances of the defect class."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Two properties fail independently. Power: at 0.5%, the 400-case set holds about two instances of the defect, so even a perfect fix moves the aggregate by about half a point, well inside ordinary run-to-run variation; a null result is uninformative and a positive one could be luck. Attribution: an average cannot say whether movement came from the targeted defect or from something else. The right design runs both configurations on the same cases, examines which cases flipped with the defect's cases called out, and adds enough instances of the defect class (for example from captured production failures) to support a claim. Adding random cases improves power only slowly and leaves the aggregate just as unattributable. Grading stays deterministic where a ground-truth decision exists.",
+      "whyWrong": {
+        "A": "It accepts the aggregate as informative while noting it contains two relevant cases. A figure that rests on two observations cannot support a decision about the change, and 'does not fall' is not a threshold.",
+        "B": "It responds to underpowering by widening the acceptance band, which is the wrong direction. Loosening the band means the suite can no longer detect the regressions it exists to catch, so it trades the ability to see good changes for the ability to see bad ones.",
+        "C": "Random volume adds few defect instances (about ten at 2,000 cases) and leaves the aggregate unattributable. The set needs targeted defect cases and per-case comparison, not just more rows."
+      },
+      "difficulty": 3,
+      "visualId": "eval-loop",
+      "mindset": "A rare defect needs paired per-case comparison and enough instances of its class — an aggregate is both underpowered and unattributable, however large the set.",
+      "tags": [
+        "evals",
+        "measurement",
+        "grading",
+        "define-success"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://platform.claude.com/docs/en/test-and-evaluate/define-success"
+      ]
+    },
+    {
+      "id": "v-d4-z3-014",
+      "taskStatementId": "4.1",
+      "scenario": "Brantley's policy assistant answers questions about a 300-page tariff and return standard. About 5% of the time it produces a fluent answer with a clause reference that does not exist, and reviewers cannot tell which answers came from the document at all. The team wants a permanent test for the class rather than for today's five failures.",
+      "stem": "Which TWO eval designs catch an unsupported-inference defect class? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Assert that every claim has a supporting passage and every cited clause exists, instead of scoring similarity."
+        },
+        {
+          "id": "B",
+          "text": "Include questions whose answer is not in the corpus and require the assistant to say it was not found."
+        },
+        {
+          "id": "C",
+          "text": "Hold out questions the model has never seen and require 95% accuracy on them, to measure generalisation to new questions."
+        },
+        {
+          "id": "D",
+          "text": "Score every response with an LLM judge on a 1-5 faithfulness scale, averaged across the set, with a pass mark of 4."
+        },
+        {
+          "id": "E",
+          "text": "Record today's answers to the 300 questions and fail the build whenever any byte of a response differs from the recording."
+        }
+      ],
+      "correct": [
+        "A",
+        "B"
+      ],
+      "explanation": "Two designs catch the class, and both attack it at the grading and coverage level rather than the output level. Coverage: a defect that only appears when the model has nothing to draw on is invisible to a suite where every question is answerable, so the absent-answer case has to be present as a first-class expectation — and the documented pattern for long-document work is to quote the relevant passages first and let a missing quote be the signal that the premise is unsupported. Grading: what has to be asserted is support, not resemblance. An assertion that fails when the response states something without a supporting passage, or when a clause reference does not appear in the document, cannot be satisfied by a fluent wrong answer — whereas a similarity score rewards exactly the confident overlap this defect produces. That is the general principle behind the guidance to prefer extraction, quotation or human review when the premise is shaky. The three rejected designs all measure something else: byte-equality to a recording freezes today's behaviour including its bugs, an averaged 1-5 judge score has noise the team has already measured as larger than the effect, and accuracy on held-out questions says nothing about whether an answer was supported.",
+      "whyWrong": {
+        "C": "Accuracy on unseen questions measures generalisation, not support. An unsupported answer generalises perfectly to new questions, so this check can pass while the defect class is entirely present.",
+        "D": "Averaged 1-5 faithfulness scores are exactly the measurement with known variance, and a mean hides the small number of confidently wrong answers that matter here.",
+        "E": "Byte-equality against a recording freezes today's defects along with today's behaviour, and it will also fail on every legitimately improved answer — which is a change-detector, not an eval."
+      },
+      "difficulty": 3,
+      "visualId": "eval-loop",
+      "mindset": "To catch unsupported inference permanently, put the unanswerable case in the suite and assert on support — never on resemblance.",
+      "tags": [
+        "evals",
+        "grounding",
+        "regression"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations"
+      ]
+    },
+    {
+      "id": "v-d4-z3-026",
+      "taskStatementId": "4.1",
+      "scenario": "Brantley's policy answers are graded automatically by a Python script that asserts the response contains a specific clause reference, then by an LLM judge scoring coherence 1-5. The script-based metric has moved from 96% to 95.8% since last month's prompt change; the LLM judge average moved from 3.9 to 3.86.",
+      "stem": "What is the correct reading of these two movements?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The judge's movement is the more reliable signal, since a 1-5 scale captures quality that a clause-reference assertion cannot."
+        },
+        {
+          "id": "B",
+          "text": "Both are regressions: the code metric proves quality dropped and the judge average confirms it, so revert the prompt change."
+        },
+        {
+          "id": "C",
+          "text": "Neither metric matters here; grade every response with an LLM judge so the score reflects answer quality, not a clause reference."
+        },
+        {
+          "id": "D",
+          "text": "Neither is shown to be a regression: inspect which cases flipped, and measure the judge's noise floor before reading its shift."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "The two metrics do not carry the same evidential weight. A code-based grader is deterministic: rerun it on the same responses and you get the same number, so the 0.2-point move is a real observation, but on a typical suite it is one or two cases. Attributing it to the prompt change needs a paired comparison on the same cases and a look at which cases flipped, because a couple of flips can come from generation variance rather than from the prompt. The LLM judge is itself a model call with run-to-run variance; until that variance has been measured on identical outputs, a 0.04-point move on a 1-5 scale cannot be told apart from grader noise. Neither number justifies a revert yet, and the deterministic metric remains the stronger instrument.",
+      "whyWrong": {
+        "A": "Has it backwards. A 1-5 scale is more expressive and far less reliable, which is why the docs suggest using a different model as judge and why repeated runs are needed before quoting its average.",
+        "B": "It treats a tiny judge movement as confirmation without knowing the judge's noise floor, and a 0.2-point deterministic move still needs the flipped cases inspected before it proves a regression.",
+        "C": "Inverting the strength of the instruments. Deterministic grading is the stronger signal precisely because it is reproducible; an LLM judge is for criteria assertions cannot express, not a replacement for them."
+      },
+      "difficulty": 2,
+      "visualId": "eval-loop",
+      "mindset": "Judge a signal against its instrument's noise floor: deterministic graders move reproducibly and deserve case-level attribution, LLM-judge deltas smaller than its spread mean nothing.",
+      "tags": [
+        "evals",
+        "grading",
+        "measurement"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents"
+      ]
+    },
+    {
+      "id": "v-d1-z6-008",
+      "taskStatementId": "4.2",
+      "scenario": "Castellan Legal's assistant must read the matter file before answering, every time. Today it does, and about 4% of the time it answers correctly but does not mention a clause in the file that matters — usually a renewal date buried on page 40. The team has tried adding 'read the whole file first' to the prompt twice, with no change in the rate.",
+      "stem": "Which TWO changes would address the root cause? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Rephrase the instruction more firmly: the assistant must read every page of the matter file and must not answer until it has done so."
+        },
+        {
+          "id": "B",
+          "text": "Have the file-reading tool also return extracted key dates and obligations, and require the answer to state the relevant one."
+        },
+        {
+          "id": "C",
+          "text": "Move the matter file to the start of the system prompt, so the renewal clause sits in the most attended position on every request."
+        },
+        {
+          "id": "D",
+          "text": "Compact the conversation more aggressively before each answer, so the matter file is represented by a tighter, more focused summary."
+        },
+        {
+          "id": "E",
+          "text": "Add a check after answering that compares every obligation in the file against the answer and adds any that are missing."
+        }
+      ],
+      "correct": [
+        "B",
+        "E"
+      ],
+      "explanation": "Two approaches work here, and neither depends on the model promising to read more carefully. Pull the obligation out in the tool, so it arrives as an explicit field regardless of how deeply the text was read, or check the answer against the source afterwards, so a missing clause is caught rather than shipped. A firmer 'read every page' is the instruction that has already failed twice, compaction makes omission more likely because a summary keeps the headline and loses the date on page 40, and moving the file changes its position but not what is extracted or checked.",
+      "whyWrong": {
+        "A": "This is the second attempt at the same instruction with firmer wording. Nothing about the mechanism changed, so the 4% will not move.",
+        "C": "Position does not guarantee that a clause on page 40 is surfaced; the omission is an extraction gap. It also puts per-matter content into standing instructions without adding any check.",
+        "D": "Compaction addresses a window that fills, not an extraction that is not attempted. Summarising a long file keeps the headline and drops the renewal date on page 40 — the exact detail going missing here."
+      },
+      "difficulty": 3,
+      "mindset": "Make the tool surface the obligation, or check the answer against the source; a firmer instruction to read carefully changes nothing.",
+      "tags": [
+        "tool-output",
+        "extraction",
+        "diagnosis"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents",
+        "https://www.anthropic.com/engineering/writing-tools-for-agents"
+      ]
+    },
+    {
+      "id": "v-d3-y5b-003",
+      "taskStatementId": "4.2",
+      "scenario": "Meridian's review job delegates dependency auditing and schema review to subagents. After a hallucinated finding ships, the team wants to reconstruct exactly what each subagent said from the CI artifacts, and finds only the parent session's messages in the stream.",
+      "stem": "What does the job need, and what are the documented limits?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Add `--include-hook-events`, since subagent transcripts are surfaced in the stream as hook lifecycle events with `parent_tool_use_id` set."
+        },
+        {
+          "id": "B",
+          "text": "`--forward-subagent-text` with `--print` and `stream-json`; forwarded messages carry `parent_tool_use_id` to rebuild each transcript."
+        },
+        {
+          "id": "C",
+          "text": "Raise each subagent's `maxTurns`, since subagent text is left out of the stream once it exceeds a per-subagent budget that this lifts."
+        },
+        {
+          "id": "D",
+          "text": "Nothing more is needed: a foreground subagent's text is already in the parent stream, attributed through the `Agent` tool result block."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "There is a dedicated flag for this and its requirements are specific. `--forward-subagent-text` emits subagent text and thinking blocks in the output stream as `assistant` and `user` messages with `parent_tool_use_id` set, so a consumer can reconstruct each subagent's transcript; without the flag Claude Code omits the text and thinking blocks of a subagent that runs in the foreground, which is exactly the gap Meridian hit. The corresponding environment variable is `CLAUDE_CODE_FORWARD_SUBAGENT_TEXT`. Two constraints are worth holding: it requires `--print` and `--output-format stream-json`, so it is a print-mode capability rather than something you can switch on in a terminal session; and the `parent_tool_use_id` field is what lets you nest the reconstruction — it names the Agent or Skill tool call that started each subagent, including nested ones, so a tree of delegations can be rebuilt rather than a flat list.",
+      "whyWrong": {
+        "A": "It confuses the hook-event stream with the message stream. `parent_tool_use_id` is a field on forwarded assistant and user messages, and `--include-hook-events` is about hook lifecycle records.",
+        "C": "It attributes a deliberate omission to a budget. The text is excluded by default as a stream-shaping decision; a turn ceiling has nothing to do with whether blocks are emitted.",
+        "D": "It assumes the subagent's text is already available and dismisses the real problem. The parent receives a result, but the omission the team observed is specifically that a foreground subagent's text and thinking blocks are left out of the stream."
+      },
+      "difficulty": 3,
+      "visualId": "claude-code-config",
+      "mindset": "Subagent transcripts are omitted from the stream by default; `--forward-subagent-text` with print mode and stream-json reconstructs them via `parent_tool_use_id`.",
+      "tags": [
+        "sub-agents",
+        "headless",
+        "observability",
+        "ci"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/cli-reference",
+        "https://code.claude.com/docs/en/sub-agents"
+      ]
+    },
+    {
+      "id": "v-d4-g2-019",
+      "taskStatementId": "4.2",
+      "scenario": "Ironbridge cut `max_tokens` for cost reasons. About 3% of invoices now come back truncated, and the pipeline's fix — bumping `max_tokens` and appending the new response to the same conversation — has produced records with two `invoice_total` fields, and once a duplicate ERP posting.",
+      "stem": "What is the correct way to recover from a truncated response?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Append the retry to the same conversation after the truncated turn, which preserves the partial work and saves input tokens."
+        },
+        {
+          "id": "B",
+          "text": "Retry on a larger model tier, since a response that overruns its output budget shows the task exceeds the current model."
+        },
+        {
+          "id": "C",
+          "text": "Raise `max_tokens` for every request permanently and drop the `stop_reason` check, since truncation can then no longer occur."
+        },
+        {
+          "id": "D",
+          "text": "Discard the truncated turn and resend the original request with a higher `max_tokens`, keeping the history unchanged."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Truncated output is not a partial result you can build on; it is an incomplete generation. With `stop_reason: \"max_tokens\"`, the documented response is to raise the limit for that request. What you must not do is keep the truncated turn as a settled step and append a second extraction after it: that is how one record ended up with two `invoice_total` fields and how a side-effecting tool was invoked twice on the same invoice. Recovery means a clean re-request with the original history and a larger budget, against tools whose side effects are idempotent, and `stop_reason` stays in the branch on every response, including the successful ones.",
+      "whyWrong": {
+        "A": "Appending is precisely what created the duplicate fields. The truncated assistant turn remains in history as a competing answer.",
+        "B": "Truncation says nothing about model capability; it says the output budget was smaller than the answer.",
+        "C": "Abandoning the `stop_reason` check removes the only signal that told you truncation happened, which is how this failure became invisible in the first place."
+      },
+      "difficulty": 3,
+      "mindset": "A truncated turn is not partial progress — re-request cleanly rather than appending a second answer to the same conversation.",
+      "tags": [
+        "stop-reasons",
+        "max-tokens",
+        "retry-strategy",
+        "idempotency"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d4-g2-020",
+      "taskStatementId": "4.2",
+      "scenario": "A support analyst notices that every time the pipeline fails, it silently falls back to a regex-based extractor that was written years ago for a simpler document format. The fallback succeeds, so no error is raised, and the resulting records look plausible.",
+      "stem": "What is the most serious problem, and what should replace it?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The fallback should be limited to API outages, not bad responses, so the regex extractor only runs when Claude is unreachable."
+        },
+        {
+          "id": "B",
+          "text": "The fallback is acceptable in principle; the real problem is that the regex extractor has no unit tests covering new formats."
+        },
+        {
+          "id": "C",
+          "text": "It hides failures as plausible wrong records; route failed invoices to a dead-letter queue with their `request_id` instead."
+        },
+        {
+          "id": "D",
+          "text": "The fallback logic should move into the prompt so the model can choose between the two extraction strategies per invoice."
+        }
+      ],
+      "correct": [
+        "C"
+      ],
+      "explanation": "Silent degradation is worse than an outage. With the fallback in place, an integration-layer or model failure no longer surfaces anywhere: nothing raises, nothing retries, nothing pages, and the ERP stores a plausible-but-wrong record that is discovered weeks later by an auditor. It also removes the very evidence you need — the `request_id` and `stop_reason` that would have made the incident diagnosable. The right pattern is the same one that keeps multi-agent pipelines honest: make the failure explicit and isolated (a dead-letter record per invoice, carrying the trace fields), then handle those records as a separate, visible queue rather than pretending they were processed.",
+      "whyWrong": {
+        "A": "Distinguishing API unavailability from bad responses does not address the core issue, which is that a wrong answer is produced with no signal either way.",
+        "B": "Coverage is irrelevant to the harm. The regex extractor can be perfectly tested and still be the wrong tool for these documents; the defect is that it is chosen invisibly.",
+        "D": "Handing the choice to the model makes the degradation probabilistic and harder to attribute, and it spends tokens on a decision that belongs in your error handling."
+      },
+      "difficulty": 2,
+      "mindset": "Never substitute silently for a failure you could report — a plausible wrong answer costs more than a visible outage.",
+      "tags": [
+        "error-handling",
+        "failure-modes",
+        "observability"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/our-framework-for-developing-safe-and-trustworthy-agents",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d4-g2-021",
+      "taskStatementId": "4.2",
+      "scenario": "Ironbridge's PDF-to-text step is a third-party library. A batch of invoices posts with totals that the ERP rejects, and Claude's extraction matches the text it was given exactly — including a \"Total: $1,249.99\" line that is not what the PDF visually shows.",
+      "stem": "What does this evidence tell you about where the defect is?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Upstream of the model, in PDF-to-text: the output matches the text it was sent, so the fix belongs in extraction."
+        },
+        {
+          "id": "B",
+          "text": "In the schema, because a required numeric `total` field should have stopped a wrong value from being emitted at all."
+        },
+        {
+          "id": "C",
+          "text": "Undetermined until the failure is reproduced locally, because model output is non-deterministic from run to run."
+        },
+        {
+          "id": "D",
+          "text": "In the model, which should have noticed the text looked wrong for a scanned invoice and asked for the page image instead."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "This is the cleanest origin-isolation case there is: the model's output agrees with its input. When the extracted value matches the text you sent character for character, the model did its job and the defect is in whatever produced that text — here a third-party PDF parser mis-reading a column or a layout. The technique that proves it is comparing the model's output against the exact input in the captured trace: agreement localises the fault upstream of the model, and no amount of prompt engineering or schema work will move it. Non-determinism is irrelevant here because you are not comparing two model runs, you are comparing a model output to its own input.",
+      "whyWrong": {
+        "B": "A schema constrains shape, not truth. A perfectly conformant object containing a wrong number is exactly what happened.",
+        "C": "You already have the decisive evidence in hand — input/output agreement. Local reproduction would add noise without narrowing anything.",
+        "D": "The model has no way to know a PDF renders differently than its text layer extracted, and asking for images on every document is a large cost and accuracy trade for a problem it cannot detect."
+      },
+      "difficulty": 3,
+      "mindset": "If the model's output matches its input exactly, the defect is upstream of the model — stop tuning the prompt.",
+      "tags": [
+        "origin-isolation",
+        "trace-analysis",
+        "hallucination"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+        "https://platform.claude.com/docs/en/build-with-claude/vision"
+      ]
+    },
+    {
+      "id": "v-d4-g2-022",
+      "taskStatementId": "4.2",
+      "scenario": "Ironbridge processes invoices in nightly batches of 200. This run: 197 post to the ERP, two fail validation and one times out. The pipeline currently restarts the entire batch on any failure.",
+      "stem": "What is the correct recovery design for this batch job?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Switch the batch to streaming requests so partial progress is visible and the three failing invoices can be identified."
+        },
+        {
+          "id": "B",
+          "text": "Commit the 197 successes, dead-letter the three failures with their `request_id` and trace, and reprocess per invoice."
+        },
+        {
+          "id": "C",
+          "text": "Abort on the first failure and roll back the 197 successful posts, so each nightly batch behaves as one atomic unit."
+        },
+        {
+          "id": "D",
+          "text": "Retry the whole batch twice more before declaring failure, since a per-invoice retry cannot tell what the partial run posted."
+        }
+      ],
+      "correct": [
+        "B"
+      ],
+      "explanation": "This is partial failure in a multi-step system, and the recovery unit must match the side-effect unit. Each invoice is an independent real-world write, so the batch is not a transaction and must not be treated like one. The correct shape: process and commit successes, quarantine failures with the fields you need to diagnose them later (`request_id`, `stop_reason`, the captured trace), and re-process the dead-letter queue per record. That yields both properties you want — successful work is not repeated, and failures remain visible and retryable — which only per-record idempotency and per-record failure isolation give you together.",
+      "whyWrong": {
+        "A": "Streaming improves observability of a single request's progress; it says nothing about cross-record atomicity and does not identify which three records failed without per-record status tracking.",
+        "C": "Rolling back successfully posted invoices destroys completed work and is not achievable — the ERP holds them and there is no distributed transaction.",
+        "D": "A whole-batch retry re-drives 197 real-world ERP writes and risks duplicating them, which is a worse outcome than the three records that actually failed."
+      },
+      "difficulty": 2,
+      "visualId": "error-recovery",
+      "mindset": "Match the recovery unit to the side-effect unit: per-invoice isolation and idempotency, never whole-batch replay.",
+      "tags": [
+        "error-recovery",
+        "idempotency",
+        "partial-failure",
+        "batch-processing"
+      ],
+      "sourceRefs": [
+        "https://www.anthropic.com/engineering/building-effective-agents",
+        "https://platform.claude.com/docs/en/build-with-claude/batch-processing"
+      ]
+    },
+    {
+      "id": "v-d4-y4-021",
+      "taskStatementId": "4.2",
+      "scenario": "Ironbridge is investigating intermittent 429s. The team increases logging, adds a replay harness, and runs both against the same workspace for two days. The 429 rate roughly triples, and the on-call engineer concludes the pipeline is 'more rate-limited than usual'.",
+      "stem": "What is the most likely explanation, and what does it suggest about the investigation?",
+      "options": [
+        {
+          "id": "A",
+          "text": "The replay harness spends the very limits it measures; bound it to a small, serialized sample that honours `retry-after`."
+        },
+        {
+          "id": "B",
+          "text": "The 429s are unrelated, since harness traffic is negligible next to production, so the coincidence isn't worth pursuing further."
+        },
+        {
+          "id": "C",
+          "text": "The tripled 429 rate is a real finding: treat it as the true steady state and size the pipeline's capacity against it."
+        },
+        {
+          "id": "D",
+          "text": "Ask for a higher workspace rate limit so investigation traffic is never throttled, and keep the harness at the same volume."
+        }
+      ],
+      "correct": [
+        "A"
+      ],
+      "explanation": "This is the failure mode where the instrument changes the reading. Rate limits apply to the organization (and to a workspace where one is set), so a replay harness firing captured requests at volume competes for the same budget as production, and a sharp rise in usage can itself trigger 429s (the docs call these ramp limits). The tripled rate is therefore partly self-inflicted and cannot serve as a baseline. Bound the harness: a small fixed sample, serialized, honouring `retry-after`, and answer what you can offline first, by running request construction through your own code and reading the captured responses, before spending live requests. A harness that changes the metric it studies never yields a clean baseline.",
+      "whyWrong": {
+        "B": "It dismisses the correlation on the grounds that harness traffic is negligible, which is precisely the assumption under test. Doubling diagnostic traffic is not negligible against an acceleration limit, and the coincidence is the first thing to rule out.",
+        "C": "It accepts the perturbed number as ground truth. A baseline established while the measuring instrument is loading the system is not a baseline, and sizing capacity against it would bake in the distortion.",
+        "D": "It treats the symptom as a capacity problem to buy out of. Raising a ceiling does not make the measurement valid, because the harness would still be perturbing the rate it is trying to characterise."
+      },
+      "difficulty": 2,
+      "visualId": "deployment-topology",
+      "mindset": "A replay harness competes for the same rate-limit budget as production — bound it, settle questions offline from captured data, and never baseline an instrument that loads the system.",
+      "tags": [
+        "rate-limits",
+        "debugging-discipline",
+        "reproducibility",
+        "observability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/api/rate-limits",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d4-y4-023",
+      "taskStatementId": "4.2",
+      "scenario": "Ironbridge's summariser occasionally returns HTTP 200 with `stop_reason: end_turn` and a content array containing a single text block whose text is an empty string. The pipeline stores the empty string as the summary and moves on.",
+      "stem": "What is the correct reading of this response, and what should the pipeline do?",
+      "options": [
+        {
+          "id": "A",
+          "text": "Treat it as truncation and resend with a higher `max_tokens`, since an empty text block shows the output budget ran out."
+        },
+        {
+          "id": "B",
+          "text": "Retry the identical request up to three times, since an empty completion is a nondeterministic outcome that repetition clears."
+        },
+        {
+          "id": "C",
+          "text": "Nothing is wrong: `end_turn` with an empty text block is the documented way the model signals it chose not to respond."
+        },
+        {
+          "id": "D",
+          "text": "`end_turn` only means generation finished; validate content too, and dead-letter the empty result with its `request_id`."
+        }
+      ],
+      "correct": [
+        "D"
+      ],
+      "explanation": "Two independent checks, and pipelines that only do the first miss this class entirely. `stop_reason` tells you how generation ended, and it is genuinely informative — `tool_use` means there are tool calls to run, `max_tokens` and `model_context_window_exceeded` mean the output is truncated, `refusal` means you have a 200 with a refusal rather than an empty answer. But `end_turn` means the model finished normally, which says nothing about whether it said anything. An empty text block with `end_turn` is a content failure, and its danger is that every status-based check passes it: the call was 200, nothing threw, the JSON parsed. Storing it converts a content failure into a confidently wrong downstream record, which is why the correct handling is an explicit failure record with the `request_id` and a dead-letter route rather than an empty value. Truncation is the diagnosis to rule out, but it announces itself as `max_tokens`, not as silence.",
+      "whyWrong": {
+        "A": "It misreads the stop reason. Truncation is reported as `max_tokens`; an `end_turn` with no text is not a budget problem, so raising the limit changes nothing about the outcome.",
+        "B": "It prescribes repetition for a deterministic-looking failure. If the same request and inputs produce an empty answer consistently, retrying three times costs three times as much and returns the same emptiness.",
+        "C": "It treats `end_turn` as an explanation for empty content. `end_turn` records that generation finished normally; it is not a statement about what was produced, and there is no documented representation for a deliberate non-response."
+      },
+      "difficulty": 1,
+      "mindset": "Two checks, in order: `stop_reason` tells you how generation ended, content validation tells you whether it produced anything — a 200 with `end_turn` and no text is a failure.",
+      "tags": [
+        "stop-reasons",
+        "output-validation",
+        "error-handling",
+        "observability"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons",
+        "https://platform.claude.com/docs/en/api/errors"
+      ]
+    },
+    {
+      "id": "v-d4-y4b-022",
+      "taskStatementId": "4.2",
+      "scenario": "Harrowgate Health's `fetch_visit_notes` tool returns whatever the EHR gives it. For one clinic the EHR has started truncating long note bundles at 40,000 characters with no error and no marker. The model summarises the truncated bundle and produces confident conclusions that contradict the full record, and the pipeline records no failure.",
+      "stem": "Which TWO statements about isolating this defect are accurate? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "The defect cannot be located until it is reproduced against several different models, so no change should be made before then."
+        },
+        {
+          "id": "B",
+          "text": "Compare the summary with the exact `tool_result` text sent; agreement with the truncated bundle puts the fault upstream."
+        },
+        {
+          "id": "C",
+          "text": "The model is at fault; add a system instruction telling it to say so whenever its input appears incomplete or abruptly cut off."
+        },
+        {
+          "id": "D",
+          "text": "Have the tool check completeness against upstream counts, page for the rest, and flag an incomplete source explicitly."
+        },
+        {
+          "id": "E",
+          "text": "Raise `max_tokens` on the summarisation call so the model has room to read and then summarise the full 40,000-character bundle."
+        }
+      ],
+      "correct": [
+        "B",
+        "D"
+      ],
+      "explanation": "Two things have to be true for this to be fixable, and both are about making absence visible. First, isolation. The comparison that localises the defect is the model's output against the exact content sent in the request: agreement isolates it upstream in the tool's dependency, and disagreement would have isolated it in the model. That requires logging the content at the boundary rather than the call's name and status, which is the instrumentation gap that makes most origin questions unanswerable in practice. Second, detection. A silent truncation carries no error and no marker, so nothing in the protocol distinguishes it from a complete short record — and a summariser over an incomplete record produces a confident, wrong answer that the pipeline records as a success. So the harness has to establish completeness: check the returned length or item count against what the upstream reports, page the remainder, and surface an explicit incomplete-source signal to the model. The parallel with retrieval is exact — a wrapper that returns an empty result on timeout teaches the model that nothing exists, and a wrapper that returns a truncated bundle teaches it that the record ends there.",
+      "whyWrong": {
+        "A": "It claims the fault cannot be localised from the evidence in hand, when the comparison settles it directly. Agreement between the summary and the exact content sent is sufficient isolation; waiting for a multi-model experiment only delays a fix that is already locatable.",
+        "C": "It asks the model to compensate for content it cannot know is missing. Nothing in the bundle signals incompleteness, so an instruction to watch for truncation cannot fire, and prompt changes cannot recover text that was never sent.",
+        "E": "`max_tokens` limits output, not what the model can read. The bundle was cut by the EHR before it ever reached the model, so no output budget brings the missing entries back."
+      },
+      "difficulty": 3,
+      "mindset": "A silent truncation is worse than an error: log content at the boundary to isolate it, then make the harness prove completeness so absence is never indistinguishable from a short record.",
+      "tags": [
+        "origin-isolation",
+        "tool-errors",
+        "observability",
+        "tool-design"
+      ],
+      "sourceRefs": [
+        "https://code.claude.com/docs/en/agent-sdk/agent-loop",
+        "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls"
+      ]
+    },
+    {
+      "id": "v-d6-z7-012",
+      "taskStatementId": "4.2",
+      "scenario": "Ridgemont Energy's agent searches internal documents and answers. Reviewers sampled 40 answers and found six where the answer was fluent, specific, and wrong — with no reference to any document that existed. The team suspects retrieval, but has not measured it. Some of the six were questions the corpus genuinely did not cover.",
+      "stem": "Which TWO changes would most reduce this? Choose TWO.",
+      "options": [
+        {
+          "id": "A",
+          "text": "Lower the temperature on the answering call, since confident, specific wording is what produces these fluent but wrong answers."
+        },
+        {
+          "id": "B",
+          "text": "Require each answer to cite the specific document and section it came from, so an unsupported answer is visible rather than plausible."
+        },
+        {
+          "id": "C",
+          "text": "Add a stronger warning to the system prompt that the assistant must never invent technical values or figures it cannot find."
+        },
+        {
+          "id": "D",
+          "text": "Switch the agent to the most capable model tier, since fabricated specifics show the current model cannot reason reliably over the corpus."
+        },
+        {
+          "id": "E",
+          "text": "Check retrieval first: for each wrong answer, see whether the supporting document was retrieved at all before touching the prompt."
+        }
+      ],
+      "correct": [
+        "B",
+        "E"
+      ],
+      "explanation": "Diagnosis before remedy, and both remedies address different failure modes. **Checking retrieval first** is the documented order, because it distinguishes a retrieval miss from a failure to use retrieved material, and the two have different fixes. **Requiring a citation** makes an unsupported answer detectable, which handles the genuine gap case — a question the corpus does not cover — by exposing it instead of answering it fluently. Both address the fact that confidence in the wording carries no information about whether anything was found.",
+      "whyWrong": {
+        "A": "Sampling settings do not create evidence: a low-temperature unsupported answer is still unsupported, and current API versions reject non-default temperature with a 400 anyway.",
+        "C": "A prohibition is a request the model can only partially honour, and it does not distinguish between the case where a document was retrieved and the case where none was. The error here is not a tendency to invent; it is answering with nothing in the prompt to answer from.",
+        "D": "A stronger model cannot cite a document retrieval never supplied, and some questions are not covered by the corpus at all; locate the failure (retrieval or generation) before paying for a tier change."
+      },
+      "difficulty": 2,
+      "visualId": "rag-pipeline",
+      "mindset": "A confident answer proves nothing about grounding — check retrieval first, and make citations required so gaps show.",
+      "tags": [
+        "hallucination",
+        "retrieval",
+        "validation"
+      ],
+      "sourceRefs": [
+        "https://platform.claude.com/docs/en/build-with-claude/citations",
+        "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations"
+      ]
+    }
+  ]
+}

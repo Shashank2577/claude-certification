@@ -5,7 +5,7 @@
     {
       "id": "p-d2-x3-001",
       "taskStatementId": "2.5",
-      "stem": "A ticket-tagging service sends a short system prompt (role, 12 tag definitions and output rules, about 400 tokens) on every request, followed by the ticket text. The team added a `cache_control` breakpoint at the end of the system prompt expecting lower cost and latency. No errors are returned, but in every response `cache_creation_input_tokens` and `cache_read_input_tokens` are both 0, even for identical back-to-back requests. The team also sends eight stable few-shot examples (about 5,000 tokens) at the start of each user message. What is the MOST likely cause and the MOST sensible fix?",
+      "stem": "A ticket-tagging service sends a short system prompt (role, 12 tag definitions and output rules, about 400 tokens) on every request, followed by the ticket text. The system prompt is byte-identical on every request. The team added a `cache_control` breakpoint at the end of the system prompt expecting lower cost and latency. No errors are returned, but in every response `cache_creation_input_tokens` and `cache_read_input_tokens` are both 0, even for identical back-to-back requests. The team also sends eight stable few-shot examples (about 5,000 tokens) at the start of each user message. What is the MOST likely cause and the MOST sensible fix?",
       "options": [
         {
           "id": "A",
@@ -27,7 +27,7 @@
       "correct": [
         "B"
       ],
-      "explanation": "Each model has a **minimum cacheable prompt length** (model-dependent, from a few hundred to a few thousand tokens; a 400-token prefix is below every model's minimum). If the prefix up to the breakpoint is shorter, the request is processed normally and **nothing is cached, with no error**. The tell-tale sign is exactly what the team sees: both cache usage fields are 0 even for identical back-to-back requests.\n\nThe team already sends ~5,000 tokens of *stable* few-shot examples on every call, but in the volatile user turn. Moving them into the static prefix before the breakpoint (static first, variable last) makes the prefix about 5,400 tokens, above the minimum for every current model, so it can be cached. It also caches content they were paying full price for each time, and adds no padding.",
+      "explanation": "Each model has a **minimum cacheable prompt length** (model-dependent, 512 tokens on the current 5.5-generation models and up to 4,096 on some older ones; a 400-token prefix is below every model's minimum). If the prefix up to the breakpoint is shorter, the request is processed normally and **nothing is cached, with no error**. The tell-tale sign is exactly what the team sees: both cache usage fields are 0 even for identical back-to-back requests.\n\nThe team already sends ~5,000 tokens of *stable* few-shot examples on every call, but in the volatile user turn. Moving them into the static prefix before the breakpoint (static first, variable last) makes the prefix about 5,400 tokens, above the minimum for every current model, so it can be cached. It also caches content they were paying full price for each time, and adds no padding.",
       "whyWrong": {
         "A": "Identical back-to-back requests would hit a 5-minute entry if one had been written. `cache_creation_input_tokens` is 0, so nothing is being written at all, and a longer TTL changes nothing.",
         "C": "One breakpoint is enough to cache a prefix. A breakpoint on the per-ticket text would only add a write of unique content that is never reused.",
@@ -142,7 +142,7 @@
     {
       "id": "p-d2-x3-004",
       "taskStatementId": "2.5",
-      "stem": "A research agent sends a stable set of tool definitions, then a 15,000-token system prompt, then the conversation. Breakpoints sit after the system prompt and on the latest message. The team is reviewing five proposed per-request behaviours and wants to keep the expensive tools-plus-system-prompt cache hitting, even if the conversation-level cache is sometimes rebuilt. Which TWO behaviours still allow the cached tools and system prompt to be reused? Choose TWO.",
+      "stem": "A research agent on Claude Opus 5.5 sends a stable set of tool definitions, then a 15,000-token system prompt, then the conversation. Breakpoints sit after the system prompt and on the latest message. The team is reviewing five proposed per-request behaviours and wants to keep the expensive tools-plus-system-prompt cache hitting, even if the conversation-level cache is sometimes rebuilt. Which TWO behaviours still allow the cached tools and system prompt to be reused? Choose TWO.",
       "options": [
         {
           "id": "A",
@@ -154,7 +154,7 @@
         },
         {
           "id": "C",
-          "text": "Switching `tool_choice` between automatic selection and forcing a specific tool on some turns of the session."
+          "text": "Lowering effort for routine turns by adding a per-message effort setting (a `role: \"system\"` entry inside `messages`) instead of the top-level parameter."
         },
         {
           "id": "D",
@@ -169,7 +169,7 @@
         "A",
         "C"
       ],
-      "explanation": "The cache prefix is built in a fixed order, **tools → system → messages**, and a change invalidates its own level and everything after it. According to the prompt-caching docs' invalidation table, adding or removing **images** and changing **`tool_choice`** affect only the **message-level** cache. The tools and system-prompt entries remain valid, so the expensive part keeps hitting, and only the conversation portion is rewritten.\n\nNote what is *not* on the safe list: changing the thinking configuration or effort level always invalidates message blocks and, on some models, the system and tools caches as well, so it would not be a safe per-turn variation either.",
+      "explanation": "The cache prefix is built in a fixed order, **tools → system → messages**, and a change invalidates its own level and everything after it. Per the prompt-caching docs, adding or removing **images** affects only the **message-level** cache, so the tools and system entries keep hitting. A **per-message effort** setting (a `role: \"system\"` message placed inside `messages`) is designed to change effort mid-conversation while preserving the cache on Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.2, whereas changing the top-level `effort` parameter can invalidate the cache.\n\nNote what is *not* safe: on Opus 5.5, Sonnet 5.5 and Fable 5.x, forcing a tool through `tool_choice` (`any` or a named tool) is not a per-turn option at all: those models reject it with a 400 error (Haiku 5.5 accepts it but skips thinking), and toggling web search or editing the system text invalidates the system level.",
       "whyWrong": {
         "B": "The tool definitions come first in the prefix, so a change in their serialized order changes the very start of it and invalidates everything after, including the system prompt.",
         "D": "Any change to the system prompt text, even a line at its end stating the currently open UI tab, invalidates the system-level cache and everything after it. Volatile UI state belongs in the latest user message.",
@@ -185,17 +185,18 @@
         "web-search"
       ],
       "sourceRefs": [
-        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
+        "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+        "https://platform.claude.com/docs/en/build-with-claude/effort-per-message"
       ]
     },
     {
       "id": "p-d2-x3-005",
       "taskStatementId": "2.5",
-      "stem": "A lease-abstraction service processes each uploaded lease (about 30,000 tokens) with exactly one request. The lease appears after a 4,000-token instruction block that is identical for every lease, and there are no follow-up questions. To cut costs, an engineer placed a cache breakpoint after the lease text on every request. Monthly input spend went up instead of down. What is the lowest-cost configuration?",
+      "stem": "A lease-abstraction service sends each uploaded lease with exactly one request and no follow-ups. The current request layout and a cost note are:\n\n```text\n[instruction block, 6,000 tokens, identical for every lease]\n[lease text, ~30,000 tokens, unique]  <- cache_control breakpoint here\nFinance: \"monthly input spend went UP after we enabled caching\"\n```\n\nWhat is the lowest-cost configuration?",
       "options": [
         {
           "id": "A",
-          "text": "Move the breakpoint to the end of the shared instruction block, so that only the content reused across many leases is written to the cache."
+          "text": "Move the breakpoint to the end of the shared instruction block, so that only content reused across leases is written to the cache."
         },
         {
           "id": "B",
@@ -207,7 +208,7 @@
         },
         {
           "id": "D",
-          "text": "Move each lease ahead of the instruction block, so that the long document is cached first and the instruction block follows it."
+          "text": "Move each lease ahead of the instruction block so that the long document is cached first, with the shared instruction block following it."
         }
       ],
       "correct": [
@@ -274,52 +275,6 @@
       ],
       "sourceRefs": [
         "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
-      ]
-    },
-    {
-      "id": "p-d2-x3-007",
-      "taskStatementId": "2.5",
-      "scenario": "A bank keeps a shared \"refusal and escalation policy\" prompt fragment in source control. Nine customer-facing Claude applications (cards, mortgages, wealth and others) include it in their system prompts. The mortgages team found its assistant refusing harmless rate questions, edited the shared fragment to relax the wording, and merged it. The next day, the wealth and cards assistants began giving investment-style recommendations that compliance had previously blocked.",
-      "stem": "The head of AI platform wants to keep the benefits of a single shared fragment while preventing this kind of incident. What is the BEST change to the reuse process?",
-      "options": [
-        {
-          "id": "A",
-          "text": "Let each of the nine teams keep its own copy of the policy text inside its own prompt, so one team's edit can never affect any other application."
-        },
-        {
-          "id": "B",
-          "text": "Append a line to the shared fragment asking Claude to re-check every answer against compliance rules before replying, to catch any loosened wording."
-        },
-        {
-          "id": "C",
-          "text": "Freeze the shared fragment permanently and require every future wording change to go through a full model upgrade and re-certification cycle."
-        },
-        {
-          "id": "D",
-          "text": "Version the fragment, run every consuming application's eval suite before release, and put app-specific wording in that app's own module."
-        }
-      ],
-      "correct": [
-        "D"
-      ],
-      "explanation": "A shared prompt fragment is a **dependency**, and a change to it is a change to all nine applications. Modular prompts should be managed like shared code:\n\n- **Version** the fragment, so consumers know what they're running and a bad version can be rolled back.\n- **Gate releases on evals** from *every* consumer, not just the team proposing the change, so the wealth and cards regressions would be caught before merge.\n- **Keep local needs local**: the mortgages team's wording goes in its own product module, layered on top of the shared policy.\n\nThis keeps the single source of truth and adds the change control that was missing.",
-      "whyWrong": {
-        "A": "Copies drift. The next regulatory change would have to be made nine times, and the bank loses the consistency that the shared fragment provides.",
-        "B": "Asking the model to self-check is advisory, not a release control. It does nothing to stop an unreviewed edit from reaching all nine applications.",
-        "C": "A permanent freeze blocks legitimate fixes such as the mortgages over-refusal, and model upgrades have nothing to do with prompt-text changes."
-      },
-      "difficulty": 2,
-      "mindset": "Treat shared prompt modules as versioned dependencies with evals from every consumer, not as text anyone can edit.",
-      "tags": [
-        "modular-prompts",
-        "prompt-versioning",
-        "evals",
-        "governance",
-        "change-management"
-      ],
-      "sourceRefs": [
-        "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
-        "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview"
       ]
     },
     {
@@ -392,10 +347,10 @@
       "correct": [
         "C"
       ],
-      "explanation": "Custom Skills **don't sync across surfaces**. A skill uploaded through the Skills API is available to API requests in that workspace only. claude.ai needs its own upload (custom skills there are per user, so each marketer uploads it, and admins can't distribute it centrally), and Claude Code needs it on the filesystem (a project skill in `.claude/skills/`, a personal skill, or a plugin). Publishing every copy from **one version-controlled source** keeps them identical, and sticking to the standard frontmatter fields matters because a claude.ai upload accepts only those, so a Claude Code-only field such as `context: fork` would make the same SKILL.md fail there.",
+      "explanation": "Custom Skills **don't sync across surfaces**. A skill uploaded through the Skills API is available to API requests in that workspace only. The Claude app needs the skill uploaded there, and Claude Code loads skills from the filesystem (a project skill in `.claude/skills/`, a personal skill, or a plugin). Publishing every copy from **one version-controlled source** keeps them identical, and keeping the frontmatter to the standard fields (`name`, `description`) avoids a copy that works on one surface but not another.",
       "whyWrong": {
         "A": "An API upload never propagates to claude.ai or Claude Code. A better description affects when an installed skill triggers, not whether it is installed on a surface.",
-        "B": "Pasting the full instructions everywhere loses progressive disclosure, so the cost is paid on every conversation, and creates copies that drift away from the brand team's source.",
+        "B": "Pasting the full instructions everywhere loses progressive disclosure, so the cost is paid on every conversation, and it creates copies that drift away from the brand team's source.",
         "D": "MCP connects Claude to external tools and data. It isn't the only way to share procedures, and rewriting the skill throws away a packaging format that all three surfaces support."
       },
       "difficulty": 2,

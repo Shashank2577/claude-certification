@@ -5,10 +5,8 @@ import { getCert, getCertQuestions, getQuestion } from "@/lib/content";
 import { toPublicQuestion, type PublicQuestion } from "@/lib/content-types";
 import { selectAdaptive } from "@/lib/adaptive";
 import { XP, type Reward } from "@/lib/gamification";
-import { isCorrect } from "@/lib/scoring";
 import type { AnswerFeedback, PracticeMode } from "@/lib/quiz-types";
 import {
-  bumpQuizSession,
   createQuizSession,
   currentMistakes,
   domainStats,
@@ -16,12 +14,10 @@ import {
   getFlags,
   getQuizSession,
   questionHistory,
-  recordAttempt,
   setFlag,
 } from "@/lib/repo/attempts";
 import { recordActivity } from "@/lib/repo/activity";
-import { num } from "@/lib/db";
-import { sql } from "drizzle-orm";
+import { submitAnswer, type AnswerInput } from "@/lib/practice-service";
 
 const MODES: PracticeMode[] = ["adaptive", "domain", "task", "weak", "mistakes", "flagged"];
 
@@ -71,55 +67,9 @@ export async function startPractice(input: {
   return { sessionId, questions: picked.map(toPublicQuestion) };
 }
 
-export async function answerQuestion(input: {
-  questionId: string;
-  selected: string[];
-  ms: number;
-  mode: "practice" | "lesson-check";
-  sessionId?: string | null;
-}): Promise<AnswerFeedback | { error: string }> {
+export async function answerQuestion(input: AnswerInput): Promise<AnswerFeedback | { error: string }> {
   const user = await requireUser();
-  const q = getQuestion(input.questionId);
-  if (!q) return { error: "Question not found." };
-  const valid = new Set(q.options.map((o) => o.id));
-  const selected = [...new Set((input.selected ?? []).filter((s) => valid.has(s)))];
-  if (selected.length === 0) return { error: "Pick an answer first." };
-
-  let sessionId: string | null = null;
-  if (input.sessionId) {
-    const s = await getQuizSession(user.id, input.sessionId);
-    if (!s || s.finishedAt) return { error: "This practice session has ended." };
-    const ids = s.questionIds;
-    if (!ids.includes(q.id)) return { error: "That question isn't part of this session." };
-    // One scored answer per question per session.
-    const already = (await num(sql`SELECT COUNT(*)::int n FROM question_attempts WHERE user_id = ${user.id} AND session_id = ${s.id} AND question_id = ${q.id}`)) > 0;
-    if (already) return { error: "You already answered this one." };
-    sessionId = s.id;
-  }
-
-  const correct = isCorrect(selected, q.correct);
-  const ms = Math.max(0, Math.min(Number(input.ms) || 0, 30 * 60_000));
-  await recordAttempt({
-    userId: user.id,
-    questionId: q.id,
-    certId: q.certId,
-    domainId: q.domainId,
-    taskId: q.taskStatementId,
-    selected,
-    correct,
-    ms,
-    mode: input.mode === "lesson-check" ? "lesson-check" : "practice",
-    sessionId,
-  });
-  if (sessionId) await bumpQuizSession(sessionId, correct);
-  const reward = await recordActivity(user.id, {
-    kind: "answer",
-    refId: q.id,
-    xp: correct ? XP.answerCorrect : XP.answerWrong,
-    minutes: ms / 60_000,
-    meta: { correct: correct ? 1 : 0, mode: input.mode },
-  });
-  return { correct, correctIds: q.correct, explanation: q.explanation, whyWrong: q.whyWrong, mindset: q.mindset, visualId: q.visualId, reward };
+  return submitAnswer(user.id, input);
 }
 
 export async function toggleFlag(questionId: string, flagged: boolean): Promise<void> {

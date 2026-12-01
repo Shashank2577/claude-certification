@@ -60,8 +60,12 @@ export default async function MockPage() {
             Scored on a {info.scoreScale || "100–1000"} scale. {(cert.scenarios?.length ?? 0) >= 4
               ? "Like the real exam, questions come in blocks from four randomly chosen scenarios."
               : "Questions are drawn in proportion to each domain\u2019s exam weight."}
+            {` The real exam has ${info.questionCount} questions in ${info.durationMinutes} minutes.`}
+            {info.scoredCount && info.scoredCount < info.questionCount
+              ? ` It scores ${info.scoredCount} of them and the other ${info.questionCount - info.scoredCount} are unscored trial items you can\u2019t tell apart, so this mock scores all ${info.questionCount}.`
+              : ""}
             {count < info.questionCount
-              ? ` The question bank has ${bank} question${bank === 1 ? "" : "s"} so far, so this mock is shortened to ${count} with the time scaled to match (the real exam has ${info.questionCount} in ${info.durationMinutes} minutes).`
+              ? ` The question bank has ${bank} question${bank === 1 ? "" : "s"} so far, so this mock is shortened to ${count} with the time scaled to match.`
               : ""}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-3">
