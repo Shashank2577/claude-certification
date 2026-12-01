@@ -46,7 +46,8 @@ export function OnboardingWizard({
 }) {
   const [step, setStep] = useState(0);
   const [dir, setDir] = useState(1);
-  const [certIds, setCertIds] = useState<string[]>(initial.certIds.length ? initial.certIds : certs[0] ? [certs[0].id] : []);
+  // No exam is pre-ticked: a pre-selected default became the primary exam for anyone who only ticked another one.
+  const [certIds, setCertIds] = useState<string[]>(initial.certIds);
   const [examDate, setExamDate] = useState(initial.examDate ?? "");
   const [minutes, setMinutes] = useState(initial.dailyMinutes || 20);
   const [background, setBackground] = useState(initial.background);
