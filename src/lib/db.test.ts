@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { getDb } from "./db";
 import { createUser, getUserById, setPassword } from "./repo/users";
 import { getSettings, updateSettings } from "./repo/settings";
-import { hitRateLimit, resetRateLimit, type RateLimitRule } from "./repo/rate-limit";
+import { hitRateLimit, LOGIN_IP_RULE, resetRateLimit, SIGNUP_RULE, type RateLimitRule } from "./repo/rate-limit";
 import { recordActivity, streakFor, totalXp } from "./repo/activity";
 import { markLessonDone } from "./repo/progress";
 import { recordAttempt, domainStats } from "./repo/attempts";
@@ -65,6 +65,13 @@ describe("rate limit (database-backed)", () => {
     const r: RateLimitRule = { scope: "burst", limit: 5, windowMs: 60_000 };
     const results = await Promise.all(Array.from({ length: 12 }, () => hitRateLimit(r, "same", 2_000_000)));
     expect(results.filter((w) => w === 0)).toHaveLength(5);
+  });
+
+  it("lets a 20-person office behind one IP sign up and log in together", async () => {
+    const t = 3_000_000;
+    for (let i = 0; i < 20; i++) expect(await hitRateLimit(SIGNUP_RULE, "office-ip", t + i)).toBe(0);
+    // Two wrong passwords each, then the right one: 60 login hits from one address.
+    for (let i = 0; i < 60; i++) expect(await hitRateLimit(LOGIN_IP_RULE, "office-ip", t + i)).toBe(0);
   });
 });
 
